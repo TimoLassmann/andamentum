@@ -206,7 +206,7 @@ EXAMPLES
     # Until every named figure matches its caption and the text
     andamentum-whetstone revise draft.docx --model anthropic:claude-haiku-4-5 \\
         --until-clean figures --figure "Figure 1=fig1.png" \\
-        --figure-model ollama:qwen3.8 -o draft.revised.docx
+        --figure-model ollama:inkling-2-mini -o draft.revised.docx
 
 EXIT CODES
     0  the condition held, twice running
@@ -360,7 +360,7 @@ def _add_run_flags(parser: argparse.ArgumentParser) -> None:
         required=True,
         metavar="MODEL",
         help="Language model to use, for example anthropic:claude-haiku-4-5 or "
-        "ollama:gemma4:31b.",
+        "ollama:inkling-2-mini.",
     )
     io.add_argument(
         "-v",
@@ -421,7 +421,7 @@ def _add_typed_flags(
         default=None,
         metavar="NAME",
         help=(
-            "A local Ollama decision model (for example nimble:9b) that "
+            "A local Ollama decision model (for example inkling-2-mini) that "
             "answers the document-type question under --document-type auto "
             "instead of the --model classifier. Off by default."
         ),
@@ -627,7 +627,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="MODEL",
         help="A multimodal model for --until-clean figures (for example "
-        "ollama:qwen3.8). No default; required with --until-clean figures.",
+        "ollama:inkling-2-mini). No default; required with --until-clean figures.",
     )
     _add_typed_flags(revise, one_reviewer=True)
     _add_brief_flag(revise)
@@ -891,7 +891,7 @@ def _validate_revise_args(args: argparse.Namespace) -> None:
             _die(
                 _EXIT_USAGE,
                 "--until-clean figures needs --figure-model (a multimodal "
-                "model, e.g. ollama:qwen3.8).",
+                "model, e.g. ollama:inkling-2-mini).",
             )
         args.figures = _parse_figures(args.figure)
         return

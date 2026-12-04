@@ -167,13 +167,13 @@ has more examples for each tool; `--help` lists every flag.
 | `andamentum-word` | Work on a Word file you have: check it, answer reviewers, refresh numbers, insert citations; your file is never changed | `andamentum-word check draft.docx -o checked` | required for `respond`, `bind-numbers`, `draft` |
 | `andamentum-llm-judge` | Score a text, or compare two, against criteria with one judge or a panel | `andamentum-llm-judge score "TEXT" --model M` | required |
 | `andamentum-figures` | Draw a publication-quality chart from a CSV or JSON table | `andamentum-figures results.csv --kind bar --x group --y value -o figure.svg` | none |
-| `andamentum-vision-critique` | Check a rendered figure for overlapping labels, legibility and layout | `andamentum-vision-critique figure.png --model ollama:qwen3.8` | required (vision) |
+| `andamentum-vision-critique` | Check a rendered figure for overlapping labels, legibility and layout | `andamentum-vision-critique figure.png --model ollama:inkling-2-mini` | required (vision) |
 | `andamentum-typeset` | Render markdown to a styled HTML page or PDF (`article`, `cv`, `report`) | `andamentum-typeset notes.md -o notes.html` | none |
 | `andamentum-agentic-dialect` | Show the house style for agentic systems and check code against it | `andamentum-agentic-dialect check src/mypipeline` | none |
 | `andamentum-forge` | Build a small runnable function package from a plain-language brief, tested in a sandbox | `andamentum-forge build "BRIEF" --model M -o wordcount` | required |
 | `andamentum-serve` | Serve the document library (search, read), document review and research over HTTP on 127.0.0.1, for programs that do not use Python; answers only a caller that sends the shared secret from `ANDAMENTUM_SERVE_SECRET`; needs `andamentum[serve]` | `andamentum-serve --out records/` | named in each request |
 
-`M` is a model id such as `anthropic:claude-haiku-4-5` or `ollama:gemma4:31b`.
+`M` is a model id such as `anthropic:claude-haiku-4-5` or `ollama:inkling-2-mini`.
 
 ## Documentation
 

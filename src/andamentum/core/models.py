@@ -98,5 +98,5 @@ def resolve_model_from_args(model_arg: str | None) -> str:
     code passes ``model=`` explicitly.
     """
     if not model_arg:
-        raise ValueError("a model is required: pass --model (for example ollama:gemma4:31b)")
+        raise ValueError("a model is required: pass --model (for example ollama:inkling-2-mini)")
     return model_arg

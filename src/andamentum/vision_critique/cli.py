@@ -44,8 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "examples:\n"
-            "  andamentum-vision-critique figure.png --model ollama:qwen3.8\n"
-            "  andamentum-vision-critique figure.png --model ollama:qwen3.8 \\\n"
+            "  andamentum-vision-critique figure.png --model ollama:inkling-2-mini\n"
+            "  andamentum-vision-critique figure.png --model ollama:inkling-2-mini \\\n"
             '      --context "a two-column journal figure" -o critique.json\n'
             f"\n{_EXIT_CODES}"
         ),
@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         metavar="MODEL",
         help=(
-            "multimodal model that looks at the image, e.g. ollama:qwen3.8 "
+            "multimodal model that looks at the image, e.g. ollama:inkling-2-mini "
             "(validated for local use), anthropic:claude-haiku-4-5 or "
             "openai:gpt-5.4-nano"
         ),

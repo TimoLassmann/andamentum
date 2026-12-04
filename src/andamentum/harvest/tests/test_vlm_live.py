@@ -43,7 +43,7 @@ def test_preset_spec_is_asked_the_same_question_as_the_api_path():
 
     options = backend._picture_description_options("smolvlm")
     assert options.kind != "api"
-    assert options.model_spec.prompt == backend._FIGURE_PROMPT
+    assert options.prompt == backend._FIGURE_PROMPT
 
 
 def test_remote_services_are_enabled_only_for_the_ollama_path(monkeypatch):

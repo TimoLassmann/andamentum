@@ -346,7 +346,7 @@ async def run_checklist(
         PDF / DOCX / URL, or call :func:`checklist_document`).
     model:
         pydantic-ai model id (e.g. "openai:gpt-5.4-nano",
-        "ollama:gemma4:31b").
+        "ollama:inkling-2-mini").
     sections:
         Pre-resolved sections, when the caller knows the document's structure.
         A Word document declares its headings in their paragraph styles, which

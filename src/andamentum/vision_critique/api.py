@@ -50,7 +50,7 @@ async def critique_figure(
         an ``http(s)://`` URL. URLs are fetched once via httpx; local
         paths are read; bytes pass straight through.
     model:
-        pydantic-ai model id — e.g. ``ollama:qwen3.8``,
+        pydantic-ai model id — e.g. ``ollama:inkling-2-mini``,
         ``anthropic:claude-haiku-4-5``, ``openai:gpt-5.4-nano``. Must be
         a multimodal model. No default — caller picks.
     schema:

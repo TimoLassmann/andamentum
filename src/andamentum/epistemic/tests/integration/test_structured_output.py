@@ -7,9 +7,9 @@ Diagnoses where small models fail at producing structured output:
 - The actual epistemic agent outputs that fail in production
 
 Usage:
-    uv run python packages/epistemic/integration_tests/test_structured_output.py --model ollama:gemma4:e2b
+    uv run python packages/epistemic/integration_tests/test_structured_output.py --model ollama:inkling-2-mini
     uv run python packages/epistemic/integration_tests/test_structured_output.py --model openai:gpt-5.4-mini
-    uv run python packages/epistemic/integration_tests/test_structured_output.py --model ollama:gemma4:e2b --verbose
+    uv run python packages/epistemic/integration_tests/test_structured_output.py --model ollama:inkling-2-mini --verbose
 """
 
 import argparse
@@ -247,7 +247,7 @@ async def run_test(
 async def main() -> None:
     parser = argparse.ArgumentParser(description="Test structured output reliability")
     parser.add_argument(
-        "--model", required=True, help="Model string (e.g. ollama:gemma4:e2b)"
+        "--model", required=True, help="Model string (e.g. ollama:inkling-2-mini)"
     )
     parser.add_argument(
         "--verbose", action="store_true", help="Show full message history and errors"

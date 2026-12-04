@@ -98,7 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="MODEL",
         help=(
-            "A local Ollama decision model (for example nimble:9b) that "
+            "A local Ollama decision model (for example inkling-2-mini) that "
             "answers each citation-candidate question instead of --model. "
             "The server and the model are checked before the draft is read."
         ),

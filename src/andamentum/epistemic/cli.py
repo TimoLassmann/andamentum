@@ -72,7 +72,7 @@ def _add_model(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--model",
         required=True,
-        help="Model that does the reasoning, for example anthropic:claude-haiku-4-5 or ollama:gemma4:31b",
+        help="Model that does the reasoning, for example anthropic:claude-haiku-4-5 or ollama:inkling-2-mini",
     )
 
 

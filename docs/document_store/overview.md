@@ -80,7 +80,7 @@ docs = group_by_document(hits)    # documents in rank order, each scored by its 
 from andamentum.document_store import AgentSearcher
 
 searcher = AgentSearcher(
-    model="ollama:gemma4:31b-cloud",
+    model="ollama:inkling-2-mini",
     inner=HybridRerankSearcher(index=index, reranker_model=SUGGESTED_RERANKER_MODEL),
 )
 ```
@@ -135,7 +135,7 @@ andamentum-docstore get notes.db notes/apollo
 andamentum-docstore delete notes.db notes/apollo
 andamentum-docstore delete notes.db notes/apollo --purge
 andamentum-docstore enrich notes.db identifiers
-andamentum-docstore enrich notes.db extract --model ollama:gemma4:31b-cloud
+andamentum-docstore enrich notes.db extract --model ollama:inkling-2-mini
 ```
 
 ## Reranking cost

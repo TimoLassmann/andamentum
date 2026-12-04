@@ -58,7 +58,7 @@ _SCORE = (
 )
 _SCORE_PANEL = (
     "andamentum-llm-judge score - --criteria criteria.json \\\n"
-    f"      {_M} --model ollama:gemma4:31b -o verdict.json"
+    f"      {_M} --model ollama:inkling-2-mini -o verdict.json"
     "  # text on stdin; two judges"
 )
 _COMPARE = (
@@ -133,7 +133,7 @@ def build_parser() -> argparse.ArgumentParser:
                 "model that judges. One value = fast mode, a single judge at "
                 "temperature 0. Repeat the flag, or comma-separate, for panel "
                 "mode: several judges, run one after another, with an agreement "
-                "gate. Examples: anthropic:claude-haiku-4-5, ollama:gemma4:31b"
+                "gate. Examples: anthropic:claude-haiku-4-5, ollama:inkling-2-mini"
             ),
         )
         sp.add_argument(
