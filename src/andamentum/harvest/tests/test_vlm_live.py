@@ -29,9 +29,9 @@ def test_ollama_spec_builds_api_options_pinned_to_one_request():
     """An Ollama figure model must never fan out — it serialises anyway."""
     from andamentum.harvest.backends import docling_backend as backend
 
-    options = backend._picture_description_options("ollama:minicpm-v4.6:1b")
+    options = backend._picture_description_options("ollama:inkling-2-mini")
     assert options.kind == "api"
-    assert options.params["model"] == "minicpm-v4.6:1b"
+    assert options.params["model"] == "inkling-2-mini"
     assert options.concurrency == 1
     assert str(options.url) == backend._OLLAMA_URL
     assert options.prompt == backend._FIGURE_PROMPT
@@ -53,7 +53,7 @@ def test_remote_services_are_enabled_only_for_the_ollama_path(monkeypatch):
     monkeypatch.setattr(backend, "has_text_layer", lambda _data: True)
     local = backend._accurate_options(b"%PDF-1.4", figure_model="smolvlm")
     served = backend._accurate_options(
-        b"%PDF-1.4", figure_model="ollama:minicpm-v4.6:1b"
+        b"%PDF-1.4", figure_model="ollama:inkling-2-mini"
     )
     assert local.enable_remote_services is False
     assert served.enable_remote_services is True
@@ -131,7 +131,11 @@ def _paper_like_pdf() -> bytes:
 )
 async def test_accurate_mode_reads_a_pdf_and_describes_its_figure():
     markdown = await extract_from_bytes(
-        _paper_like_pdf(), format="pdf", source_url="paper.pdf", mode="accurate"
+        _paper_like_pdf(),
+        format="pdf",
+        source_url="paper.pdf",
+        mode="accurate",
+        figure_model="ollama:inkling-2-mini",
     )
     print("\n----- accurate mode output -----\n" + markdown)
     # The body text survives.
