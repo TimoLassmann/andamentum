@@ -250,8 +250,8 @@ andamentum-figures plot results.csv --x group --y value --journal report --style
 A vision model looks at a rendered figure and reports overlapping labels, legibility, legend placement and aspect ratio, with fixes from a fixed list. Validated local model: `ollama:qwen3.8`.
 
 ```bash
-andamentum-vision-critique figure.png --model ollama:inkling-2-mini
-andamentum-vision-critique figure.png --model ollama:inkling-2-mini \
+andamentum-vision-critique figure.png --model ollama:qwen3.8
+andamentum-vision-critique figure.png --model ollama:qwen3.8 \
     --context "a two-column journal figure" -o critique.json
 ```
 

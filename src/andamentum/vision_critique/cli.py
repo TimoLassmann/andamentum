@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         metavar="MODEL",
         help=(
-            "multimodal model that looks at the image, e.g. ollama:inkling-2-mini "
+            "multimodal model that looks at the image, e.g. ollama:qwen3.8 "
             "(validated for local use), anthropic:claude-haiku-4-5 or "
             "openai:gpt-5.4-nano"
         ),
