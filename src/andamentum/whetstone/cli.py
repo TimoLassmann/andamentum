@@ -421,7 +421,7 @@ def _add_typed_flags(
         default=None,
         metavar="NAME",
         help=(
-            "A local Ollama decision model (for example inkling-2-mini) that "
+            "A local Ollama decision model (for example nimble:9b) that "
             "answers the document-type question under --document-type auto "
             "instead of the --model classifier. Off by default."
         ),

@@ -56,7 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     check = sub.add_parser(
         "check", help="check the server and the model, ask one question"
     )
-    check.add_argument("--model", required=True, help="Ollama model, e.g. inkling-2-mini")
+    check.add_argument("--model", required=True, help="Ollama model, e.g. nimble:9b")
     check.add_argument("--base-url", default=DEFAULT_OLLAMA_URL)
     return parser
 
