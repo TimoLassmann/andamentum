@@ -18,7 +18,7 @@ from ..decisions import (
     DecisionRequestTooLarge,
 )
 from ..decisions import Question as DecisionQuestion
-from .errors import NoModelForQuestion, QuestionError
+from .errors import LLMStepFailed, NoModelForQuestion, QuestionError
 from .record import Record, input_hash
 from .types import Answered, Escalation, Gate, Question, Rule, check_value
 
@@ -80,12 +80,17 @@ async def _ask_llm(question: Question, state: object, *, model: object) -> bool 
     # Imported here so the package is model-free at import time.
     from ..agents import run_agent_with_fallback
 
-    output = await run_agent_with_fallback(
-        model,
-        instructions=_llm_instructions(question),
-        output_type=_flat_schema(question),
-        user_message=_state_text(state),
-    )
+    try:
+        output = await run_agent_with_fallback(
+            model,
+            instructions=_llm_instructions(question),
+            output_type=_flat_schema(question),
+            user_message=_state_text(state),
+        )
+    except Exception as exc:
+        raise LLMStepFailed(
+            f"the LLM step failed for question {question.name!r}: {exc}"
+        ) from exc
     return check_value(question, output.answer, source="the LLM")
 
 

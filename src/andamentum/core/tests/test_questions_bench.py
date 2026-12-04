@@ -481,3 +481,60 @@ def test_unavailable_decision_model_stops_the_run(tmp_path, llm, capsys):
     )
     assert code == 4 and capsys.readouterr().err.startswith("error: ")
     assert llm == []
+
+
+def test_csabstruct_case_ids_are_unique_when_abstract_ids_repeat():
+    rows = [
+        {"abstract_id": 0, "sentences": ["A.", "B."], "labels": ["method", "result"]},
+        {"abstract_id": 0, "sentences": ["C.", "D."], "labels": ["method", "result"]},
+    ]
+    adapted = adapt_csabstruct({"csabstruct-dev": jsonl(rows)})
+    ids = [cid for cid, _, _ in adapted.cases]
+    assert len(set(ids)) == len(ids) == 4
+
+
+async def test_fetch_refuses_repeated_case_ids(tmp_path, monkeypatch):
+    from andamentum.core.questions.bench import fetch as fetch_mod
+
+    task = get_task("sentence-role")
+
+    async def fake_download(urls, *, transport=None):
+        return {}, []
+
+    def fake_adapter(files):
+        out = fetch_mod.Adapted()
+        out.cases.extend([("x", {"sentence": "a", "section_text": "a"}, "method")] * 2)
+        return out
+
+    monkeypatch.setattr(fetch_mod, "download", fake_download)
+    monkeypatch.setitem(fetch_mod.ADAPTERS, task.adapter, fake_adapter)
+    with pytest.raises(fetch_mod.FetchError, match="more than once"):
+        await fetch_mod.fetch_task(task, out=tmp_path / "o", cases=2)
+
+
+def test_repeat_without_decision_model_is_a_usage_error(tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        main(
+            ["run", "--task", "claim-supported", "--cases", "c", "-o", "o"]
+            + ["--model", "m", "--repeat"]
+        )
+    assert exc.value.code == 2
+
+
+def test_malformed_records_exit_as_unreadable(tmp_path, capsys):
+    (tmp_path / "records.jsonl").write_text("{not json\n", encoding="utf-8")
+    assert main(["report", str(tmp_path)]) == 3
+    assert capsys.readouterr().err.startswith("error: ")
+
+
+async def test_llm_step_failure_is_a_question_error(monkeypatch):
+    from andamentum.core import agents
+    from andamentum.core.questions import Gate, QuestionError, ask
+
+    async def boom(*args, **kwargs):
+        raise ValueError("model said no")
+
+    monkeypatch.setattr(agents, "run_agent_with_fallback", boom)
+    question = get_task("claim-supported").question()
+    with pytest.raises(QuestionError, match=question.name):
+        await ask(question, "state", gate=Gate.shadow(), model="stub")

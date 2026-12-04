@@ -123,11 +123,14 @@ CSABSTRUCT_LABELS = {"background": "background", "method": "method", "result": "
 def adapt_csabstruct(files: Mapping[str, bytes]) -> Adapted:
     """Sentences of the dev abstracts; the abstract is the section."""
     out = Adapted()
-    for row in _jsonl(files["csabstruct-dev"], where="dev.jsonl"):
+    # abstract_id is 0 in every row of the real file, so the row number names an abstract
+    for row_number, row in enumerate(
+        _jsonl(files["csabstruct-dev"], where="dev.jsonl")
+    ):
         sentences: list[str] = row["sentences"]
         labels: list[str] = row["labels"]
         if len(sentences) != len(labels):
-            raise FetchError(f"abstract {row.get('abstract_id')} has unequal lists")
+            raise FetchError(f"abstract at row {row_number} has unequal lists")
         section = " ".join(sentences)
         for position, (sentence, label) in enumerate(zip(sentences, labels)):
             mapped = CSABSTRUCT_LABELS.get(label)
@@ -136,7 +139,7 @@ def adapt_csabstruct(files: Mapping[str, bytes]) -> Adapted:
                 continue
             out.cases.append(
                 (
-                    f"{row['abstract_id']}:{position}",
+                    f"{row_number}:{position}",
                     {"sentence": sentence, "section_text": section},
                     mapped,
                 )
@@ -207,6 +210,13 @@ async def fetch_task(
     adapted = ADAPTERS[task.adapter](files)
     if not adapted.cases:
         raise FetchError(f"no usable case in the {task.name} source")
+    ids = Counter(case_id for case_id, _, _ in adapted.cases)
+    repeated = sorted(i for i, n in ids.items() if n > 1)
+    if repeated:
+        raise FetchError(
+            f"the {task.name} adapter gave {len(repeated)} case ids more than "
+            f"once (first: {repeated[0]!r}); run resumes by id"
+        )
     chosen = sample(adapted.cases, cases, seed=SEED)
     build = task.state_builder()
     out.mkdir(parents=True, exist_ok=True)

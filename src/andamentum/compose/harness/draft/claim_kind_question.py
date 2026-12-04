@@ -14,7 +14,10 @@ from andamentum.core.questions import Question
 CLAIM_KIND_QUESTION = Question(
     name="claim_kind",
     kind="choice",
-    text="What kind of claim does the SENTENCE make, within its section?",
+    text=(
+        "What kind of claim does the SENTENCE make, within its section? "
+        "When a sentence mixes kinds, pick interpretation."
+    ),
     options={
         "result": "reports what the authors' own data or analysis showed.",
         "method": "describes what was done or how it was done.",

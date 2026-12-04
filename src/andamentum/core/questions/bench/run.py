@@ -79,11 +79,19 @@ def read_cases(cases_dir: Path) -> list[dict]:
 def read_records(path: Path) -> list[dict]:
     if not path.exists():
         return []
-    return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise CasesUnreadable(f"cannot read {path}: {exc}") from exc
+    records: list[dict] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise CasesUnreadable(f"{path} line {number}: {exc}") from exc
+    return records
 
 
 async def run_task(
@@ -97,6 +105,8 @@ async def run_task(
     repeat: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> RunSummary:
+    if repeat and not decision_model:
+        raise QuestionError("repeat needs a decision model")
     question = task.question()
     cases = read_cases(cases_dir)
     if limit is not None:

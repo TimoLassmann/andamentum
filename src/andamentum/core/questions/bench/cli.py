@@ -73,6 +73,8 @@ def main(
         _positive(parser.error, args.cases, "--cases")
     if args.command == "run":
         _positive(parser.error, args.limit, "--limit")
+        if args.repeat and not args.decision_model:
+            parser.error("--repeat needs --decision-model")
     try:
         return _dispatch(args, transport)
     except CoreError as exc:
