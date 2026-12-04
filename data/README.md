@@ -35,3 +35,20 @@ Fetch a dataset with the command named below; each command writes its `PROVENANC
   --dir data/benchmarks/litsearch` (needs the `bench-data` extra: pyarrow).
 - Used by: `deep_research`, the `litsearch-local` set of the bench and the
   `local_corpus` source.
+
+## questions
+
+- What: the cases of `python -m andamentum.core.questions.bench`, written to
+  `data/questions/<task>/` (`cases/` from `fetch`, `run/` from `run`). Each `source.json`
+  records the URL, the licence as stated, the date and the sha256. Downloaded locally,
+  never committed; reports may quote counts and scores, never records.
+- `claim-supported`: SciFact dev claims and abstracts,
+  https://scifact.s3-us-west-2.amazonaws.com/release/latest/data.tar.gz (Wadden et al.,
+  EMNLP 2020). The Hugging Face card (allenai/scifact) declares cc-by-nc-2.0; the GitHub
+  repository states no licence. Non-commercial: local evaluation only.
+- `sentence-role`: CSAbstruct dev,
+  https://raw.githubusercontent.com/allenai/sequential_sentence_classification/master/data/CSAbstruct/dev.jsonl
+  (Cohan et al., EMNLP 2019). The Hugging Face card (allenai/csabstruct) declares apache-2.0.
+- Fetch: `uv run python -m andamentum.core.questions.bench fetch --task claim-supported
+  -o data/questions/claim-supported/cases`.
+- Used by: `core.questions`.

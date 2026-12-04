@@ -28,6 +28,15 @@ A small package beside `core.decisions` for closed questions (yes/no, or one of 
 - **Record.** `record=` receives one dict per answer: question name, input hash, step, value, `p_true` / `probabilities`, the gate bounds, escalation, decision model name and digest, LLM model id, and in shadow mode `decision_value`. `jsonl_recorder(path)` appends JSON lines.
 - `core` re-exports `Gate`, `Answered` and `QuestionError`; `Question` stays in `core.questions` because `core.Question` is the decision-model question.
 
+## Measuring a question (`core.questions.bench`)
+
+`python -m andamentum.core.questions.bench` (not an installed script, not in `andamentum.TOOLS`) answers one thing before a gate is set: is a lower step safe and better for this question? A task (`bench/tasks.py`) is a question named by dotted path (imported when used, so core has no static import of another sub-module), a state builder, a dataset adapter, the label mapping and the costly wrong answer. Tasks: `claim-supported` (the whetstone recheck question, SciFact dev; SUPPORT yes, CONTRADICT no; costly: a real finding judged not borne out) and `sentence-role` (the compose claim-kind question, CSAbstruct dev; background / method / result; objective dropped; the data has no interpretation sentences, so the costly side of that question cannot be measured with it).
+
+- `fetch --task T -o DIR [--cases N]` downloads the source through `core.url_safety` (redirects checked, body capped), takes a fixed-seed sample balanced across labels (default 200) and writes `cases.jsonl` and `source.json` (URLs, licence, date, sha256, counts of dropped cases). Downloaded data goes under the ignored `data/` folder and is never committed.
+- `run --task T --cases DIR -o DIR --model M [--decision-model D] [--limit N] [--repeat]` puts every case to both steps (`Gate.shadow()`), one call at a time, appends to `records.jsonl` and skips cases already there. `--repeat` asks the decision model twice. A decision model that is unavailable stops the run (exit 4).
+- `report DIR [--json]` is offline: accuracy of each step, agreement, ten bands of the decision model's probability, candidate gate bounds (share accepted, accuracy of the accepted share, share escalated, costly-side errors, accuracy of the whole pipeline), repeatability and seconds per answer. `stats.py` holds the calibration helpers removed from `core.decisions` (binning, ECE, `threshold_for`).
+- Committed test data is a few invented cases in `core/tests/questions_bench_data/`.
+
 ## Interface notes
 
 - **No environment configuration.** `resolve_model_from_args(model)` returns the model or raises `ValueError` (no `ANDAMENTUM_MAIN_LLM_MODEL` fallback, no `sys.exit`); `resolve_embedding_model_from_args` and its env var are gone. `ANDAMENTUM_LLM_CONCURRENCY` is gone: `llm_concurrency(model)` is 1 for a local model and 8 otherwise, and `AgentRunner(model=, concurrency=None)` takes an explicit width. `ANDAMENTUM_AUDIT_LOG` is gone: `audit_log.log_cloud_call(log_path=...)` and `is_enabled(log_path)` take the path; the log is off when it is `None`. Credentials and provider settings (`OLLAMA_BASE_URL`, AWS) stay in the environment.

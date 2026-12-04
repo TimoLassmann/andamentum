@@ -103,6 +103,13 @@ def test_nothing_else_in_the_package_imports_compose():
         # compose.harness; the package-level interface tests run every tool
         if relative.parts[0] in ("word", "tests") or relative.name == "tools.py":
             continue
+        # the question benchmark names its tasks' questions by dotted path and
+        # imports them only when it runs (core has no static import)
+        if (
+            relative.parts[:3] == ("core", "questions", "bench")
+            and relative.name == "tasks.py"
+        ):
+            continue
         text = path.read_text(encoding="utf-8")
         # figures.bundle_glue is the one sanctioned user of the model-free bundle
         text = text.replace("andamentum.compose.bundle", "")
