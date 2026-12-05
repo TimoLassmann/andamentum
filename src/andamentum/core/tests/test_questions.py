@@ -16,6 +16,7 @@ from andamentum.core.questions import (
     QuestionError,
     ask,
     ask_many,
+    ask_shadow,
     jsonl_recorder,
 )
 
@@ -480,3 +481,137 @@ async def test_ask_many_passes_model_settings(monkeypatch):
         model_settings={"openai_reasoning_effort": "none"},
     )
     assert seen == [{"openai_reasoning_effort": "none"}] * 2
+
+
+# ── ask_shadow: the decision step only, recorded beside another step's answer ──
+
+
+async def test_shadow_paired_record_holds_both_answers_and_asks_once():
+    server = decision_stub(0.7)
+    lines: list[dict] = []
+    shadow = await ask_shadow(
+        YES_NO,
+        "the text",
+        decision_model=server.model(),
+        record=lines.append,
+        value=False,
+        llm_model="m",
+    )
+    assert (shadow.p_true, shadow.decision_value, shadow.escalation) == (
+        0.7,
+        True,
+        "band",
+    )
+    assert len(server.calls) == 1
+    [entry] = lines
+    assert entry["question"] == "needs_citation"
+    assert (entry["step"], entry["value"], entry["llm_model"]) == ("llm", False, "m")
+    assert (entry["p_true"], entry["decision_value"]) == (0.7, True)
+    assert entry["paired"] is True and entry["shadow"] is True
+    assert entry["decision_model"] == server.name
+    assert entry["decision_model_digest"] == server.model().digest
+    assert entry["input_hash"] == ask_input_hash("the text")
+
+
+def ask_input_hash(state: object) -> str:
+    from andamentum.core.questions import input_hash
+
+    return input_hash(state)
+
+
+async def test_shadow_unpaired_record_has_no_llm_value():
+    server = decision_stub(0.2)
+    lines: list[dict] = []
+    await ask_shadow(
+        YES_NO, "t", decision_model=server.model(), record=lines.append
+    )
+    [entry] = lines
+    assert (entry["step"], entry["value"], entry["llm_model"]) == (None, None, None)
+    assert entry["paired"] is False
+    assert (entry["p_true"], entry["decision_value"]) == (0.2, False)
+
+
+async def test_shadow_too_large_is_recorded_and_not_asked():
+    server = decision_stub(0.99)
+    lines: list[dict] = []
+    shadow = await ask_shadow(
+        YES_NO,
+        "y" * 70_000,
+        decision_model=server.model(),
+        record=lines.append,
+        value=True,
+        llm_model="m",
+    )
+    assert shadow.escalation == "too_large" and shadow.p_true is None
+    assert server.calls == []
+    [entry] = lines
+    assert entry["escalation"] == "too_large" and entry["p_true"] is None
+    assert entry["value"] is True
+
+
+async def test_shadow_other_decision_error_raises_and_records_nothing():
+    model = StubDecisions(lambda state, qs: {}).model()
+    lines: list[dict] = []
+    with pytest.raises(DecisionResponseError):
+        await ask_shadow(YES_NO, "x", decision_model=model, record=lines.append)
+    assert lines == []
+
+
+async def test_shadow_choice_records_probabilities():
+    server = choice_stub({"result": 0.6, "method": 0.3, "other": 0.1})
+    lines: list[dict] = []
+    shadow = await ask_shadow(
+        CHOICE,
+        "s",
+        decision_model=server.model(),
+        record=lines.append,
+        value="method",
+        llm_model="m",
+    )
+    assert shadow.decision_value == "result"
+    assert lines[0]["probabilities"] == {"result": 0.6, "method": 0.3, "other": 0.1}
+
+
+async def test_shadow_refuses_a_value_that_is_not_an_answer():
+    with pytest.raises(QuestionError):
+        await ask_shadow(
+            YES_NO,
+            "x",
+            decision_model=decision_stub(0.5).model(),
+            record=lambda e: None,
+            value="maybe",
+        )
+
+
+async def test_shadow_a_model_name_without_a_value_is_refused():
+    with pytest.raises(QuestionError):
+        await ask_shadow(
+            YES_NO,
+            "x",
+            decision_model=decision_stub(0.5).model(),
+            record=lambda e: None,
+            llm_model="m",
+        )
+
+
+async def test_shadow_record_has_the_same_keys_as_ask_plus_pairing(llm):
+    server = decision_stub(0.7)
+    asked: list[dict] = []
+    await ask(
+        YES_NO,
+        "t",
+        gate=Gate.shadow(),
+        decision_model=server.model(),
+        model="m",
+        record=asked.append,
+    )
+    shadowed: list[dict] = []
+    await ask_shadow(
+        YES_NO,
+        "t",
+        decision_model=server.model(),
+        record=shadowed.append,
+        value=True,
+        llm_model="m",
+    )
+    assert set(shadowed[0]) == set(asked[0]) | {"paired"}

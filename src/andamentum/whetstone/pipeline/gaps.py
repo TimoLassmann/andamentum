@@ -32,6 +32,7 @@ from .prompt_blocks import (
     WRITING_RULES,
     split_fix,
 )
+from .recheck_question import RecheckShadow
 from .review import Finding, Severity, make_anchor_validator, verify_findings
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")
@@ -261,15 +262,30 @@ async def _satisfy_reexamine(
     return findings
 
 
+def _recheck_target(
+    demand: Demand, findings: list[Finding], model: DocumentModel
+) -> tuple[Finding, str] | None:
+    """The finding a recheck demand names and the text it is checked against
+    (its section, else the whole source); None when the demand names none."""
+    if demand.finding_index is None or not (0 <= demand.finding_index < len(findings)):
+        return None
+    f = findings[demand.finding_index]
+    return f, _recheck_context(f, model)
+
+
+def _recheck_context(f: Finding, model: DocumentModel) -> str:
+    section = model.section_by_id(f.span.section_id) if f.span else None
+    return section.text if section else model.source
+
+
 async def _satisfy_recheck(
     demand: Demand, findings: list[Finding], model: DocumentModel, *, agent_model: str
 ) -> bool:
     """Re-verify a finding against its real section text. Returns True to KEEP."""
-    if demand.finding_index is None or not (0 <= demand.finding_index < len(findings)):
+    target = _recheck_target(demand, findings, model)
+    if target is None:
         return True
-    f = findings[demand.finding_index]
-    section = model.section_by_id(f.span.section_id) if f.span else None
-    context = section.text if section else model.source
+    f, context = target
     defn = AgentDefinition(
         name="recheck",
         prompt=(
@@ -302,9 +318,16 @@ async def gap_loop(
     cap: int = _DEFAULT_CAP,
     per_round_demand_cap: int = _DEFAULT_PER_ROUND_DEMANDS,
     criterion_names: list[str] | None = None,
+    shadow: RecheckShadow | None = None,
 ) -> list[Finding]:
     """Re-examine findings + surface misses against the source, bounded by *cap*
     rounds and *per_round_demand_cap* demands per round.
+
+    *shadow* (default None: nothing is asked or written) records a decision
+    model's answer to the recheck question beside each production recheck
+    verdict, and, once the loop ends, alone for every remaining finding no
+    recheck covered. It decides nothing: the returned findings are the same
+    with or without it. A decision-model failure raises out of the loop.
 
     Timing instrumentation: each round logs start, demands fired, findings
     added, and wall-clock duration. The audit found no timing data was
@@ -322,6 +345,7 @@ async def gap_loop(
     names = list(criterion_names or [])
     current = list(findings)
     prior: set[str] = set()
+    rechecked: set[int] = set()  # id() of every finding the LLM recheck verdicted
     for round_idx in range(1, cap + 1):
         round_start = time.monotonic()
         increment_gap_rounds()
@@ -355,6 +379,7 @@ async def gap_loop(
         drop_idxs: set[int] = set()
         new: list[Finding] = []
         for d in demands:
+            verdict: tuple[Finding, str, bool] | None = None
             try:
                 if d.kind == "reexamine":
                     # Pass the accumulated findings as prior context so the
@@ -376,8 +401,19 @@ async def gap_loop(
                     )
                     if not keep and d.finding_index is not None:
                         drop_idxs.add(d.finding_index)
+                    target = _recheck_target(d, current, model)
+                    if target is not None:
+                        verdict = (*target, keep)
             except Exception as exc:
                 logger.warning("[gaps] satisfy crashed: %s", exc)
+            # Outside the try above: a failing decision model must raise, not
+            # be logged and skipped like a crashed satisfier.
+            if shadow is not None and verdict is not None:
+                finding, context, keep_verdict = verdict
+                await shadow.note(
+                    finding.issue, finding.quote, context, llm_keep=keep_verdict
+                )
+                rechecked.add(id(finding))
         current = [f for i, f in enumerate(current) if i not in drop_idxs]
         added_anchored = verify_findings(new, model)
         current += added_anchored
@@ -389,4 +425,13 @@ async def gap_loop(
             len(current),
             time.monotonic() - round_start,
         )
+    if shadow is not None:
+        for finding in current:
+            if id(finding) not in rechecked:
+                await shadow.note(
+                    finding.issue,
+                    finding.quote,
+                    _recheck_context(finding, model),
+                    llm_keep=None,
+                )
     return current

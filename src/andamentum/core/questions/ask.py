@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from pydantic import BaseModel, create_model
@@ -110,6 +111,38 @@ def _validate(question: Question, gate: Gate) -> None:
         )
 
 
+def _entry(
+    question: Question,
+    digest: str,
+    *,
+    gate: Gate,
+    decision_model: DecisionModel | None,
+    step: str | None,
+    value: bool | str | None,
+    p_true: float | None,
+    probabilities: Mapping[str, float] | None,
+    escalation: str | None,
+    llm_model: str | None,
+    model_settings: Mapping[str, Any] | None,
+) -> dict[str, object]:
+    """One record line: the fields every answer carries."""
+    return {
+        "question": question.name,
+        "input_hash": digest,
+        "step": step,
+        "value": value,
+        "p_true": p_true,
+        "probabilities": dict(probabilities) if probabilities else None,
+        "gate": gate.bounds(),
+        "shadow": gate.is_shadow,
+        "escalation": escalation,
+        "decision_model": decision_model.name if decision_model else None,
+        "decision_model_digest": decision_model.digest if decision_model else None,
+        "llm_model": llm_model,
+        "model_settings": dict(model_settings) if model_settings else None,
+    }
+
+
 async def ask(
     question: Question,
     state: object,
@@ -138,27 +171,23 @@ async def ask(
     def emit(answered: Answered, *, decision_value: bool | str | None) -> None:
         if record is None:
             return
-        entry: dict[str, object] = {
-            "question": question.name,
-            "input_hash": digest,
-            "step": answered.step,
-            "value": answered.value,
-            "p_true": answered.p_true,
-            "probabilities": (
-                dict(answered.probabilities) if answered.probabilities else None
-            ),
-            "gate": gate.bounds(),
-            "shadow": gate.is_shadow,
-            "escalation": answered.escalation,
-            "decision_model": decision_model.name if decision_model else None,
-            "decision_model_digest": decision_model.digest if decision_model else None,
-            "llm_model": None if answered.step != "llm" else _model_id(model),
-            "model_settings": (
+        entry = _entry(
+            question,
+            digest,
+            gate=gate,
+            decision_model=decision_model,
+            step=answered.step,
+            value=answered.value,
+            p_true=answered.p_true,
+            probabilities=answered.probabilities,
+            escalation=answered.escalation,
+            llm_model=None if answered.step != "llm" else _model_id(model),
+            model_settings=(
                 dict(model_settings)
                 if answered.step == "llm" and model_settings
                 else None
             ),
-        }
+        )
         if gate.is_shadow and decision_model is not None:
             entry["decision_value"] = decision_value
         record(entry)
@@ -265,3 +294,82 @@ async def ask_many(
         )
         for state in states
     ]
+
+
+@dataclass(frozen=True)
+class ShadowAnswer:
+    """What the decision model said in ``ask_shadow``; nothing is decided.
+
+    ``escalation`` is ``"too_large"`` when the request was too large to put
+    (then the other fields are ``None``), else ``"band"``, as in ``ask`` with
+    ``Gate.shadow()``.
+    """
+
+    p_true: float | None
+    probabilities: Mapping[str, float] | None
+    decision_value: bool | str | None
+    escalation: Escalation
+
+
+async def ask_shadow(
+    question: Question,
+    state: object,
+    *,
+    decision_model: DecisionModel,
+    record: Record,
+    value: bool | str | None = None,
+    llm_model: str | None = None,
+) -> ShadowAnswer:
+    """Ask the decision step only, record its answer beside ``value``, decide nothing.
+
+    ``value`` is the answer another step already gave to the same ``state``
+    (its step is recorded as ``"llm"`` and ``llm_model`` names it): a paired
+    record. With no ``value`` the record is unpaired (``"paired": false``,
+    ``step`` and ``value`` null). No rule and no LLM is called, and the
+    request is one decision request. A too-large request is recorded with
+    escalation ``too_large``; every other decision-model error propagates.
+    """
+    if value is None and llm_model is not None:
+        raise QuestionError("llm_model names the step that gave value; give value too")
+    if value is not None:
+        value = check_value(question, value, source="the paired value")
+    digest = input_hash(state)
+    p_true: float | None = None
+    probabilities: dict[str, float] | None = None
+    decision_value: bool | str | None = None
+    escalation: Escalation = "band"
+    try:
+        answer: Answer = (
+            await decision_model.decide(
+                state if isinstance(state, str) else _as_state(state),
+                {question.name: _decision_question(question)},
+            )
+        )[question.name]
+    except DecisionRequestTooLarge:
+        escalation = "too_large"
+    else:
+        if question.kind == "yes_no":
+            if answer.p_true is None:
+                raise QuestionError("the decision model gave no p_true")
+            p_true = answer.p_true
+            decision_value = p_true >= 0.5
+        else:
+            probabilities = dict(answer.probabilities)
+            decision_value = answer.choice
+    entry = _entry(
+        question,
+        digest,
+        gate=Gate.shadow(),
+        decision_model=decision_model,
+        step=None if value is None else "llm",
+        value=value,
+        p_true=p_true,
+        probabilities=probabilities,
+        escalation=escalation,
+        llm_model=llm_model,
+        model_settings=None,
+    )
+    entry["decision_value"] = decision_value
+    entry["paired"] = value is not None
+    record(entry)
+    return ShadowAnswer(p_true, probabilities, decision_value, escalation)

@@ -234,6 +234,11 @@ EXAMPLES
     # A named reviewer, against your own guidelines
     andamentum-whetstone review draft.md --model anthropic:claude-haiku-4-5 \\
         --reviewer methods --brief @guidelines.md -o review.md
+
+    # The same review, and a local decision model's answers to the recheck
+    # question recorded beside the model's own (it decides nothing)
+    andamentum-whetstone review draft.md --model anthropic:claude-haiku-4-5 \\
+        --decision-model nimble:9b --decision-record recheck.jsonl -o review.md
 """
 
 _CHECKLIST_EPILOG = """\
@@ -542,6 +547,21 @@ def build_parser() -> argparse.ArgumentParser:
     review.set_defaults(mode="review")
     _add_run_flags(review)
     _add_typed_flags(review)
+    _group(review, "model").add_argument(
+        "--decision-record",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help=(
+            "Needs --decision-model. Measure the decision model on the "
+            "review's recheck question, without letting it decide: for every "
+            "finding the gap loop rechecks, its answer is appended to FILE "
+            "(one JSON line) beside the --model verdict; findings no recheck "
+            "covered are recorded alone, marked unpaired. The review is "
+            "identical with and without the flag and makes no extra "
+            "--model call. A decision-model failure stops the run."
+        ),
+    )
     _add_brief_flag(review)
     checks = _group(review, "what to check")
     editing = _group(review, "editing")
@@ -793,13 +813,29 @@ def _validate_decision_args(args: argparse.Namespace) -> None:
     The decision model answers only the document-type question, which only
     review, revise and checklist ask, and only under ``--document-type auto``.
     """
+    record = getattr(args, "decision_record", None)
+    if record is not None:
+        if args.decision_model is None:
+            _die(
+                _EXIT_USAGE,
+                "--decision-record records a decision model's answers; "
+                "pass --decision-model with it.",
+            )
+        if record.is_dir() or not record.parent.is_dir():
+            _die(
+                _EXIT_USAGE,
+                f"--decision-record {record} cannot be written: it must be "
+                "a file in an existing folder.",
+            )
     if args.decision_model is None:
         return
-    if args.document_type != "auto":
+    if args.document_type != "auto" and record is None:
         _die(
             _EXIT_USAGE,
             "--decision-model answers the document-type question, which "
-            f"--document-type {args.document_type} already settles. Drop one.",
+            f"--document-type {args.document_type} already settles. Drop "
+            "one, or add --decision-record to measure it on the recheck "
+            "question.",
         )
 
 
@@ -1680,6 +1716,7 @@ async def _review_and_write(
                         else None
                     ),
                     decision_model=decision_model,
+                    decision_record=getattr(args, "decision_record", None),
                 )
                 reviews.append((profile.identity, result))
             result = reviews[-1][1]
