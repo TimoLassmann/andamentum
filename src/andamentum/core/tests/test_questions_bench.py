@@ -699,7 +699,7 @@ async def test_thinking_level_goes_to_the_llm_and_into_every_record(
         get_task("sentence-role"),
         cases_dir=folder,
         out=tmp_path / "run",
-        model="m",
+        model="ollama:m",
         limit=2,
         thinking="low",
     )
@@ -719,7 +719,7 @@ async def test_no_thinking_flag_is_the_provider_default_and_recorded_so(
         get_task("sentence-role"),
         cases_dir=folder,
         out=tmp_path / "run",
-        model="m",
+        model="ollama:m",
         limit=2,
     )
     assert settings_seen == [None, None]
@@ -736,10 +736,10 @@ async def test_a_run_folder_keeps_one_thinking_level(tmp_path, settings_seen):
     folder = cases_dir(tmp_path, "sentence_role.jsonl")
     out = tmp_path / "run"
     task = get_task("sentence-role")
-    await run_task(task, cases_dir=folder, out=out, model="m", limit=2, thinking="low")
+    await run_task(task, cases_dir=folder, out=out, model="ollama:m", limit=2, thinking="low")
     with pytest.raises(QuestionError, match="new folder"):
         await run_task(
-            task, cases_dir=folder, out=out, model="m", limit=2, thinking="high"
+            task, cases_dir=folder, out=out, model="ollama:m", limit=2, thinking="high"
         )
 
 
@@ -1012,3 +1012,15 @@ def test_help_lists_prepare_and_thinking():
     with pytest.raises(SystemExit) as exc:
         main(["run", "--help"])
     assert exc.value.code == 0
+
+
+def test_thinking_level_is_refused_for_a_model_that_would_ignore_it():
+    from andamentum.core.questions.bench.run import thinking_settings
+    from andamentum.core.questions.errors import QuestionError
+
+    assert thinking_settings("low", model="ollama:apollo") == {
+        "openai_reasoning_effort": "low"
+    }
+    assert thinking_settings(None, model="anthropic:apollo") is None
+    with pytest.raises(QuestionError, match="would ignore it"):
+        thinking_settings("low", model="anthropic:apollo")

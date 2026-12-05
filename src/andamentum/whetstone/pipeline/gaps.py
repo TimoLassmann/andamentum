@@ -345,7 +345,10 @@ async def gap_loop(
     names = list(criterion_names or [])
     current = list(findings)
     prior: set[str] = set()
-    rechecked: set[int] = set()  # id() of every finding the LLM recheck verdicted
+    # Every finding the LLM recheck verdicted. The objects are kept, and compared
+    # by identity: id() of a freed finding can be reused by a later one, and
+    # Finding.id is short enough to repeat.
+    rechecked: list[Finding] = []
     for round_idx in range(1, cap + 1):
         round_start = time.monotonic()
         increment_gap_rounds()
@@ -413,7 +416,7 @@ async def gap_loop(
                 await shadow.note(
                     finding.issue, finding.quote, context, llm_keep=keep_verdict
                 )
-                rechecked.add(id(finding))
+                rechecked.append(finding)
         current = [f for i, f in enumerate(current) if i not in drop_idxs]
         added_anchored = verify_findings(new, model)
         current += added_anchored
@@ -427,7 +430,7 @@ async def gap_loop(
         )
     if shadow is not None:
         for finding in current:
-            if id(finding) not in rechecked:
+            if not any(seen is finding for seen in rechecked):
                 await shadow.note(
                     finding.issue,
                     finding.quote,

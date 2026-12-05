@@ -35,10 +35,19 @@ LABELS_FILE = "labels.tsv"
 # model can; a model that always thinks (gpt-oss) takes low, medium or high.
 
 
-def thinking_settings(level: str | None) -> dict[str, str] | None:
-    """The ``model_settings`` for a thinking level; None is the provider default."""
+def thinking_settings(level: str | None, *, model: str) -> dict[str, str] | None:
+    """The ``model_settings`` for a thinking level; None is the provider default.
+
+    Only an ``ollama:`` or ``openai:`` model reads the setting. Another model
+    would ignore it while every record claimed the level, so it is refused.
+    """
     if level is None:
         return None
+    if not model.startswith(("ollama:", "openai:")):
+        raise QuestionError(
+            f"--thinking is sent as reasoning_effort, which only an ollama: or "
+            f"openai: model reads; {model!r} would ignore it"
+        )
     if level not in THINKING_LEVELS:
         raise QuestionError(
             f"unknown thinking level {level!r}; one of {list(THINKING_LEVELS)}"
@@ -196,7 +205,7 @@ async def run_task(
     if limit is not None:
         cases = cases[:limit]
     cases = apply_labels(cases, cases_dir, question=question)
-    settings = thinking_settings(thinking)
+    settings = thinking_settings(thinking, model=model)
     out.mkdir(parents=True, exist_ok=True)
     records_path = out / RECORDS_FILE
     earlier = read_records(records_path)
