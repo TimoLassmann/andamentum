@@ -318,3 +318,14 @@ def test_checklist_refuses_the_review_switches(
             ]
         )
     assert "unrecognized arguments: --offline" in capsys.readouterr().err
+
+
+def test_the_next_step_omits_a_decision_model_beside_an_explicit_type() -> None:
+    args = _args(["draft.docx", "--model", "stub:none", "--out", "review.md",
+                  "--document-type", "essay", "--decision-model", "nimble:9b",
+                  "--decision-record", "rec.jsonl"])
+    [command, _cost] = cli_mod._next_steps(
+        args, ReviewResult(summary="x", findings=[_major_finding()])
+    )
+    assert "--decision-model" not in command
+    assert "--document-type essay" in command

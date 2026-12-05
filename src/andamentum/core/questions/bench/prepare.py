@@ -98,6 +98,13 @@ def prepare_cases(
     if not candidates:
         raise PrepareError("the sources hold no sentence")
     chosen = sorted(random.Random(seed).sample(candidates, min(cases, len(candidates))))
+    present = [n for n in (CASES_FILE, LABELS_FILE) if (out / n).exists()]
+    if present:
+        raise PrepareError(
+            f"{out} already holds {', '.join(present)}; a second prepare "
+            "would overwrite the labelling work in it. Use a new folder, or "
+            "move or delete those files yourself."
+        )
     out.mkdir(parents=True, exist_ok=True)
     with (out / CASES_FILE).open("w", encoding="utf-8") as handle:
         for case_id, sentence, body in chosen:

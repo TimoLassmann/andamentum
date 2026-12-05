@@ -862,6 +862,14 @@ def test_prepare_writes_unlabelled_cases_and_a_labels_file(tmp_path, capsys):
     assert sorted(p.name for p in out.iterdir()) == ["cases.jsonl", "labels.tsv"]
 
 
+def test_prepare_refuses_a_folder_that_holds_labelling_work(tmp_path, capsys):
+    _, out = prepare(tmp_path)
+    (out / "labels.tsv").write_text("filled by hand\n")
+    code, _ = prepare(tmp_path)
+    assert code == 3
+    assert (out / "labels.tsv").read_text() == "filled by hand\n"
+
+
 def test_prepare_uses_the_production_sentence_function():
     from andamentum.core.questions.bench.tasks import resolve
 
