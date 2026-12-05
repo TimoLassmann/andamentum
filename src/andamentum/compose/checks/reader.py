@@ -3,7 +3,9 @@
 A reader-role model sees the audience description and the plain text only: no
 brief, no sources. It answers the brief's reader questions. A judge then decides
 each answer against the expected one, through ``llm_judge.judge_score`` with a
-single criterion (one call per question, sequential).
+single criterion (one call per question, sequential). An answer that is the
+``not stated`` marker is a miss without a call: the criterion itself says
+"not stated is a failure".
 """
 
 from __future__ import annotations
@@ -92,6 +94,13 @@ async def reader_test(
     misses: list[ReaderQuestion] = []
     details: list[str] = []
     for question, answer in zip(questions, answers):
+        if answer.strip().rstrip(".").casefold() == NOT_STATED:
+            misses.append(question)
+            details.append(
+                f"{question.question} | expected: {question.expected_answer} "
+                f"| got: {answer}"
+            )
+            continue
         scored = await judge_score(
             answer,
             criteria=[_criterion(question)],
