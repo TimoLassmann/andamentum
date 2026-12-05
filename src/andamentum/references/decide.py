@@ -397,11 +397,11 @@ async def judge_candidates(
         try:
             judged += await gate.judge_open(
                 open_,
-                text=text,
                 entries=entries,
                 style=style,
                 list_line=_list_line(entries),
                 decision_model=decision_model,
+                shown=lambda c: _shown(c, text),
             )
         except Exception as exc:
             logger.warning("[references] decision model call failed: %s", exc)

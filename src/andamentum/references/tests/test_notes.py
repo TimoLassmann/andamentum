@@ -186,3 +186,36 @@ async def test_markdown_footnotes_are_notes() -> None:
     assert report.style is not None and report.style.style == "notes"
     assert len(report.citations) == 3
     assert report.problems == []
+
+
+async def test_a_note_goes_to_the_decision_model_as_its_own_text() -> None:
+    from typing import Any, cast
+
+    from andamentum.core.decisions import Answer, DecisionModel
+
+    class Fake:
+        def __init__(self) -> None:
+            self.states: list[Any] = []
+
+        async def ask_all(self, state: Any, questions: dict[str, Any]):
+            self.states.append(state)
+            return {
+                k: Answer(
+                    choice="no",
+                    probabilities={"yes": 0.1, "no": 0.9},
+                    confidence=0.9,
+                    p_true=0.1,
+                )
+                for k in questions
+            }
+
+    fake = Fake()
+    text, hints = _document(
+        [FULL_G, FULL_P, FULL_Z, "Interview with the author, March 2019."]
+    )
+    await _read(text, hints, decision_model=cast(DecisionModel, fake))
+    (state,) = fake.states
+    (shown,) = [c["marked_item_in_context"] for c in state["candidates"].values()]
+    # the note's own text, as the language-model path sends it, not the
+    # sentence around the mark
+    assert shown == "a note reading: ⟦Interview with the author, March 2019.⟧"

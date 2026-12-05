@@ -10,7 +10,7 @@ Surfaced two ways. Alone: `andamentum-references DRAFT [--model M] [--decision-m
 
 ## Decision model (open citation candidates)
 
-`check_references(..., decision_model=None)` (keyword-only; the CLI flag is `andamentum-references --decision-model NAME`). With an opened `core.decisions.DecisionModel`, the candidates the rules leave open are answered by it instead of the language-model batch: one `noul` question (`gate.QUESTION_TEXT`) per candidate, sent together with `ask_all`, and `p >= 0.5` means citation. No thresholds, records or escalation; if the call fails the candidates are "not judged". With `None` nothing changes (`tests/test_decision_gate.py`).
+`check_references(..., decision_model=None)` (keyword-only; the CLI flag is `andamentum-references --decision-model NAME`). With an opened `core.decisions.DecisionModel`, the candidates the rules leave open are answered by it instead of the language-model batch: one `noul` question (`gate.QUESTION_TEXT`) per candidate, sent together with `ask_all`, and `p >= 0.5` means citation. The model sees what the language-model path sees (`decide._shown`: a note's own text, else the marked context). No thresholds, records or escalation; if the call fails the candidates are "not judged". With `None` nothing changes (`tests/test_decision_gate.py`).
 
 ## Layering
 

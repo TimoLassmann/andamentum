@@ -7,6 +7,8 @@ is put to it as one yes/no question instead, and ``p >= 0.5`` means citation.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from andamentum.core.decisions import DecisionModel, Question
 
 from . import llm
@@ -37,19 +39,23 @@ def _points_to(candidate: Candidate, entries: list[ReferenceEntry]) -> str:
 async def judge_open(
     open_: list[tuple[Candidate, str]],
     *,
-    text: str,
     entries: list[ReferenceEntry],
     style: str,
     list_line: str,
     decision_model: DecisionModel,
+    shown: Callable[[Candidate], str],
 ) -> list[Judged]:
-    """Ask the decision model about every open candidate; one answer each."""
+    """Ask the decision model about every open candidate; one answer each.
+
+    *shown* gives what the model sees of a candidate: the same evidence the
+    language-model path sends (a note's own text, else the marked context).
+    """
     state = {
         "citation_style": llm.STYLE_WORDS.get(style, style),
         "reference_list": list_line,
         "candidates": {
             str(c.id): {
-                "marked_item_in_context": llm.in_context(text, c.start, c.end),
+                "marked_item_in_context": shown(c),
                 "entries_it_would_point_to": _points_to(c, entries),
             }
             for c, _ in open_
