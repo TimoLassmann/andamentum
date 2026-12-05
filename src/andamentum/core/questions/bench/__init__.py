@@ -1,5 +1,5 @@
 """Measure a closed question before a gate is set: ``python -m
-andamentum.core.questions.bench {fetch,run,report}``.
+andamentum.core.questions.bench {fetch,prepare,run,report}``.
 
 Every case is put to both the decision model and the LLM (``Gate.shadow()``),
 the records are kept, and the report says whether a lower step is safe and

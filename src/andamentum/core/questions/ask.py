@@ -7,7 +7,7 @@ model every item that no rule settles goes to the LLM: one code path.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from pydantic import BaseModel, create_model
@@ -76,7 +76,13 @@ def _state_text(state: object) -> str:
     return json.dumps(state, sort_keys=True, ensure_ascii=False, indent=2)
 
 
-async def _ask_llm(question: Question, state: object, *, model: object) -> bool | str:
+async def _ask_llm(
+    question: Question,
+    state: object,
+    *,
+    model: object,
+    model_settings: Mapping[str, Any] | None,
+) -> bool | str:
     # Imported here so the package is model-free at import time.
     from ..agents import run_agent_with_fallback
 
@@ -86,6 +92,7 @@ async def _ask_llm(question: Question, state: object, *, model: object) -> bool 
             instructions=_llm_instructions(question),
             output_type=_flat_schema(question),
             user_message=_state_text(state),
+            model_settings=model_settings,
         )
     except Exception as exc:
         raise LLMStepFailed(
@@ -111,6 +118,7 @@ async def ask(
     rule: Rule | None = None,
     decision_model: DecisionModel | None = None,
     model: object | None = None,
+    model_settings: Mapping[str, Any] | None = None,
     record: Record | None = None,
 ) -> Answered:
     """Answer ``question`` about ``state`` with the lowest step that settles it.
@@ -120,6 +128,9 @@ async def ask(
     subclasses for a bad rule value or an item that needs the LLM when
     ``model`` is None; every decision-model error except
     ``DecisionRequestTooLarge`` (which escalates) propagates.
+    ``model_settings`` (pydantic-ai ``ModelSettings``; ``None`` is the
+    provider's defaults) goes to the LLM step only and is written into the
+    record of an answer the LLM gave.
     """
     _validate(question, gate)
     digest = input_hash(state)
@@ -142,6 +153,11 @@ async def ask(
             "decision_model": decision_model.name if decision_model else None,
             "decision_model_digest": decision_model.digest if decision_model else None,
             "llm_model": None if answered.step != "llm" else _model_id(model),
+            "model_settings": (
+                dict(model_settings)
+                if answered.step == "llm" and model_settings
+                else None
+            ),
         }
         if gate.is_shadow and decision_model is not None:
             entry["decision_value"] = decision_value
@@ -199,7 +215,7 @@ async def ask(
             f"question {question.name!r} reached the LLM step "
             f"({escalation}) and no model was given"
         )
-    value = await _ask_llm(question, state, model=model)
+    value = await _ask_llm(question, state, model=model, model_settings=model_settings)
     answered = Answered(
         value=value,
         step="llm",
@@ -231,6 +247,7 @@ async def ask_many(
     rule: Rule | None = None,
     decision_model: DecisionModel | None = None,
     model: object | None = None,
+    model_settings: Mapping[str, Any] | None = None,
     record: Record | None = None,
 ) -> list[Answered]:
     """``ask`` over many states: in order, one at a time (local models are
@@ -243,6 +260,7 @@ async def ask_many(
             rule=rule,
             decision_model=decision_model,
             model=model,
+            model_settings=model_settings,
             record=record,
         )
         for state in states

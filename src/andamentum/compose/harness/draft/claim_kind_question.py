@@ -41,3 +41,14 @@ CLAIM_KIND_QUESTION = Question(
 def claim_kind_state(sentence: str, section_text: str) -> str:
     """The state put to every step: the section, then the sentence to label."""
     return f"SECTION:\n{section_text}\n\nSENTENCE:\n{sentence}"
+
+
+def section_sentences(body: str) -> list[str]:
+    """The sentences of a section body that the production site asks about: the
+    drafted body cut into paragraphs and sentences as ``claims.analyse_section``
+    does it (table rows and ``[TO FILL]`` placeholders left out)."""
+    from .body import parse_body
+    from .claims import raw_sentences
+
+    found, _unknown = raw_sentences(parse_body(body), known={})
+    return [sentence.text for sentence in found]

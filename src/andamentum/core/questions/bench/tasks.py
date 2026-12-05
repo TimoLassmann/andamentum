@@ -13,6 +13,10 @@ from dataclasses import dataclass
 from ..types import Question
 
 
+THINKING_LEVELS = ("none", "low", "medium", "high")
+"""What ``run --thinking`` accepts; see ``run.thinking_settings``."""
+
+
 def resolve(ref: str) -> object:
     """The object a dotted path ``pkg.mod.NAME`` names."""
     module_name, _, attr = ref.rpartition(".")
@@ -39,6 +43,10 @@ class Task:
     label_mapping: Mapping[str, str]
     costly_label: bool | str
     costly_note: str
+    # ``pkg.mod.NAME`` of ``(section_body: str) -> list[str]``: how the production
+    # site cuts a section into the sentences it asks about. None: the task has no
+    # sentences to draw from a draft, so ``prepare`` refuses it.
+    sentences_ref: str | None = None
 
     def question(self) -> Question:
         question = resolve(self.question_ref)
@@ -46,12 +54,22 @@ class Task:
             raise TypeError(f"{self.question_ref} is not a Question")
         return question
 
+    def sentence_splitter(self) -> Callable[[str], list[str]]:
+        if self.sentences_ref is None:
+            raise TypeError(f"task {self.name} has no sentence splitter")
+        splitter = resolve(self.sentences_ref)
+        if not callable(splitter):
+            raise TypeError(f"{self.sentences_ref} is not callable")
+        return splitter  # type: ignore[return-value]
+
     def state_builder(self) -> Callable[..., str]:
         builder = resolve(self.state_ref)
         if not callable(builder):
             raise TypeError(f"{self.state_ref} is not callable")
         return builder  # type: ignore[return-value]
 
+
+_SENTENCES = "andamentum.compose.harness.draft.claim_kind_question.section_sentences"
 
 TASKS: dict[str, Task] = {
     "claim-supported": Task(
@@ -102,6 +120,7 @@ TASKS: dict[str, Task] = {
             "an interpretation labelled as something else; CSAbstruct has no "
             "interpretation sentences, so this side cannot be measured here"
         ),
+        sentences_ref=_SENTENCES,
     ),
     "sentence-role-pubmed": Task(
         name="sentence-role-pubmed",
@@ -131,6 +150,7 @@ TASKS: dict[str, Task] = {
             "an interpretation labelled as something else; CONCLUSIONS stands in "
             "for interpretation, and a conclusion sentence can also restate a result"
         ),
+        sentences_ref=_SENTENCES,
     ),
     "sentence-role-invented": Task(
         name="sentence-role-invented",
@@ -150,6 +170,7 @@ TASKS: dict[str, Task] = {
             "an interpretation labelled as something else; the sentences and "
             "their labels were written for the four production labels"
         ),
+        sentences_ref=_SENTENCES,
     ),
 }
 

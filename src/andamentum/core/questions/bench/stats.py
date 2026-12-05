@@ -7,6 +7,7 @@ rule), working on ``(probability, positive)`` pairs.
 
 from __future__ import annotations
 
+import random
 import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -145,10 +146,9 @@ def evaluate_gate(
     }
 
 
-def candidate_gates(
-    records: Sequence[dict], *, kind: str, costly: Costly
-) -> list[dict]:
-    rows: list[dict] = []
+def _candidate_specs(*, kind: str, costly: Costly) -> list[tuple[dict, Gate]]:
+    """Every candidate gate with the parameters that name it."""
+    specs: list[tuple[dict, Gate]] = []
     if kind == "yes_no":
         for yes in YES_BOUNDS:
             for no in NO_BOUNDS:
@@ -163,10 +163,7 @@ def candidate_gates(
                     margin=0.0,
                     never_accept=frozenset(),
                 )
-                rows.append(
-                    {"accept_yes": yes, "accept_no": no}
-                    | evaluate_gate(records, gate, kind=kind, costly=costly)
-                )
+                specs.append(({"accept_yes": yes, "accept_no": no}, gate))
     else:
         never = (
             frozenset({costly.label}) if isinstance(costly.label, str) else frozenset()
@@ -180,11 +177,109 @@ def candidate_gates(
                     margin=margin,
                     never_accept=never,
                 )
-                rows.append(
-                    {"accept_at": at, "margin": margin, "never_accept": sorted(never)}
-                    | evaluate_gate(records, gate, kind=kind, costly=costly)
+                specs.append(
+                    (
+                        {
+                            "accept_at": at,
+                            "margin": margin,
+                            "never_accept": sorted(never),
+                        },
+                        gate,
+                    )
                 )
-    return rows
+    return specs
+
+
+def candidate_gates(
+    records: Sequence[dict], *, kind: str, costly: Costly
+) -> list[dict]:
+    return [
+        params | evaluate_gate(records, gate, kind=kind, costly=costly)
+        for params, gate in _candidate_specs(kind=kind, costly=costly)
+    ]
+
+
+HOLDOUT_SEED = 7
+HOLDOUT_MIN_ACCURACY = 0.95
+
+
+def split_halves(
+    records: Sequence[dict], *, seed: int
+) -> tuple[list[dict], list[dict]]:
+    """Two halves of the records, each label split as evenly as it can be
+    (the odd one goes to the first half), by a fixed seed and in case-id order."""
+    by_label: dict[str, list[dict]] = {}
+    for record in sorted(records, key=lambda r: str(r["case_id"])):
+        by_label.setdefault(str(record["label"]), []).append(record)
+    rng = random.Random(seed)
+    first: list[dict] = []
+    second: list[dict] = []
+    for key in sorted(by_label):
+        items = by_label[key]
+        rng.shuffle(items)
+        cut = (len(items) + 1) // 2
+        first += items[:cut]
+        second += items[cut:]
+    return first, second
+
+
+def pick_gate(
+    records: Sequence[dict], *, kind: str, costly: Costly
+) -> tuple[dict, Gate, dict] | None:
+    """The candidate that accepts the largest share with no costly-side error and
+    an accuracy of the accepted share of at least 0.95; ties go to the higher
+    accuracy, then to the first candidate. None when no candidate qualifies."""
+    best: tuple[dict, Gate, dict] | None = None
+    for params, gate in _candidate_specs(kind=kind, costly=costly):
+        stats = evaluate_gate(records, gate, kind=kind, costly=costly)
+        share, accuracy = stats["accepted_share"], stats["accepted_accuracy"]
+        if not share or accuracy is None:
+            continue
+        if stats["costly_errors"] or accuracy < HOLDOUT_MIN_ACCURACY:
+            continue
+        if best is None or (share, accuracy) > (
+            best[2]["accepted_share"],
+            best[2]["accepted_accuracy"],
+        ):
+            best = (params, gate, stats)
+    return best
+
+
+def holdout(
+    records: Sequence[dict], *, kind: str, costly: Costly, seed: int = HOLDOUT_SEED
+) -> dict:
+    """Pick a gate on one half and score it on the other, both ways round."""
+    answered = [r for r in records if r.get("decision_value") is not None]
+    out: dict = {
+        "seed": seed,
+        "min_accuracy": HOLDOUT_MIN_ACCURACY,
+        "cases": len(answered),
+        "folds": [],
+    }
+    if not answered:
+        return out
+    half_a, half_b = split_halves(answered, seed=seed)
+    for name, picked_on, tested_on in (("A", half_a, half_b), ("B", half_b, half_a)):
+        picked = pick_gate(picked_on, kind=kind, costly=costly)
+        fold: dict = {
+            "picked_on": name,
+            "tested_on": "B" if name == "A" else "A",
+            "cases_picked_on": len(picked_on),
+            "cases_tested_on": len(tested_on),
+            "costly_items_picked_on": sum(
+                r["label"] == costly.label for r in picked_on
+            ),
+            "gate": None,
+            "on_picking_half": None,
+            "held_out": None,
+        }
+        if picked is not None:
+            params, gate, stats = picked
+            fold["gate"] = params
+            fold["on_picking_half"] = stats
+            fold["held_out"] = evaluate_gate(tested_on, gate, kind=kind, costly=costly)
+        out["folds"].append(fold)
+    return out
 
 
 def band_table(records: Sequence[dict], *, kind: str) -> list[dict]:
@@ -304,6 +399,54 @@ def summarise(records: Sequence[dict], *, kind: str, costly: Costly, task: str) 
         ),
         "costly": {"label": costly.label},
         "gates": candidate_gates(records, kind=kind, costly=costly) if decided else [],
+        "holdout": holdout(records, kind=kind, costly=costly),
         "repeatability": repeatability(records, kind=kind),
         "seconds_per_answer": timing(records),
+    }
+
+
+def thinking_levels(records: Sequence[dict]) -> list[str | None]:
+    """The distinct thinking levels in the records (None: provider default)."""
+    return sorted(
+        {r.get("thinking") for r in records}, key=lambda v: (v is not None, v or "")
+    )
+
+
+def _llm_side(records: Sequence[dict]) -> dict:
+    labels = sorted({str(r["label"]) for r in records})
+    seconds = [r["llm_seconds"] for r in records if r.get("llm_seconds") is not None]
+    return {
+        "thinking": thinking_levels(records),
+        "cases": len(records),
+        "llm_accuracy": _share(
+            sum(_llm_value(r) == r["label"] for r in records), len(records)
+        ),
+        "per_label_accuracy": {
+            label: _share(sum(_llm_value(r) == r["label"] for r in group), len(group))
+            for label in labels
+            for group in [[r for r in records if str(r["label"]) == label]]
+        },
+        "seconds_per_answer": (
+            {"mean": _mean(seconds), "median": statistics.median(seconds)}
+            if seconds
+            else None
+        ),
+    }
+
+
+def compare_runs(first: Sequence[dict], second: Sequence[dict]) -> dict:
+    """The LLM answers of two runs over the cases they share."""
+    ids = {str(r["case_id"]) for r in first} & {str(r["case_id"]) for r in second}
+    a = {str(r["case_id"]): r for r in first if str(r["case_id"]) in ids}
+    b = {str(r["case_id"]): r for r in second if str(r["case_id"]) in ids}
+    changed = [i for i in sorted(ids) if _llm_value(a[i]) != _llm_value(b[i])]
+    return {
+        "shared_cases": len(ids),
+        "only_in_first": len({str(r["case_id"]) for r in first} - ids),
+        "only_in_second": len({str(r["case_id"]) for r in second} - ids),
+        "first": _llm_side(list(a.values())),
+        "second": _llm_side(list(b.values())),
+        "answers_changed": len(changed),
+        "answers_changed_share": _share(len(changed), len(ids)),
+        "changed_case_ids": changed,
     }

@@ -1,4 +1,4 @@
-"""``python -m andamentum.core.questions.bench {fetch,run,report}``."""
+"""``python -m andamentum.core.questions.bench {fetch,prepare,run,report}``."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 
 from ...errors import CoreError
-from .tasks import TASKS
+from .tasks import TASKS, THINKING_LEVELS
 
 EXIT_OK, EXIT_USAGE, EXIT_UNREADABLE, EXIT_FAILED = 0, 2, 3, 4
 
@@ -26,7 +26,8 @@ def build_parser() -> argparse.ArgumentParser:
             "examples:\n"
             "  python -m andamentum.core.questions.bench fetch --task claim-supported -o data/questions/claim-supported/cases\n"
             "  python -m andamentum.core.questions.bench run --task claim-supported --cases data/questions/claim-supported/cases -o data/questions/claim-supported/run --model ollama:M --decision-model D\n"
-            "  python -m andamentum.core.questions.bench report data/questions/claim-supported/run"
+            "  python -m andamentum.core.questions.bench report data/questions/claim-supported/run\n"
+            "  python -m andamentum.core.questions.bench prepare my-draft.md --task sentence-role -o data/questions/mine/cases"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -48,10 +49,32 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--repeat", action="store_true", help="ask the decision model twice"
     )
+    run.add_argument(
+        "--thinking",
+        choices=THINKING_LEVELS,
+        default=None,
+        help="the LLM's thinking level (no flag: the provider's default, recorded as such)",
+    )
     run.add_argument("--json", action="store_true")
+
+    prepare = sub.add_parser(
+        "prepare", help="cases from your own draft files, to label by hand"
+    )
+    prepare.add_argument("sources", nargs="+", type=Path, metavar="SOURCE")
+    prepare.add_argument("--task", required=True, choices=sorted(TASKS))
+    prepare.add_argument("-o", "--out", required=True, type=Path, metavar="DIR")
+    prepare.add_argument("--cases", type=int, default=50, metavar="N")
+    prepare.add_argument("--json", action="store_true")
 
     report = sub.add_parser("report", help="the numbers, offline")
     report.add_argument("directory", type=Path, metavar="DIR")
+    report.add_argument(
+        "--against",
+        type=Path,
+        default=None,
+        metavar="DIR2",
+        help="a second run folder of the same cases: compare the LLM answers",
+    )
     report.add_argument("--json", action="store_true")
     return parser
 
@@ -71,6 +94,10 @@ def main(
     args = parser.parse_args(argv)
     if args.command == "fetch":
         _positive(parser.error, args.cases, "--cases")
+    if args.command == "prepare":
+        _positive(parser.error, args.cases, "--cases")
+        if TASKS[args.task].sentences_ref is None:
+            parser.error(f"task {args.task} takes no cases from a draft")
     if args.command == "run":
         _positive(parser.error, args.limit, "--limit")
         if args.repeat and not args.decision_model:
@@ -120,6 +147,7 @@ def _dispatch(
                 decision_model=args.decision_model,
                 limit=args.limit,
                 repeat=args.repeat,
+                thinking=args.thinking,
                 transport=transport,
             )
         )
@@ -131,8 +159,30 @@ def _dispatch(
                 f"of {summary.cases} cases: {summary.records}"
             )
         return EXIT_OK
-    from .report import build_report, format_report
+    if args.command == "prepare":
+        from .prepare import prepare_cases
+
+        counts = prepare_cases(
+            get_task(args.task), sources=args.sources, out=args.out, cases=args.cases
+        )
+        if args.json:
+            print(json.dumps(counts, indent=2))
+        else:
+            print(
+                f"{counts['sampled']} of {counts['candidates']} sentences written to "
+                f"{args.out}; fill the label column of {counts['labels_file']} "
+                f"(labels: {', '.join(counts['labels'])}) and run with --cases {args.out}"  # type: ignore[arg-type]
+            )
+        return EXIT_OK
+    from .report import build_comparison, build_report, format_comparison, format_report
 
     report = build_report(args.directory)
+    if args.against is not None:
+        comparison = build_comparison(args.directory, args.against)
+        if args.json:
+            print(json.dumps({"report": report, "comparison": comparison}, indent=2))
+        else:
+            print(format_report(report) + "\n\n" + format_comparison(comparison))
+        return EXIT_OK
     print(json.dumps(report, indent=2) if args.json else format_report(report))
     return EXIT_OK

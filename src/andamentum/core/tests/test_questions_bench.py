@@ -601,3 +601,406 @@ async def test_fetch_of_the_invented_task_downloads_nothing(tmp_path):
         "method": 10,
         "result": 10,
     }
+
+
+# ── holdout ──────────────────────────────────────────────────────────────────
+
+
+def holdout_records(n_each: int = 20) -> list[dict]:
+    """Confident, correct decision answers for both labels, so a gate qualifies."""
+    rows = []
+    for i in range(n_each):
+        rows.append(record(f"t{i:02d}", True, 0.95, True, True))
+        rows.append(record(f"f{i:02d}", False, 0.05, False, False))
+    return rows
+
+
+def test_halves_are_stratified_disjoint_and_fixed():
+    from andamentum.core.questions.bench.stats import split_halves
+
+    rows = holdout_records()
+    a, b = split_halves(rows, seed=7)
+    assert {r["case_id"] for r in a}.isdisjoint({r["case_id"] for r in b})
+    assert len(a) + len(b) == len(rows)
+    for half in (a, b):
+        assert sum(r["label"] is True for r in half) == 10
+    assert a == split_halves(list(reversed(rows)), seed=7)[0]
+    assert a != split_halves(rows, seed=8)[0]
+
+
+def test_holdout_picks_on_one_half_and_scores_on_the_other(tmp_path):
+    write_records(tmp_path, holdout_records())
+    report = report_mod.build_report(tmp_path)
+    folds = report["holdout"]["folds"]
+    assert [(f["picked_on"], f["tested_on"]) for f in folds] == [
+        ("A", "B"),
+        ("B", "A"),
+    ]
+    for fold in folds:
+        assert fold["gate"] is not None
+        assert fold["held_out"]["accepted_share"] == 1.0
+        assert fold["held_out"]["accepted_accuracy"] == 1.0
+        assert fold["held_out"]["costly_errors"] == 0
+        assert fold["held_out"]["pipeline_accuracy"] == 1.0
+    text = report_mod.format_report(report)
+    assert "holdout" in text and "scored on half B" in text
+
+
+def test_holdout_says_plainly_when_no_gate_qualifies(tmp_path):
+    rows = holdout_records()
+    for row in rows:  # the decision model is confidently wrong on every real finding
+        if row["label"] is True:
+            row.update(p_true=0.05, decision_value=False)
+    write_records(tmp_path, rows)
+    report = report_mod.build_report(tmp_path)
+    assert all(f["gate"] is None for f in report["holdout"]["folds"])
+    assert "no gate meets the conditions" in report_mod.format_report(report)
+
+
+def test_holdout_is_in_the_json(tmp_path, capsys):
+    write_records(tmp_path, holdout_records())
+    assert main(["report", str(tmp_path), "--json"]) == 0
+    assert "holdout" in json.loads(capsys.readouterr().out)
+
+
+def test_holdout_without_decision_answers_has_no_folds(tmp_path):
+    write_records(
+        tmp_path,
+        [
+            record("1", True, None, None, True),
+            record("2", False, None, None, False),
+        ],
+    )
+    report = report_mod.build_report(tmp_path)
+    assert report["holdout"]["folds"] == []
+    assert "nothing to split" in report_mod.format_report(report)
+
+
+# ── thinking level ───────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def settings_seen(monkeypatch):
+    seen: list[object] = []
+
+    async def fake(model, *, instructions, output_type, user_message, **kw):
+        seen.append(kw.get("model_settings"))
+        return output_type(answer="method")
+
+    monkeypatch.setattr("andamentum.core.agents.run_agent_with_fallback", fake)
+    return seen
+
+
+async def test_thinking_level_goes_to_the_llm_and_into_every_record(
+    tmp_path, settings_seen
+):
+    folder = cases_dir(tmp_path, "sentence_role.jsonl")
+    await run_task(
+        get_task("sentence-role"),
+        cases_dir=folder,
+        out=tmp_path / "run",
+        model="m",
+        limit=2,
+        thinking="low",
+    )
+    assert settings_seen == [{"openai_reasoning_effort": "low"}] * 2
+    records = read_records(tmp_path / "run/records.jsonl")
+    assert {r["thinking"] for r in records} == {"low"}
+    assert {json.dumps(r["model_settings"]) for r in records} == {
+        '{"openai_reasoning_effort": "low"}'
+    }
+
+
+async def test_no_thinking_flag_is_the_provider_default_and_recorded_so(
+    tmp_path, settings_seen
+):
+    folder = cases_dir(tmp_path, "sentence_role.jsonl")
+    await run_task(
+        get_task("sentence-role"),
+        cases_dir=folder,
+        out=tmp_path / "run",
+        model="m",
+        limit=2,
+    )
+    assert settings_seen == [None, None]
+    records = read_records(tmp_path / "run/records.jsonl")
+    assert all(r["thinking"] is None and r["model_settings"] is None for r in records)
+    assert "provider default" in report_mod.format_report(
+        report_mod.build_report(tmp_path / "run")
+    )
+
+
+async def test_a_run_folder_keeps_one_thinking_level(tmp_path, settings_seen):
+    from andamentum.core.questions import QuestionError
+
+    folder = cases_dir(tmp_path, "sentence_role.jsonl")
+    out = tmp_path / "run"
+    task = get_task("sentence-role")
+    await run_task(task, cases_dir=folder, out=out, model="m", limit=2, thinking="low")
+    with pytest.raises(QuestionError, match="new folder"):
+        await run_task(
+            task, cases_dir=folder, out=out, model="m", limit=2, thinking="high"
+        )
+
+
+def test_unknown_thinking_level_is_a_usage_error():
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "run",
+                "--task",
+                "sentence-role",
+                "--cases",
+                "c",
+                "-o",
+                "o",
+                "--model",
+                "m",
+                "--thinking",
+                "extreme",
+            ]
+        )
+    assert exc.value.code == 2
+
+
+def test_comparison_of_two_runs(tmp_path, capsys):
+    def row(case_id, label, value, seconds, thinking):
+        return record(
+            case_id, label, None, None, value, thinking=thinking, llm_seconds=seconds
+        ) | {"task": "sentence-role", "probabilities": None}
+
+    first = [
+        row("1", "method", "method", 10.0, None),
+        row("2", "result", "method", 12.0, None),
+        row("3", "result", "result", 8.0, None),
+    ]
+    second = [
+        row("1", "method", "method", 2.0, "none"),
+        row("2", "result", "result", 3.0, "none"),
+        row("3", "result", "result", 1.0, "none"),
+        row("4", "result", "result", 1.0, "none"),
+    ]
+    write_records(tmp_path / "a", first)
+    write_records(tmp_path / "b", second)
+    comparison = report_mod.build_comparison(tmp_path / "a", tmp_path / "b")
+    assert comparison["shared_cases"] == 3 and comparison["only_in_second"] == 1
+    assert comparison["first"]["llm_accuracy"] == pytest.approx(2 / 3)
+    assert comparison["second"]["llm_accuracy"] == 1.0
+    assert comparison["first"]["per_label_accuracy"] == {
+        "method": 1.0,
+        "result": 0.5,
+    }
+    assert comparison["first"]["seconds_per_answer"]["mean"] == 10.0
+    assert comparison["second"]["seconds_per_answer"]["mean"] == 2.0
+    assert comparison["answers_changed"] == 1
+    assert comparison["changed_case_ids"] == ["2"]
+    assert main(["report", str(tmp_path / "a"), "--against", str(tmp_path / "b")]) == 0
+    out = capsys.readouterr().out
+    assert "answers changed: 1 of 3" in out and "provider default" in out
+
+
+def test_comparison_refuses_runs_of_different_tasks(tmp_path, capsys):
+    write_records(tmp_path / "a", [record("1", True, 0.9, True, True)])
+    write_records(
+        tmp_path / "b", [record("1", True, 0.9, True, True) | {"task": "sentence-role"}]
+    )
+    assert main(["report", str(tmp_path / "a"), "--against", str(tmp_path / "b")]) == 3
+    assert "different tasks" in capsys.readouterr().err
+
+
+# ── local cases ──────────────────────────────────────────────────────────────
+
+DRAFT = """Preamble about Apollo.
+
+# Introduction
+
+Apollo is a scheduler. It was built by Jane Doe. See the table.
+
+| a | b |
+| - | - |
+| 1 | 2 |
+
+## Methods
+
+We ran it on 12 nodes. [TO FILL: add the node type]
+"""
+
+
+def prepare(tmp_path: Path, *extra: str, name: str = "draft.md") -> tuple[int, Path]:
+    source = tmp_path / name
+    if not source.exists():
+        source.write_text(DRAFT, encoding="utf-8")
+    out = tmp_path / "local"
+    code = main(
+        ["prepare", str(source), "--task", "sentence-role", "-o", str(out), *extra]
+    )
+    return code, out
+
+
+def test_prepare_writes_unlabelled_cases_and_a_labels_file(tmp_path, capsys):
+    code, out = prepare(tmp_path, "--cases", "100")
+    assert code == 0
+    cases = [
+        json.loads(line) for line in (out / "cases.jsonl").read_text().splitlines()
+    ]
+    sentences = {c["state"].split("SENTENCE:\n")[1] for c in cases}
+    assert sentences == {
+        "Preamble about Apollo.",
+        "Apollo is a scheduler.",
+        "It was built by Jane Doe.",
+        "See the table.",
+        "We ran it on 12 nodes.",
+    }  # table rows and the placeholder are not sentences the site asks about
+    assert all(c["label"] is None for c in cases)
+    assert any(c["state"].startswith("SECTION:\nApollo is a scheduler.") for c in cases)
+    lines = (out / "labels.tsv").read_text().splitlines()
+    assert lines[0].startswith("#")
+    for label in ("background", "method", "result", "interpretation"):
+        assert label in lines[0]
+    assert all(line.split("\t")[2:] == [""] for line in lines[1:])
+    assert {line.split("\t")[0] for line in lines[1:]} == {c["id"] for c in cases}
+    assert sorted(p.name for p in out.iterdir()) == ["cases.jsonl", "labels.tsv"]
+
+
+def test_prepare_uses_the_production_sentence_function():
+    from andamentum.core.questions.bench.tasks import resolve
+
+    task = get_task("sentence-role")
+    assert task.sentences_ref and task.sentence_splitter() is resolve(
+        task.sentences_ref
+    )
+    body = "One. Two [[f1]] three. Four?"
+    assert task.sentence_splitter()(body) == ["One.", "Two three.", "Four?"]
+
+
+def test_prepare_sample_is_fixed_and_limited(tmp_path):
+    _, out = prepare(tmp_path, "--cases", "2")
+    first = (out / "cases.jsonl").read_text()
+    assert len(first.splitlines()) == 2
+    shutil.rmtree(out)
+    prepare(tmp_path, "--cases", "2")
+    assert (out / "cases.jsonl").read_text() == first
+
+
+def test_prepare_refuses_a_task_with_no_draft_sentences(tmp_path):
+    source = tmp_path / "d.md"
+    source.write_text(DRAFT)
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "prepare",
+                str(source),
+                "--task",
+                "claim-supported",
+                "-o",
+                str(tmp_path / "o"),
+            ]
+        )
+    assert exc.value.code == 2
+    assert not (tmp_path / "o").exists()
+
+
+def test_prepare_unreadable_source_is_exit_3(tmp_path, capsys):
+    assert (
+        main(
+            [
+                "prepare",
+                str(tmp_path / "gone.md"),
+                "--task",
+                "sentence-role",
+                "-o",
+                str(tmp_path / "o"),
+            ]
+        )
+        == 3
+    )
+    assert capsys.readouterr().err.startswith("error: ")
+
+
+def test_other_formats_go_through_harvest(tmp_path, monkeypatch):
+    from andamentum.core.questions.bench import prepare as prepare_mod
+
+    async def fake_extract(path):
+        return "# T\n\nWe ran a trial."
+
+    monkeypatch.setattr("andamentum.harvest.extract", fake_extract)
+    assert prepare_mod.read_source(tmp_path / "x.docx") == "# T\n\nWe ran a trial."
+
+
+def test_run_refuses_unlabelled_cases(tmp_path, settings_seen, capsys):
+    _, folder = prepare(tmp_path, "--cases", "3")
+    code = main(
+        [
+            "run",
+            "--task",
+            "sentence-role",
+            "--cases",
+            str(folder),
+            "-o",
+            str(tmp_path / "r"),
+            "--model",
+            "m",
+        ]
+    )
+    assert code == 3
+    assert "no label" in capsys.readouterr().err and settings_seen == []
+
+
+def fill(folder: Path, label: str, *, only: int | None = None) -> None:
+    lines = (folder / "labels.tsv").read_text().splitlines()
+    out = [lines[0]]
+    for n, line in enumerate(lines[1:]):
+        cells = line.split("\t")
+        cells[2] = label if only is None or n < only else ""
+        out.append("\t".join(cells))
+    (folder / "labels.tsv").write_text("\n".join(out) + "\n")
+
+
+async def test_run_reads_labels_from_a_filled_labels_file(tmp_path, settings_seen):
+    _, folder = prepare(tmp_path, "--cases", "3")
+    fill(folder, "method")
+    await run_task(
+        get_task("sentence-role"), cases_dir=folder, out=tmp_path / "r", model="m"
+    )
+    records = read_records(tmp_path / "r/records.jsonl")
+    assert len(records) == 3 and {r["label"] for r in records} == {"method"}
+
+
+async def test_run_refuses_a_partly_filled_labels_file(tmp_path, settings_seen):
+    from andamentum.core.questions.bench.run import CasesUnreadable
+
+    _, folder = prepare(tmp_path, "--cases", "3")
+    fill(folder, "method", only=2)
+    with pytest.raises(CasesUnreadable, match="1 of 3 cases have no label"):
+        await run_task(
+            get_task("sentence-role"), cases_dir=folder, out=tmp_path / "r", model="m"
+        )
+
+
+def test_run_names_the_line_of_an_unknown_label(tmp_path, capsys, settings_seen):
+    _, folder = prepare(tmp_path, "--cases", "3")
+    fill(folder, "methd")
+    code = main(
+        [
+            "run",
+            "--task",
+            "sentence-role",
+            "--cases",
+            str(folder),
+            "-o",
+            str(tmp_path / "r"),
+            "--model",
+            "m",
+        ]
+    )
+    err = capsys.readouterr().err
+    assert code == 3 and "labels.tsv line 2" in err and "unknown label 'methd'" in err
+    assert settings_seen == []
+
+
+def test_help_lists_prepare_and_thinking():
+    parser = build_parser()
+    assert "prepare my-draft.md" in parser.format_help()
+    with pytest.raises(SystemExit) as exc:
+        main(["run", "--help"])
+    assert exc.value.code == 0

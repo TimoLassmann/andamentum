@@ -425,3 +425,58 @@ def test_package_imports_no_model_library_at_module_top():
                 if node.level and (node.module or "").split(".")[0] == "agents":
                     names.append("pydantic_ai")
             assert not any(n.split(".")[0] == "pydantic_ai" for n in names), path
+
+
+async def test_model_settings_reach_the_llm_step_and_the_record(monkeypatch):
+    seen: list[object] = []
+
+    async def fake(model, *, instructions, output_type, user_message, **kw):
+        seen.append(kw.get("model_settings"))
+        return output_type(answer=True)
+
+    monkeypatch.setattr("andamentum.core.agents.run_agent_with_fallback", fake)
+    records: list[dict] = []
+    settings = {"openai_reasoning_effort": "low"}
+    await ask(
+        YES_NO,
+        "x",
+        gate=Gate.shadow(),
+        model="m",
+        model_settings=settings,
+        record=records.append,
+    )
+    await ask(YES_NO, "y", gate=Gate.shadow(), model="m", record=records.append)
+    assert seen == [settings, None]
+    assert records[0]["model_settings"] == settings
+    assert records[1]["model_settings"] is None
+
+
+async def test_model_settings_are_not_recorded_for_a_decision_answer(monkeypatch):
+    records: list[dict] = []
+    await ask(
+        YES_NO,
+        "x",
+        gate=GATE,
+        decision_model=decision_stub(0.95).model(),
+        model_settings={"openai_reasoning_effort": "low"},
+        record=records.append,
+    )
+    assert records[0]["step"] == "decision" and records[0]["model_settings"] is None
+
+
+async def test_ask_many_passes_model_settings(monkeypatch):
+    seen: list[object] = []
+
+    async def fake(model, *, instructions, output_type, user_message, **kw):
+        seen.append(kw.get("model_settings"))
+        return output_type(answer=True)
+
+    monkeypatch.setattr("andamentum.core.agents.run_agent_with_fallback", fake)
+    await ask_many(
+        YES_NO,
+        ["a", "b"],
+        gate=Gate.shadow(),
+        model="m",
+        model_settings={"openai_reasoning_effort": "none"},
+    )
+    assert seen == [{"openai_reasoning_effort": "none"}] * 2
