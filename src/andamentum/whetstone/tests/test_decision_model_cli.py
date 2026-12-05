@@ -116,3 +116,59 @@ async def test_without_the_flag_no_handle_is_opened() -> None:
         await cli_mod._run(_args(BASE), mock.Mock())
     opener.assert_not_called()
     assert review.call_args.kwargs["decision_model"] is None
+
+
+async def test_the_reference_check_of_a_review_gets_the_decision_model() -> None:
+    handle = mock.Mock()
+    check = mock.AsyncMock(return_value="report")
+    with mock.patch("andamentum.whetstone.references_check.check_open_document", check):
+        got = await cli_mod._check_references(
+            _args(BASE), mock.Mock(), mock.Mock(), decision_model=handle
+        )
+    assert got == "report"
+    assert check.call_args.kwargs["decision_model"] is handle
+
+
+async def test_the_citations_check_of_revise_gets_the_decision_model() -> None:
+    from andamentum.whetstone.revise.references import check_references_clean
+
+    handle = mock.Mock()
+    report = mock.Mock(found_list=False, style=None)
+    check = mock.AsyncMock(return_value=report)
+    document = mock.Mock(text="t", sections=[], docx_path=None)
+    with (
+        mock.patch("andamentum.references.check_references", check),
+        mock.patch(
+            "andamentum.whetstone.docx.citation_hints.citation_hints", return_value=[]
+        ),
+    ):
+        got = await check_references_clean(
+            document, model="stub:none", decision_model=handle
+        )
+    assert got.unresolvable is not None
+    assert check.call_args.kwargs["decision_model"] is handle
+
+
+async def test_the_revise_loop_hands_the_decision_model_to_the_citations_check() -> (
+    None
+):
+    from andamentum.whetstone.revise import RevisionSpec, loop
+    from andamentum.whetstone.revise.references import ReferenceCheckReport
+
+    handle = mock.Mock()
+    check = mock.AsyncMock(
+        return_value=ReferenceCheckReport(
+            satisfied=False, reason="", unresolvable="no list"
+        )
+    )
+    document = mock.Mock(text="t")
+    with mock.patch.object(loop, "check_references_clean", check):
+        result = await loop.revise_document(
+            document,
+            spec=RevisionSpec(check="citations"),
+            model="stub:none",
+            confirm_own_draft=True,
+            decision_model=handle,
+        )
+    assert result.stopped_reason == "unresolvable"
+    assert check.call_args.kwargs["decision_model"] is handle

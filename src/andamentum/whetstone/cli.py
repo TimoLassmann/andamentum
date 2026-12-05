@@ -423,7 +423,9 @@ def _add_typed_flags(
         help=(
             "A local Ollama decision model (for example nimble:9b) that "
             "answers the document-type question under --document-type auto "
-            "instead of the --model classifier. Off by default."
+            "instead of the --model classifier, and the citation candidates "
+            "the reference check's rules leave open instead of --model. "
+            "Off by default."
         ),
     )
     if one_reviewer:
@@ -1179,7 +1181,11 @@ def _resolve_brief(value: str) -> str:
 
 
 async def _check_references(
-    args: argparse.Namespace, console: Console, document: Any
+    args: argparse.Namespace,
+    console: Console,
+    document: Any,
+    *,
+    decision_model: DecisionModel | None = None,
 ) -> Any:
     """The reference check of the default review, as a ``ReviewResult``.
 
@@ -1200,6 +1206,7 @@ async def _check_references(
         model=args.model,
         lookup=lookup,
         confirm_own_draft=args.confirm_own_draft,
+        decision_model=decision_model,
     )
 
 
@@ -1592,7 +1599,9 @@ async def _review_and_write(
             # any other condition it runs once, on the draft the loop hands
             # back — the one being written.
             if args.references and check != "citations":
-                references = await _check_references(args, console, document)
+                references = await _check_references(
+                    args, console, document, decision_model=decision_model
+                )
                 result = _with_references(result, references)
                 comment_authors = _sign_references(comment_authors)
         else:
@@ -1621,7 +1630,9 @@ async def _review_and_write(
             # come from a deterministic check, not from a reviewer, and
             # have nothing to reconcile).
             references = (
-                await _check_references(args, console, document)
+                await _check_references(
+                    args, console, document, decision_model=decision_model
+                )
                 if getattr(args, "references", False)
                 else None
             )
