@@ -799,6 +799,7 @@ async def review_document(
             reviewer=reviewer,
             patch_author=patch_author,
             extra_findings=extra_findings,
+            decision_model=decision_model,
             recheck_shadow=shadow,
             # Read from the file the text is the projection of, so a superscript
             # citation counts in the review's citation line as it does in a

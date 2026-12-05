@@ -494,3 +494,19 @@ async def test_the_cli_hands_the_path_to_the_review_and_closes_nothing_twice(
         Console(stderr=True),
     )
     assert seen["decision_record"] is None and seen["decision_model"] is None
+
+
+# the decision model reaches the review run ------------------------------------
+
+
+async def test_review_document_passes_the_decision_model_to_the_review_run(
+    tmp_path: Path,
+) -> None:
+    draft = tmp_path / "draft.md"
+    draft.write_text(SRC)
+    handle = _decision().model()
+    run = AsyncMock(return_value=None)
+    with patch("andamentum.whetstone.pipeline.graph.run_review", new=run):
+        await review_document(str(draft), model="stub:none", decision_model=handle)
+    assert run.await_args is not None
+    assert run.await_args.kwargs["decision_model"] is handle
