@@ -1024,3 +1024,49 @@ def test_thinking_level_is_refused_for_a_model_that_would_ignore_it():
     assert thinking_settings(None, model="anthropic:apollo") is None
     with pytest.raises(QuestionError, match="would ignore it"):
         thinking_settings("low", model="anthropic:apollo")
+
+
+def _shadow_line(p_true, value, *, paired=True):
+    return json.dumps(
+        {
+            "question": "finding_borne_out",
+            "shadow": True,
+            "p_true": p_true,
+            "value": value,
+            "paired": paired,
+            "escalation": "too_large" if p_true is None else "band",
+        }
+    )
+
+
+def test_shadow_report_counts_agreement_with_the_llm(tmp_path, capsys):
+    path = tmp_path / "recheck.jsonl"
+    path.write_text(
+        "\n".join(
+            [
+                _shadow_line(0.95, True),
+                _shadow_line(0.85, False),
+                _shadow_line(0.30, False),
+                _shadow_line(0.70, None, paired=False),
+                _shadow_line(None, True),
+            ]
+        )
+        + "\n"
+    )
+    assert main(["shadow", str(path), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert (report["records"], report["paired"], report["unpaired"]) == (5, 3, 1)
+    assert report["too_large"] == 1
+    assert report["agreement"] == pytest.approx(2 / 3)
+    at_08 = next(b for b in report["bounds"] if b["accept_yes"] == 0.8)
+    assert (at_08["accepted"], at_08["paired"], at_08["llm_no"]) == (2, 2, 1)
+    assert main(["shadow", str(path)]) == 0
+    assert "not accuracy" in capsys.readouterr().out
+
+
+def test_shadow_report_refuses_a_missing_or_foreign_file(tmp_path, capsys):
+    assert main(["shadow", str(tmp_path / "none.jsonl")]) == 3
+    other = tmp_path / "other.jsonl"
+    other.write_text(json.dumps({"task": "claim-supported"}) + "\n")
+    assert main(["shadow", str(other)]) == 3
+    assert "error:" in capsys.readouterr().err

@@ -27,7 +27,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  python -m andamentum.core.questions.bench fetch --task claim-supported -o data/questions/claim-supported/cases\n"
             "  python -m andamentum.core.questions.bench run --task claim-supported --cases data/questions/claim-supported/cases -o data/questions/claim-supported/run --model ollama:M --decision-model D\n"
             "  python -m andamentum.core.questions.bench report data/questions/claim-supported/run\n"
-            "  python -m andamentum.core.questions.bench prepare my-draft.md --task sentence-role -o data/questions/mine/cases"
+            "  python -m andamentum.core.questions.bench prepare my-draft.md --task sentence-role -o data/questions/mine/cases\n"
+            "  python -m andamentum.core.questions.bench shadow recheck.jsonl"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -76,6 +77,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="a second run folder of the same cases: compare the LLM answers",
     )
     report.add_argument("--json", action="store_true")
+
+    shadow = sub.add_parser(
+        "shadow", help="agreement in a shadow record file of a production run"
+    )
+    shadow.add_argument("file", type=Path, metavar="FILE")
+    shadow.add_argument("--json", action="store_true")
     return parser
 
 
@@ -173,6 +180,12 @@ def _dispatch(
                 f"{args.out}; fill the label column of {counts['labels_file']} "
                 f"(labels: {', '.join(counts['labels'])}) and run with --cases {args.out}"  # type: ignore[arg-type]
             )
+        return EXIT_OK
+    if args.command == "shadow":
+        from .shadow import build_shadow_report, format_shadow_report
+
+        shadow = build_shadow_report(args.file)
+        print(json.dumps(shadow, indent=2) if args.json else format_shadow_report(shadow))
         return EXIT_OK
     from .report import build_comparison, build_report, format_comparison, format_report
 
