@@ -17,8 +17,7 @@ the warning is advisory.
 An extracted sentence or value that does not occur in the paragraph is dropped
 and counted in one info diagnostic: the model's output is never trusted for
 placement. At most ``MAX_PARAGRAPHS`` paragraphs are examined per run (one
-model call each, sequential; a paragraph whose every number already matches a
-result gets no call, because no claim of it could be reported); the info diagnostic says how many were left.
+model call each, sequential); the info diagnostic says how many were left.
 Paragraphs after a References or Bibliography heading are not examined.
 Per-paragraph extractions are cached in the project store, keyed by the
 paragraph text and the content of the result files.
@@ -190,23 +189,6 @@ def _nearest(written: str, results: list[ResultNumber]) -> list[ResultNumber]:
     return sorted(results, key=gap)[:MAX_CANDIDATES]
 
 
-def _every_number_matches(text: str, results: list[ResultNumber]) -> bool:
-    """True when each number written in *text* matches a result number.
-
-    Then no claim the model could extract can be reported as unmatched, so the
-    extraction call is not made. Same comparison as the claims get: the number
-    with a ``%`` sign kept (a space before it allowed), at its written precision.
-    """
-    found = list(_NUMBER.finditer(text))
-    for hit in found:
-        written = hit.group(0)
-        if text[hit.end() :].lstrip().startswith("%"):
-            written += "%"
-        if not _matches(written, results):
-            return False
-    return bool(found)
-
-
 def _examined(view: DocumentView) -> list[Paragraph]:
     chosen: list[Paragraph] = []
     for paragraph in view.paragraphs:
@@ -239,8 +221,6 @@ class NumbersCheck:
         out: list[Diagnostic] = []
         unlocated = 0
         for paragraph in examined:
-            if _every_number_matches(paragraph.text, results):
-                continue
             claims = await self._claims(paragraph, ctx, results_digest)
             for claim in claims:
                 where = self._locate(paragraph, claim)
