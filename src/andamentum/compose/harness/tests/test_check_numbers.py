@@ -20,6 +20,8 @@ from andamentum.compose.harness.kernel import CheckContext, ProjectStore, select
 from ._helpers import make_view
 
 PARAGRAPH = "In the intervention arm osmolality fell by 23.4% and 159 people took part."
+# One number (2019) matches no result, so the paragraph still goes to the model.
+OPEN = "In 2019 the intervention arm osmolality fell by 23.4% and 159 people took part."
 
 
 class StubModel:
@@ -90,11 +92,31 @@ def test_load_results_needs_a_folder(tmp_path: Path):
 async def test_matched_claims_are_silent(monkeypatch, results):
     stub = install(
         monkeypatch,
-        StubModel({PARAGRAPH: [claim("23.4%"), claim("159", refers="participants")]}),
+        StubModel(
+            {OPEN: [claim("23.4%", sentence=OPEN), claim("159", sentence=OPEN)]}
+        ),
     )
-    out = await NumbersCheck().run(make_view((PARAGRAPH, None)), ctx(results))
+    out = await NumbersCheck().run(make_view((OPEN, None)), ctx(results))
     assert out == []
-    assert stub.calls == [PARAGRAPH]
+    assert stub.calls == [OPEN]
+
+
+async def test_a_paragraph_whose_every_number_matches_makes_no_model_call(
+    monkeypatch, results
+):
+    stub = install(monkeypatch, StubModel({}))
+    context = ctx(results)
+    out = await NumbersCheck().run(make_view((PARAGRAPH, None)), context)
+    assert out == []
+    assert stub.calls == [] and context.stats.model_calls == 0
+
+
+async def test_one_unmatched_number_keeps_the_model_call(monkeypatch, results):
+    text = "In the intervention arm osmolality fell by 23.4% and 160.5 people took part."
+    stub = install(monkeypatch, StubModel({text: [claim("160.5", sentence=text)]}))
+    out = await NumbersCheck().run(make_view((text, None)), ctx(results))
+    assert stub.calls == [text]
+    assert [d.data["value"] for d in out] == ["160.5"]
 
 
 async def test_a_unit_after_the_number_does_not_hide_a_match(monkeypatch, results):
@@ -160,14 +182,14 @@ async def test_a_claim_not_in_the_text_is_dropped_and_counted(monkeypatch, resul
         monkeypatch,
         StubModel(
             {
-                PARAGRAPH: [
+                OPEN: [
                     claim("77%", sentence="A sentence the paragraph does not hold."),
-                    claim("88%"),
+                    claim("88%", sentence=OPEN),
                 ]
             }
         ),
     )
-    found = await NumbersCheck().run(make_view((PARAGRAPH, None)), ctx(results))
+    found = await NumbersCheck().run(make_view((OPEN, None)), ctx(results))
     assert [d.severity for d in found] == ["info"]
     assert "2 extracted numeric claim" in found[0].message
     assert found[0].paragraph_id is None
@@ -176,12 +198,12 @@ async def test_a_claim_not_in_the_text_is_dropped_and_counted(monkeypatch, resul
 async def test_references_are_not_examined(monkeypatch, results):
     stub = install(monkeypatch, StubModel({}))
     view = make_view(
-        (PARAGRAPH, None),
+        (OPEN, None),
         ("References", 1),
         ("Smith, J. (2019). Something with 12 numbers inside it here.", None),
     )
     await NumbersCheck().run(view, ctx(results))
-    assert stub.calls == [PARAGRAPH]
+    assert stub.calls == [OPEN]
 
 
 async def test_the_paragraph_limit_is_reported(monkeypatch, results):
@@ -198,7 +220,7 @@ async def test_the_paragraph_limit_is_reported(monkeypatch, results):
 
 async def test_extractions_are_cached_in_the_project(monkeypatch, results, tmp_path):
     store = ProjectStore(tmp_path / "p.harness")
-    text = "In the intervention arm osmolality fell by 25.1% over twelve weeks."
+    text = "In the intervention arm osmolality fell by 25.1% over twelve weeks in 2019."
     stub = install(monkeypatch, StubModel({text: [claim("25.1%", sentence=text)]}))
     view = make_view((text, None))
     first = await NumbersCheck().run(view, ctx(results, store))
@@ -215,7 +237,7 @@ async def test_extractions_are_cached_in_the_project(monkeypatch, results, tmp_p
 async def test_tokens_are_counted(monkeypatch, results):
     install(monkeypatch, StubModel({}))
     context = ctx(results)
-    await NumbersCheck().run(make_view((PARAGRAPH, None)), context)
+    await NumbersCheck().run(make_view((OPEN, None)), context)
     assert context.stats.model_calls == 1
     assert (context.stats.input_tokens, context.stats.output_tokens) == (10, 4)
 
