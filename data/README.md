@@ -49,6 +49,11 @@ Fetch a dataset with the command named below; each command writes its `PROVENANC
 - `sentence-role`: CSAbstruct dev,
   https://raw.githubusercontent.com/allenai/sequential_sentence_classification/master/data/CSAbstruct/dev.jsonl
   (Cohan et al., EMNLP 2019). The Hugging Face card (allenai/csabstruct) declares apache-2.0.
+- `sentence-role-pubmed`: PubMed 20k RCT dev,
+  https://raw.githubusercontent.com/Franck-Dernoncourt/pubmed-rct/master/PubMed_20k_RCT/dev.txt
+  (Dernoncourt and Lee, IJCNLP 2017). The repository states no licence for the data and
+  says that some abstracts may be protected by copyright: local evaluation only.
+- `sentence-role-invented`: no download; the cases are invented and ship with the package.
 - Fetch: `uv run python -m andamentum.core.questions.bench fetch --task claim-supported
   -o data/questions/claim-supported/cases`.
 - Used by: `core.questions`.

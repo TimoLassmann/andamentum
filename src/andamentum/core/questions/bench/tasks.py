@@ -103,6 +103,54 @@ TASKS: dict[str, Task] = {
             "interpretation sentences, so this side cannot be measured here"
         ),
     ),
+    "sentence-role-pubmed": Task(
+        name="sentence-role-pubmed",
+        question_ref="andamentum.compose.harness.draft.claim_kind_question.CLAIM_KIND_QUESTION",
+        state_ref="andamentum.compose.harness.draft.claim_kind_question.claim_kind_state",
+        adapter="pubmed-rct",
+        urls={
+            "pubmed-rct-dev": (
+                "https://raw.githubusercontent.com/Franck-Dernoncourt/"
+                "pubmed-rct/master/PubMed_20k_RCT/dev.txt"
+            )
+        },
+        licence=(
+            "PubMed 20k RCT: the repository states no licence for the data; its "
+            "README says the abstracts come from MEDLINE/PubMed and that some may "
+            "be protected by copyright. Local evaluation only."
+        ),
+        label_mapping={
+            "BACKGROUND": "background",
+            "METHODS": "method",
+            "RESULTS": "result",
+            "CONCLUSIONS": "interpretation (the closest label; not the same thing)",
+            "OBJECTIVE": "dropped (no clean mapping)",
+        },
+        costly_label="interpretation",
+        costly_note=(
+            "an interpretation labelled as something else; CONCLUSIONS stands in "
+            "for interpretation, and a conclusion sentence can also restate a result"
+        ),
+    ),
+    "sentence-role-invented": Task(
+        name="sentence-role-invented",
+        question_ref="andamentum.compose.harness.draft.claim_kind_question.CLAIM_KIND_QUESTION",
+        state_ref="andamentum.compose.harness.draft.claim_kind_question.claim_kind_state",
+        adapter="invented",
+        urls={},
+        licence="Invented for this benchmark; shipped with the package.",
+        label_mapping={
+            "background": "background",
+            "method": "method",
+            "result": "result",
+            "interpretation": "interpretation",
+        },
+        costly_label="interpretation",
+        costly_note=(
+            "an interpretation labelled as something else; the sentences and "
+            "their labels were written for the four production labels"
+        ),
+    ),
 }
 
 

@@ -16,6 +16,8 @@ from andamentum.core.questions.bench import report as report_mod
 from andamentum.core.questions.bench.cli import build_parser, main
 from andamentum.core.questions.bench.fetch import (
     adapt_csabstruct,
+    adapt_invented,
+    adapt_pubmed_rct,
     adapt_scifact,
     fetch_task,
     sample,
@@ -538,3 +540,64 @@ async def test_llm_step_failure_is_a_question_error(monkeypatch):
     question = get_task("claim-supported").question()
     with pytest.raises(QuestionError, match=question.name):
         await ask(question, "state", gate=Gate.shadow(), model="stub")
+
+
+PUBMED_RCT = (
+    "###1001\n"
+    "BACKGROUND\tApollo is a scheduler .\n"
+    "OBJECTIVE\tWe wanted to test Apollo .\n"
+    "METHODS\tWe ran it on 12 nodes .\n"
+    "RESULTS\tIt finished 30 percent faster .\n"
+    "CONCLUSIONS\tThe queue was probably the bottleneck .\n"
+    "\n"
+    "###1002\n"
+    "RESULTS\tSaltLog files shrank by half .\n"
+).encode()
+
+
+def test_pubmed_rct_adapter_maps_conclusions_to_interpretation():
+    adapted = adapt_pubmed_rct({"pubmed-rct-dev": PUBMED_RCT})
+    assert [(case_id, label) for case_id, _, label in adapted.cases] == [
+        ("1001:0", "background"),
+        ("1001:2", "method"),
+        ("1001:3", "result"),
+        ("1001:4", "interpretation"),
+        ("1002:0", "result"),
+    ]
+    assert dict(adapted.dropped) == {"label OBJECTIVE": 1}
+    assert adapted.cases[0][1]["section_text"].endswith("the bottleneck .")
+    assert adapted.cases[4][1]["section_text"] == "SaltLog files shrank by half ."
+
+
+def test_pubmed_rct_adapter_refuses_a_line_without_a_label():
+    with pytest.raises(Exception, match="line 2"):
+        adapt_pubmed_rct({"pubmed-rct-dev": b"###1\nno tab here\n"})
+
+
+def test_invented_sentences_use_the_four_production_labels():
+    adapted = adapt_invented({})
+    labels = [label for _, _, label in adapted.cases]
+    question = get_task("sentence-role-invented").question()
+    assert set(labels) == set(question.options or {})
+    assert len(labels) == 100
+    assert min(labels.count(name) for name in set(labels)) >= 20
+    assert len({case_id for case_id, _, _ in adapted.cases}) == len(adapted.cases)
+
+
+async def test_fetch_of_the_invented_task_downloads_nothing(tmp_path):
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"unexpected request to {request.url}")
+
+    source = await fetch_task(
+        get_task("sentence-role-invented"),
+        out=tmp_path,
+        cases=40,
+        transport=httpx.MockTransport(refuse),
+    )
+    assert source["files"] == [] and source["sampled"] == 40
+    assert source["label_counts"] == {
+        "background": 10,
+        "interpretation": 10,
+        "method": 10,
+        "result": 10,
+    }

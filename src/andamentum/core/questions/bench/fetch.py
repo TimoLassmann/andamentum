@@ -147,9 +147,84 @@ def adapt_csabstruct(files: Mapping[str, bytes]) -> Adapted:
     return out
 
 
+PUBMED_RCT_LABELS = {
+    "BACKGROUND": "background",
+    "METHODS": "method",
+    "RESULTS": "result",
+    "CONCLUSIONS": "interpretation",
+}
+
+
+def adapt_pubmed_rct(files: Mapping[str, bytes]) -> Adapted:
+    """Sentences of the PubMed 20k RCT dev abstracts; the abstract is the section.
+
+    The file is text: a ``###<id>`` line opens an abstract, then one
+    ``LABEL<TAB>sentence`` line per sentence, then a blank line.
+    """
+    out = Adapted()
+    abstract_id = ""
+    rows: list[tuple[str, str]] = []
+
+    def close() -> None:
+        section = " ".join(sentence for _, sentence in rows)
+        for position, (label, sentence) in enumerate(rows):
+            mapped = PUBMED_RCT_LABELS.get(label)
+            if mapped is None:
+                out.dropped[f"label {label}"] += 1
+                continue
+            out.cases.append(
+                (
+                    f"{abstract_id}:{position}",
+                    {"sentence": sentence, "section_text": section},
+                    mapped,
+                )
+            )
+
+    for number, line in enumerate(
+        files["pubmed-rct-dev"].decode("utf-8").splitlines(), start=1
+    ):
+        if line.startswith("###"):
+            if rows:
+                close()
+            abstract_id, rows = line[3:].strip(), []
+        elif line.strip():
+            label, tab, sentence = line.partition("\t")
+            if not tab or not abstract_id:
+                raise FetchError(f"dev.txt line {number} is not LABEL<TAB>sentence")
+            rows.append((label, sentence.strip()))
+    if rows:
+        close()
+    return out
+
+
+INVENTED_SENTENCES = Path(__file__).with_name("sentence_role_invented.jsonl")
+
+
+def adapt_invented(files: Mapping[str, bytes]) -> Adapted:
+    """The invented sections shipped beside this module; nothing is downloaded."""
+    out = Adapted()
+    for row in _jsonl(INVENTED_SENTENCES.read_bytes(), where=INVENTED_SENTENCES.name):
+        sentences: list[str] = row["sentences"]
+        labels: list[str] = row["labels"]
+        if len(sentences) != len(labels):
+            raise FetchError(f"section {row['id']!r} has unequal lists")
+        section = " ".join(sentences)
+        for position, (sentence, label) in enumerate(zip(sentences, labels)):
+            out.cases.append(
+                (
+                    f"{row['id']}:{position}",
+                    {"sentence": sentence, "section_text": section},
+                    label,
+                )
+            )
+    return out
+
+
 ADAPTERS: dict[str, Callable[[Mapping[str, bytes]], Adapted]] = {
     "scifact": adapt_scifact,
     "csabstruct": adapt_csabstruct,
+    "pubmed-rct": adapt_pubmed_rct,
+    "invented": adapt_invented,
 }
 
 
