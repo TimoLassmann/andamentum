@@ -830,12 +830,16 @@ def _validate_decision_args(args: argparse.Namespace) -> None:
     if args.decision_model is None:
         return
     if args.document_type != "auto" and record is None:
+        remedy = (
+            "Drop one, or add --decision-record to measure it on the "
+            "recheck question."
+            if args.mode == "review"
+            else "Drop one."
+        )
         _die(
             _EXIT_USAGE,
             "--decision-model answers the document-type question, which "
-            f"--document-type {args.document_type} already settles. Drop "
-            "one, or add --decision-record to measure it on the recheck "
-            "question.",
+            f"--document-type {args.document_type} already settles. {remedy}",
         )
 
 
@@ -1232,6 +1236,11 @@ async def _check_references(
     from .references_check import check_open_document
 
     lookup = not args.offline
+    # An explicit --document-type leaves the decision model no live job: it is
+    # only measured (--decision-record), and a measured model decides nothing,
+    # so the reference check must not use it.
+    if args.document_type != "auto":
+        decision_model = None
     console.print(
         "[dim]reference check"
         + (" with the Crossref lookup" if lookup else ", offline")
@@ -1307,7 +1316,8 @@ def _next_steps(args: argparse.Namespace, result: Any) -> list[str]:
         parts += ["--brief", shlex.quote(args.brief)]
     if args.document_type != "auto":
         parts += ["--document-type", args.document_type]
-    if getattr(args, "decision_model", None):
+    # Only under auto: revise refuses --decision-model beside an explicit type.
+    if getattr(args, "decision_model", None) and args.document_type == "auto":
         parts += ["--decision-model", shlex.quote(args.decision_model)]
     if args.confirm_own_draft:
         parts.append("--confirm-own-draft")
