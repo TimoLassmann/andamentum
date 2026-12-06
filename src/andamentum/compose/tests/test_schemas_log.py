@@ -8,6 +8,7 @@ from andamentum.compose.schemas import (
     Brief,
     CheckResult,
     ComposeResult,
+    ForAuthors,
     Outline,
     ReaderQuestion,
     RoundRecord,
@@ -62,6 +63,11 @@ def test_result_roundtrip(tmp_path):
         stop_reason="cap_reached",
         rounds=[rr],
         open_questions=[],
+        for_authors=ForAuthors(
+            to_fill=["Intro: [TO FILL: date]"],
+            weak_statements=["s"],
+            partly_read=["a.md"],
+        ),
         brief=_brief(),
         usage={"drafter": 10},
     )
@@ -119,3 +125,74 @@ def test_log_records_and_usage(tmp_path):
     }
     assert recs[1]["input_tokens"] is None
     assert log.usage() == {"drafter": 12}
+
+
+def test_failing_checks_are_computed_from_the_last_round(tmp_path):
+    def result(rounds):
+        return ComposeResult(
+            folder=tmp_path,
+            outputs=[],
+            goal_met=False,
+            stop_reason="cap_reached",
+            rounds=rounds,
+            open_questions=[],
+            for_authors=ForAuthors(),
+            brief=_brief(),
+            usage={},
+        )
+
+    def record(n, *checks):
+        return RoundRecord(
+            round=n, checks=list(checks), work=[], changed_sections=[], goal_met=False
+        )
+
+    bad = CheckResult(name="grounding", passed=False, details=["d"])
+    critic = CheckResult(name="critic", passed=False, details=[])
+    ok = CheckResult(name="grounding", passed=True, details=[])
+    assert result([]).failing_checks == []
+    assert result([record(1, bad, critic), record(2, ok, critic)]).failing_checks == []
+    assert result([record(1, ok), record(2, bad, bad, critic)]).failing_checks == [
+        "grounding"
+    ]
+    assert "failing: grounding" in result([record(1, bad)]).summary_lines()
+
+
+def test_report_has_a_for_the_authors_section(tmp_path):
+    from andamentum.compose.schemas import Roles
+    from andamentum.compose.steps import write_report
+
+    rr = RoundRecord(
+        round=1,
+        checks=[
+            CheckResult(name="critic", passed=False, details=["[major] vague"]),
+            CheckResult(name="grounding", passed=False, details=["f1: bad"]),
+        ],
+        work=[],
+        changed_sections=[],
+        goal_met=False,
+    )
+    path = write_report(
+        tmp_path,
+        title="Apollo Labs pilot",
+        stop_reason="cap_reached",
+        rounds=[rr],
+        failing_checks=["grounding"],
+        for_authors=ForAuthors(
+            to_fill=["Intro: [TO FILL: start date]"],
+            weak_statements=["f1: bad"],
+            partly_read=["SaltLog notes.md"],
+        ),
+        open_questions=["Needs a structural change: x"],
+        roles=Roles.all("m"),
+        usage={},
+        calls={},
+        outputs=[],
+    )
+    text = path.read_text(encoding="utf-8")
+    authors = text.split("## For the authors")[1].split("## Open questions")[0]
+    assert "- Intro: [TO FILL: start date]" in authors.split("### Weak")[0]
+    assert "- f1: bad" in authors.split("### Weak")[1].split("### Sources")[0]
+    assert "- SaltLog notes.md" in authors.split("### Sources")[1]
+    assert "Failing checks: grounding" in text
+    assert "- critic (advisory): FAIL" in text
+    assert "- grounding [" not in text and "- grounding: FAIL" in text

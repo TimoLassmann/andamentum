@@ -144,7 +144,7 @@ line; there is no environment variable and no default model.
 
 ## Command-line tools
 
-Sixteen tools are installed with the package, each with its own command.
+Eighteen tools are installed with the package, each with its own command.
 `andamentum list` prints them (`--json` for programs and agents) and
 `andamentum <tool> ...` runs one. Every command follows the same rules
 ([docs/interface.md](docs/interface.md)): `-o/--out` for output, `--json`,
@@ -165,6 +165,7 @@ has more examples for each tool; `--help` lists every flag.
 | `andamentum-proofread` | Readability and style check, the same result every time | `andamentum-proofread draft.md` | none |
 | `andamentum-compose` | Write a new document (email, memo, report, article, how-to, proposal, grant) from a task into a folder | `andamentum-compose write "A memo on the SaltLog pilot" -o memo --model M` | required to write; none for the folder commands |
 | `andamentum-word` | Work on a Word file you have: check it, answer reviewers, refresh numbers, insert citations; your file is never changed | `andamentum-word check draft.docx -o checked` | required for `respond`, `bind-numbers`, `draft` |
+| `andamentum-paper` | Write a paper from a project folder (`brief.md`, `sources/`, `results/`) into a folder, checked against its sources and results; `[TO FILL]` marks what the evidence does not give | `andamentum-paper apollo-study -o apollo-paper --model M` | required |
 | `andamentum-llm-judge` | Score a text, or compare two, against criteria with one judge or a panel | `andamentum-llm-judge score "TEXT" --model M` | required |
 | `andamentum-figures` | Draw a publication-quality chart from a CSV or JSON table | `andamentum-figures results.csv --kind bar --x group --y value -o figure.svg` | none |
 | `andamentum-vision-critique` | Check a rendered figure for overlapping labels, legibility and layout | `andamentum-vision-critique figure.png --model ollama:qwen3.8` | required (vision) |

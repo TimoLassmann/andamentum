@@ -188,3 +188,40 @@ async def test_respond_replies_to_every_open_thread_and_writes_the_letter(
     points = [o for o in run.report.outcomes if o.item.source == "review"]
     assert run.letter_md is not None and run.letter_docx is not None
     assert points and run.letter_md.read_text().count("**Response.**") == len(points)
+
+
+async def test_real_judge_flags_an_unmarked_result_and_passes_an_interpretation(
+    tmp_path,
+):
+    """Under ``require_support`` an unmarked numeric claim fails, an unmarked
+    interpretation passes, and a result inside a judgement fails. The offline tests script the judge; only this one asks it."""
+    from andamentum.compose.checks.grounding import check_grounding
+
+    bundle = Bundle.create(tmp_path / "g.compose", title="Apollo pilot")
+    numeric = bundle.add_section(
+        title="Results",
+        body="The Apollo Labs pilot reduced median wait time by 41% across 12 sites.",
+        status="drafted",
+    )
+    reasoning = bundle.add_section(
+        title="Discussion",
+        body="We think this suggests that shorter queues may build trust in the service.",
+        status="drafted",
+    )
+    mixed = bundle.add_section(
+        title="Summary",
+        body="The pilot cut the median wait time by 41%, which shows the service works.",
+        status="drafted",
+    )
+    results = await check_grounding(
+        bundle.sections(),
+        facts=[],
+        model=MODEL,
+        log=ActionLog(bundle.path),
+        cache={},
+        require_support=True,
+    )
+    passed = {r.section_id: r.passed for r in results}
+    assert passed[numeric.id] is False
+    assert passed[reasoning.id] is True
+    assert passed[mixed.id] is False

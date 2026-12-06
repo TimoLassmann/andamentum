@@ -100,8 +100,10 @@ def test_nothing_else_in_the_package_imports_compose():
         if relative.parts[0] == "compose":
             continue
         # the tool list names the tool; the Word tool is the public face of
-        # compose.harness; the package-level interface tests run every tool
-        if relative.parts[0] in ("word", "tests") or relative.name == "tools.py":
+        # compose.harness; paper is the public face of the article genre (a thin
+        # entry point, held to compose's public names by its own test); the
+        # package-level interface tests run every tool
+        if relative.parts[0] in ("word", "paper", "tests") or relative.name == "tools.py":
             continue
         # the question benchmark names its tasks' questions by dotted path and
         # imports them only when it runs (core has no static import)
@@ -125,6 +127,7 @@ def test_public_surface_matches_documented_set():
         "ComposeResult",
         "Roles",
         "ResearchSetup",
+        "research_setup",
         "ComposeError",
         "ComposeUsageError",
         "ComposeInputError",

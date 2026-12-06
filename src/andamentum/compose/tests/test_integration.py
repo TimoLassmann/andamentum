@@ -184,8 +184,10 @@ async def test_real_workers_through_the_real_graph(tmp_path, monkeypatch):
 
     assert result.stop_reason == "goal_met", result.rounds[-1].checks
     assert script.draft_calls == 1 and script.revise_calls == 1
-    assert critic_rounds == [1, 2, 3]
-    assert [r.goal_met for r in result.rounds] == [False, True, True]
+    assert critic_rounds == [1, 2]
+    # The major critic finding does not gate: round 1 meets the goal, its finding
+    # is still revised, and round 2 confirms.
+    assert [r.goal_met for r in result.rounds] == [True, True]
     assert result.rounds[0].changed_sections == ["s01"]
 
     bundle = tmp_path / "demo.compose"

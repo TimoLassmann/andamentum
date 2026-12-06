@@ -106,6 +106,13 @@ TOOLS: tuple[Tool, ...] = (
         "some",
     ),
     Tool(
+        "paper",
+        "Write a paper from a project folder (your claims, sources and result tables) into a folder, checked against its evidence.",
+        "andamentum.paper",
+        "andamentum.paper.write_paper",
+        "yes",
+    ),
+    Tool(
         "llm-judge",
         "Score a text, or compare two texts, against criteria with one model or a panel.",
         "andamentum.llm_judge",

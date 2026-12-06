@@ -1,8 +1,10 @@
 """Deterministic checks: no model, same input gives the same results.
 
 Each check yields one or more ``CheckResult``. A check named in
-``WARNING_CHECKS`` is advisory: it never counts against the goal and never
-drives revision. Everything else is an error when it fails.
+``NOT_GATING`` never counts against the goal. The ``WARNING_CHECKS`` among them
+are advisory only and never drive revision; the critic is not gating either, but
+its findings still go to the reviser (``route.py``). Everything else is an error
+when it fails.
 """
 
 from __future__ import annotations
@@ -18,6 +20,9 @@ from ..render import MARKER_RE, plain_text, strip_markers
 from ..schemas import Brief, CheckResult, Fact, Outline
 
 WARNING_CHECKS = frozenset({"section_words", "to_fill", "style"})
+# Reviewer scores move between runs on the same text, so the critic informs the
+# reviser and the report but never decides the stop.
+NOT_GATING = WARNING_CHECKS | {"critic"}
 SECTION_WORD_TOLERANCE = 0.5  # plan target +/- 50%
 MIN_WORDS_FOR_GRADE = 30  # readability scores are noise on a handful of words
 
@@ -30,12 +35,17 @@ def word_count(text: str) -> int:
 
 
 def is_error(result: CheckResult) -> bool:
-    """A failed check that counts against the goal (warnings do not)."""
-    return not result.passed and result.name not in WARNING_CHECKS
+    """A failed check that counts against the goal (warnings and the critic do not)."""
+    return not result.passed and result.name not in NOT_GATING
 
 
 def errors(results: Sequence[CheckResult]) -> list[CheckResult]:
     return [r for r in results if is_error(r)]
+
+
+def failing_names(results: Sequence[CheckResult]) -> list[str]:
+    """Names of the error-level checks that failed, each once, in order."""
+    return list(dict.fromkeys(r.name for r in results if is_error(r)))
 
 
 def to_fill_items(results: Sequence[CheckResult]) -> list[str]:

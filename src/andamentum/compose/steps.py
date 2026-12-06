@@ -18,6 +18,7 @@ from .render import strip_markers
 from .schemas import (
     CheckResult,
     FigurePlan,
+    ForAuthors,
     Outline,
     RoundRecord,
     Roles,
@@ -126,6 +127,8 @@ def write_report(
     title: str,
     stop_reason: StopReason,
     rounds: Sequence[RoundRecord],
+    failing_checks: Sequence[str],
+    for_authors: ForAuthors,
     open_questions: Sequence[str],
     roles: Roles,
     usage: dict[str, int],
@@ -134,10 +137,22 @@ def write_report(
 ) -> Path:
     """Write ``<bundle>/report.md``: what ran, what was checked, what is left."""
     lines = [f"# Compose report: {title}", ""]
-    lines += [f"Stop reason: **{stop_reason}**", ""]
+    lines += [f"Stop reason: **{stop_reason}**"]
+    if failing_checks:
+        lines += [f"Failing checks: {', '.join(failing_checks)}"]
+    lines += [""]
     lines += ["## Outputs", ""]
     lines += [f"- {p.name}" for p in outputs] or ["- none written"]
-    lines += ["", "## Open questions", ""]
+    lines += ["", "## For the authors", ""]
+    for heading, items in (
+        ("To fill", for_authors.to_fill),
+        ("Weak statements (the judge still rejects them)", for_authors.weak_statements),
+        ("Sources read only in part", for_authors.partly_read),
+    ):
+        lines += [f"### {heading}", ""]
+        lines += [f"- {item}" for item in items] or ["- none"]
+        lines.append("")
+    lines += ["## Open questions", ""]
     lines += [f"- {q}" for q in open_questions] or ["- none"]
     lines += ["", "## Rounds", ""]
     for record in rounds:
@@ -163,7 +178,8 @@ def write_report(
 def _check_lines(check: CheckResult) -> list[str]:
     where = f" [{check.section_id}]" if check.section_id else ""
     status = "pass" if check.passed else "FAIL"
-    out = [f"- {check.name}{where}: {status}"]
+    name = f"{check.name} (advisory)" if check.name == "critic" else check.name
+    out = [f"- {name}{where}: {status}"]
     if not check.passed:
         out += [f"    - {d}" for d in check.details]
     return out

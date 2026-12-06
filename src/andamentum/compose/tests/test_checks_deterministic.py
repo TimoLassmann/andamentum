@@ -4,11 +4,12 @@ from typing import Any
 
 from andamentum.compose.checks.deterministic import (
     errors,
+    failing_names,
     run_deterministic_checks,
     to_fill_items,
 )
 from andamentum.compose.genres import genre_for
-from andamentum.compose.schemas import Brief, Fact, Outline, SectionPlan
+from andamentum.compose.schemas import Brief, CheckResult, Fact, Outline, SectionPlan
 from andamentum.compose.bundle import Section
 
 
@@ -216,3 +217,14 @@ def test_no_grade_check_without_ceiling():
         facts=[],
     )
     assert "grade_level" not in {r.name for r in results}
+
+
+def test_a_failed_critic_check_is_not_an_error():
+    results = [
+        CheckResult(name="critic", passed=False, details=["[major] vague"]),
+        CheckResult(name="reader", passed=False, details=["wrong answer"]),
+        CheckResult(name="grounding", passed=False, details=["x"], section_id="s01"),
+        CheckResult(name="grounding", passed=False, details=["y"], section_id="s02"),
+    ]
+    assert [r.name for r in errors(results)] == ["reader", "grounding", "grounding"]
+    assert failing_names(results) == ["reader", "grounding"]  # each name once

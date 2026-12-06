@@ -26,6 +26,7 @@ andamentum list
 | check readability and style, without a model | [`andamentum-proofread`](#proofread-readability-and-style) |
 | write a new document (email, memo, report, article, proposal, grant) from a task | [`andamentum-compose`](#compose-write-a-new-document) |
 | work on a Word file I already have: check it, answer reviewers, refresh numbers, add citations | [`andamentum-word`](#word-work-on-an-existing-word-file) |
+| write a paper from my claims, sources and result tables | [`andamentum-paper`](#paper-write-a-paper-from-a-project-folder) |
 | score a text, or compare two texts, against criteria | [`andamentum-llm-judge`](#llm-judge-score-or-compare-texts) |
 | draw a chart from a table | [`andamentum-figures`](#figures-charts-from-a-table) |
 | check a chart image for layout problems | [`andamentum-vision-critique`](#vision-critique-check-a-chart-image) |
@@ -221,6 +222,17 @@ andamentum-word draft "A methods paragraph on the SaltLog assay" --into draft.do
 ```
 
 `andamentum-word mcp` gives the same commands to Claude Code and Claude for Word. Full guide: [word.md](./word.md).
+
+### paper: write a paper from a project folder
+
+Put your claims in `apollo-study/brief.md` (what the paper must show), the papers and notes you want cited in `apollo-study/sources/` and your result tables in `apollo-study/results/`; both folders are optional. `andamentum-paper` writes an article from it with the same pipeline as compose: every statement of a finding is checked against the sources and the rows of the result tables, and what the evidence does not give is marked `[TO FILL]` and listed for you. `--model` writes the paper; `--reviewer-model` does the checking jobs (review, evidence check, reading the result), by default the same model. A literature search runs unless you pass `--offline`: the text of `brief.md` is sent to the scholarly search sites, so use `--offline` while the claims are unpublished. A `library.bib` in the folder is not read yet (a note says so). The exit code is compose's: 0 goal met, 1 finished but not met.
+
+```bash
+andamentum-paper apollo-study -o apollo-paper --model anthropic:claude-haiku-4-5
+andamentum-paper apollo-study -o apollo-paper --model anthropic:claude-haiku-4-5 --reviewer-model anthropic:claude-sonnet-5-5 --offline
+```
+
+To work on a Word file you already have, use `andamentum-word draft`; both build on the same checks.
 
 ### llm-judge: score or compare texts
 

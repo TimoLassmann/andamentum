@@ -119,6 +119,17 @@ class RoundRecord(BaseModel):
     goal_met: bool
 
 
+class ForAuthors(BaseModel):
+    """What is still open when the run stops, for the people who own the document."""
+
+    to_fill: list[str] = []
+    """``[TO FILL: ...]`` markers left in the text."""
+    weak_statements: list[str] = []
+    """Statements the grounding judge still rejected in the last round."""
+    partly_read: list[str] = []
+    """Sources the run read only in part: cut at the size limit, or research findings only."""
+
+
 class ComposeResult(BaseModel):
     folder: Path
     outputs: list[Path]
@@ -126,8 +137,16 @@ class ComposeResult(BaseModel):
     stop_reason: StopReason
     rounds: list[RoundRecord]
     open_questions: list[str]
+    for_authors: ForAuthors
     brief: Brief
     usage: dict[str, int]  # tokens per role
+
+    @property
+    def failing_checks(self) -> list[str]:
+        """Names of the error-level checks that failed in the last round, in order."""
+        from .checks.deterministic import failing_names  # that module imports this one
+
+        return failing_names(self.rounds[-1].checks) if self.rounds else []
 
     def summary_lines(self) -> list[str]:
         """What the CLI prints after a run."""
@@ -135,7 +154,15 @@ class ComposeResult(BaseModel):
             f"folder: {self.folder}",
             f"goal met: {'yes' if self.goal_met else 'no'} ({self.stop_reason})",
         ]
+        if self.failing_checks:
+            lines.append(f"failing: {', '.join(self.failing_checks)}")
         lines += [f"output: {path}" for path in self.outputs]
         lines.append(f"report: {self.folder / 'report.md'}")
         lines += [f"open: {question}" for question in self.open_questions]
+        authors = self.for_authors
+        lines.append(
+            f"for the authors: {len(authors.to_fill)} to fill, "
+            f"{len(authors.weak_statements)} weak statements, "
+            f"{len(authors.partly_read)} sources partly read"
+        )
         return lines

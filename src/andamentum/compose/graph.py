@@ -3,9 +3,10 @@
     Ingest -> CompileBrief -> Research -> Evidence -> Plan -> Draft -> Check
         Research -> Evidence      skipped unless the run was started with --research
         Check -> Finish           goal met twice running, or the round cap
-        Check -> Check            goal met once: re-check the same text
-        Check -> Revise -> Check  revise the sections the checks named
-        Revise -> Finish          no progress
+        Check -> Check            goal met once and nothing to revise: re-check the same text
+        Check -> Revise -> Check  revise the sections the checks and the reviewer named
+        Revise -> Check           a revision that changed nothing after a passing round
+        Revise -> Finish          no progress (the last round did not meet the goal)
     Draft -> Finish               nothing could be drafted (unresolvable)
 
 The loop is bounded by ``ComposeDeps.max_rounds`` (dialect L5). The bundle on
@@ -14,9 +15,15 @@ whose output is already there is skipped, so a resumed run continues where the
 last one stopped. Nodes only route and assign state; the work is in workers.
 
 The goal rule is the one whetstone's revise loop uses: a round that meets the goal counts
-only when the next check pass over the same text meets it too. Grounding is
-cached by section hash, so the second pass pays only for the reader and critic
-calls, which are sampled and can disagree with themselves.
+only when the next round meets it too. The critic does not gate the goal (its
+scores move between runs on the same text), but its findings still go to the
+reviser: after a passing round with work items the sections are revised and
+checked again, and the same text is re-checked only when there is nothing to
+revise. A revision that changes nothing after a passing round leads to the
+confirming check, not to ``no_progress``. Two consequences: a passing round is
+no longer always confirmed on the same text, and a revision driven by the
+reviewer can break a gate that held (the run is bounded by ``max_rounds``; a
+worse round is not reverted). Grounding is cached by section hash.
 """
 
 from __future__ import annotations
@@ -33,9 +40,16 @@ from andamentum.compose.bundle import Bundle
 from . import store
 from .assess import Assessment, assess
 from .brief import compile_brief
-from .checks.deterministic import to_fill_items
+from .checks.deterministic import failing_names, to_fill_items
 from .checks.grounding import Unsupported
-from .evidence import extract_facts, ingest_sources, is_tabular, stored_source_path
+from .evidence import (
+    extract_facts,
+    ingest_sources,
+    is_tabular,
+    stored_source_path,
+    table_facts,
+    was_cut,
+)
 from .genres import Genre, genre_for
 from .log import ActionLog
 from .plan import MAX_OUTLINE_AMENDMENTS, amend_outline, make_outline
@@ -54,6 +68,7 @@ from .schemas import (
     Brief,
     ComposeResult,
     Fact,
+    ForAuthors,
     Outline,
     RoundRecord,
     Roles,
@@ -116,6 +131,9 @@ class ComposeState:
     streak: int = 0
     amendments: int = 0
     open_questions: list[str] = field(default_factory=list)
+    cut_sources: list[str] = field(
+        default_factory=list
+    )  # labels of sources read in part
     stop_reason: StopReason | None = None
 
 
@@ -125,6 +143,16 @@ Ctx = GraphRunContext[ComposeState, ComposeDeps]
 def _note(state: ComposeState, text: str) -> None:
     if text not in state.open_questions:
         state.open_questions.append(text)
+
+
+def _source_label(source: Source) -> str:
+    return source.label or source.title
+
+
+def _partly_read(state: ComposeState) -> list[str]:
+    """Sources the run read in part: cut at the size limit, or research findings only."""
+    research = [_source_label(s) for s in state.sources if s.kind == "research"]
+    return list(dict.fromkeys([*state.cut_sources, *research]))
 
 
 def require_provenance(genre: Genre, *, provenance: bool) -> None:
@@ -142,6 +170,14 @@ def _tabular(state: ComposeState) -> list[Source]:
 
 def _text_sources(state: ComposeState) -> list[Source]:
     return [s for s in state.sources if not is_tabular(s.path)]
+
+
+def _was_cut(deps: ComposeDeps, source: Source) -> bool:
+    """Whether this source was read only in part (recomputed when a run resumes)."""
+    if not is_tabular(source.path):
+        return was_cut(source.chars)
+    text = stored_source_path(deps.bundle_dir, source).read_text(encoding="utf-8")
+    return table_facts(source, text, first_number=1).cut
 
 
 def _need(state: ComposeState) -> tuple[Brief, Genre]:
@@ -281,13 +317,26 @@ class Evidence(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
         brief, genre = _need(state)
         if store.has(deps.bundle_dir, store.FACTS):
             state.facts = store.load_facts(deps.bundle_dir)
+            state.cut_sources = [
+                _source_label(s) for s in state.sources if _was_cut(deps, s)
+            ]
         else:
             facts: list[Fact] = []
-            for source in _text_sources(state):
+            for source in state.sources:
                 deps.progress(f"Evidence: reading {source.title}")
                 text = stored_source_path(deps.bundle_dir, source).read_text(
                     encoding="utf-8"
                 )
+                if is_tabular(source.path):
+                    table = table_facts(
+                        source, text, first_number=len(facts) + 1, log=deps.log
+                    )
+                    for note in table.notes:
+                        _note(state, note)
+                    facts += table.facts
+                    if table.cut:
+                        state.cut_sources.append(_source_label(source))
+                    continue
                 if source.kind == "research" and source.work_id:
                     assert state.research is not None  # Research saved the sources
                     found, dropped = research_facts(
@@ -302,7 +351,7 @@ class Evidence(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
                         )
                     facts += found
                     continue
-                facts += await extract_facts(
+                found, cut = await extract_facts(
                     source,
                     text,
                     brief=brief,
@@ -310,13 +359,16 @@ class Evidence(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
                     model=deps.roles.drafter,
                     log=deps.log,
                 )
+                facts += found
+                if cut:
+                    state.cut_sources.append(_source_label(source))
             state.facts = facts
             store.save_facts(deps.bundle_dir, facts)
         if not state.facts and genre.cites:
             _note(
                 state,
-                "No source facts were available, so claims are unsourced and the "
-                "grounding check was skipped.",
+                "No source facts were available, so every unmarked statement of a "
+                "result or of background is reported as unsupported.",
             )
         return Plan()
 
@@ -440,17 +492,33 @@ class Check(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
         )
         store.save_rounds(deps.bundle_dir, state.rounds)
         failed = [c.name for c in result.checks if not c.passed]
+        failing = failing_names(result.checks)
         deps.progress(
             f"Check: round {round_no} "
             + ("goal met" if result.goal_met else f"open: {', '.join(failed)}")
         )
         if state.streak >= GOAL_STREAK:
             state.stop_reason = "goal_met"
-            return Finish()
-        if len(state.rounds) - state.first_round >= deps.max_rounds:
+        elif len(state.rounds) - state.first_round >= deps.max_rounds:
             state.stop_reason = "cap_reached"
+        nxt = (
+            "finish"
+            if state.stop_reason is not None
+            else "check"
+            if result.goal_met and not result.routed.items
+            else "revise"
+        )
+        deps.log.event(
+            node="Check",
+            event="decision",
+            round=round_no,
+            goal_met=result.goal_met,
+            failing=failing,
+            next=nxt,
+        )
+        if nxt == "finish":
             return Finish()
-        return Check() if result.goal_met else Revise()
+        return Check() if nxt == "check" else Revise()
 
 
 @dataclass
@@ -522,6 +590,8 @@ class Revise(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
         store.save_rounds(deps.bundle_dir, state.rounds)
         new_hash = document_hash(Bundle.open(deps.bundle_dir).sections())
         if not changed or new_hash in state.hashes[-2:]:
+            if state.last.goal_met:
+                return Check()  # nothing more to change: confirm the passing text
             state.stop_reason = "no_progress"
             return Finish()
         return Check()
@@ -550,15 +620,28 @@ class Finish(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
                 formats=deps.formats,
                 provenance=deps.provenance,
             )
-        if state.last is not None:
-            for text in to_fill_items(state.last.checks):
-                _note(state, text)
-        deps.log.event(node="Finish", event="stop", stop_reason=stop)
+        last = state.last.checks if state.last is not None else []
+        for_authors = ForAuthors(
+            to_fill=to_fill_items(last),
+            weak_statements=[
+                d
+                for c in last
+                if c.name == "grounding" and not c.passed
+                for d in c.details
+            ],
+            partly_read=_partly_read(state),
+        )
+        failing = failing_names(last)
+        deps.log.event(
+            node="Finish", event="stop", stop_reason=stop, failing_checks=failing
+        )
         write_report(
             deps.bundle_dir,
             title=brief.title,
             stop_reason=stop,
             rounds=state.rounds,
+            failing_checks=failing,
+            for_authors=for_authors,
             open_questions=state.open_questions,
             roles=deps.roles,
             usage=deps.log.usage(),
@@ -573,6 +656,7 @@ class Finish(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
                 stop_reason=stop,
                 rounds=state.rounds,
                 open_questions=state.open_questions,
+                for_authors=for_authors,
                 brief=brief,
                 usage=deps.log.usage(),
             )

@@ -41,7 +41,9 @@ from andamentum.compose.brief import compile_brief
 from andamentum.compose.evidence import (
     extract_facts,
     ingest_sources,
+    is_tabular,
     stored_source_path,
+    table_facts,
 )
 from andamentum.compose.genres import Genre, genre_for
 from andamentum.compose.log import ActionLog
@@ -354,14 +356,24 @@ async def _gather_evidence(
     evidence = _Evidence(sources=list(ingested), facts=[], infos=infos)
     for source in evidence.sources:
         run.progress(f"Evidence: reading {source.title}")
-        found_facts = await extract_facts(
-            source,
-            text_of[source.id],
-            brief=brief,
-            first_number=len(evidence.facts) + 1,
-            model=run.roles.drafter,
-            log=run.log,
-        )
+        if is_tabular(source.path):
+            table = table_facts(
+                source,
+                text_of[source.id],
+                first_number=len(evidence.facts) + 1,
+                log=run.log,
+            )
+            found_facts = table.facts
+            evidence.notes += table.notes
+        else:
+            found_facts, _cut = await extract_facts(
+                source,
+                text_of[source.id],
+                brief=brief,
+                first_number=len(evidence.facts) + 1,
+                model=run.roles.drafter,
+                log=run.log,
+            )
         if evidence.infos[source.id].work is not None:
             # The drafter sees only the statement: say whose finding it is, or a
             # published result gets written up as the author's own.

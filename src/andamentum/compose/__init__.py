@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .api import continue_document, write_document
     from .errors import ComposeError, ComposeInputError, ComposeUsageError
-    from .research import ResearchSetup
+    from .research import ResearchSetup, research_setup
     from .schemas import ComposeResult, Roles
 
 __all__ = [
@@ -30,6 +30,7 @@ __all__ = [
     "ComposeResult",
     "Roles",
     "ResearchSetup",
+    "research_setup",
     "ComposeError",
     "ComposeUsageError",
     "ComposeInputError",
@@ -44,6 +45,7 @@ _HOME = {
     "Brief": "schemas",
     "Roles": "schemas",
     "ResearchSetup": "research",
+    "research_setup": "research",
     "ComposeError": "errors",
     "ComposeUsageError": "errors",
     "ComposeInputError": "errors",

@@ -109,6 +109,7 @@ andamentum-llm-judge    = "andamentum.llm_judge.cli:main"
 andamentum-docstore     = "andamentum.document_store.cli:main"
 andamentum-references   = "andamentum.references.cli:main"
 andamentum-word         = "andamentum.word.cli:main"
+andamentum-paper        = "andamentum.paper.cli:main"
 andamentum-serve        = "andamentum.serve.cli:main"
 
 [project.optional-dependencies]

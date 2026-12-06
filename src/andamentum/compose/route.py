@@ -135,10 +135,10 @@ def work_from_checks(
     outline: Outline | None,
     brief: Brief,
 ) -> list[WorkItem]:
-    """Work items for every failed error-level check except ``reader`` and ``critic``."""
+    """Work items for every failed error-level check except ``reader``."""
     items: list[WorkItem] = []
     for check in checks:
-        if not is_error(check) or check.name in ("reader", "critic"):
+        if not is_error(check) or check.name == "reader":
             continue
         if check.section_id is not None:
             for detail in check.details or [check.name]:

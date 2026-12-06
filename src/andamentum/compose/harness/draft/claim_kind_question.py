@@ -9,6 +9,7 @@ the sentences a marker settles never reach the question (``_fixed_kind``).
 
 from __future__ import annotations
 
+from andamentum.compose.claim_kinds import CLAIM_KINDS, MIXED_KINDS_RULE
 from andamentum.core.questions import Question
 
 CLAIM_KIND_QUESTION = Question(
@@ -16,24 +17,13 @@ CLAIM_KIND_QUESTION = Question(
     kind="choice",
     text=(
         "What kind of claim does the SENTENCE make, within its section? "
-        "When a sentence mixes kinds, pick interpretation."
+        f"{MIXED_KINDS_RULE}"
     ),
-    options={
-        "result": "reports what the authors' own data or analysis showed.",
-        "method": "describes what was done or how it was done.",
-        "background": (
-            "states established knowledge or context from outside the authors' "
-            "own work."
-        ),
-        "interpretation": (
-            "draws an inference, explains why, evaluates, recommends or "
-            "predicts; a judgement the authors must own."
-        ),
-    },
+    options=CLAIM_KINDS,
     instructions=(
         "You label one sentence of a section of a document by what kind of claim "
         "it makes, using the section for context. Answer with one label."
-        "\nWhen a sentence mixes kinds, pick interpretation."
+        f"\n{MIXED_KINDS_RULE}"
     ),
 )
 

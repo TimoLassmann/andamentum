@@ -4,7 +4,7 @@
 
 The result is a plain **document folder** in the folder you name with `-o/--out`: markdown sections you can read and edit, the evidence, a report, and the rendered files (`.docx`, `.md`, `.html`, `.txt`) in `out/`. The tool writes only into that folder.
 
-Working on an existing Word file (checking it, answering reviewers' comments, refreshing numbers, inserting citations) is the separate tool `andamentum-word`; see `docs/word.md`.
+Working on an existing Word file (checking it, answering reviewers' comments, refreshing numbers, inserting citations) is the separate tool `andamentum-word`; see `docs/word.md`. To write a paper from a project folder (a brief, sources and result tables), use `andamentum-paper`; it runs this pipeline with the `article` genre (see the guide).
 
 ## Install
 
@@ -30,7 +30,7 @@ What you get in `memo/`:
 | path | what it is |
 |---|---|
 | `out/` | the finished document, in the genre's formats (`--format docx --format md ...` to choose) |
-| `report.md` | what happened: rounds, the checks, open questions (`[TO FILL: ...]` markers and unmet checks) |
+| `report.md` | what happened: rounds, the checks, a "For the authors" list (what is still open) and open questions |
 | `sections/*.md` | the sections, one markdown file each, with revision and status in the front matter |
 | `brief.json`, `outline.json`, `rounds.json` | the frozen brief, the outline and the check rounds |
 | `evidence/` | the sources as read, and the facts extracted from them (each with its verbatim quote) |
@@ -43,7 +43,13 @@ Exit 0 when the goal was met, 1 when the run finished but the goal was not (the 
 
 ### The goal and when a run stops
 
-A round meets the goal when no error-level check failed, the reader got every question right and the critic reported no major finding. It is accepted only when the next check pass over the same text meets it too. The run stops at `goal_met`, at `no_progress` (a revision changed nothing), at `cap_reached` (4 check-and-revise rounds per run; `max_rounds=` in Python) or at `unresolvable` (no section got any text).
+A round meets the goal when no error-level check failed and the reader got every question right. It is accepted only when the next round meets it too. The critic no longer decides this: its scores move between runs on the same text, so its line in `report.md` is marked advisory. Its findings still go to the reviser, so a round that meets the goal is revised once more and checked again when the critic named work, and a revision can break a check that held; the rounds are capped and a worse round is not reverted. When the run stops, `report.md` and the summary name the checks that were still failing. `andamentum-compose check` and the `goal_met` column of `eval` use the same rule, so a reviewer finding alone no longer makes them report a failure. The run stops at `goal_met`, at `no_progress` (a revision changed nothing), at `cap_reached` (4 check-and-revise rounds per run; `max_rounds=` in Python) or at `unresolvable` (no section got any text).
+
+The section "For the authors" in `report.md` (and the `for the authors:` line the command prints) lists what a person still has to decide: the `[TO FILL]` markers left in the text, the statements the evidence check still rejects, and the sources that were read only in part (cut at the size limit, a table with more rows than the 25 kept, or research findings in place of whole papers).
+
+### Evidence from tables, and support required
+
+A `.csv` or `.tsv` source becomes one fact per data row, read by code with no model call (a quoted field may hold a comma); the quote is the row itself, so a number in the document is checked against the row. For a genre that cites its sources (`article`, `report`, `proposal`, `grant`) the evidence check also reads the sentences that carry no `[[fN]]` marker: a sentence that reports a result or states background is unsupported without one; a sentence that describes a method or draws an inference is not. This applies to `report`, `proposal` and `grant` too, and also when no source facts exist, so a document written from the task alone reports its unmarked claims.
 
 ### Research
 
@@ -95,7 +101,7 @@ result = asyncio.run(
 print(result.goal_met, result.outputs)
 ```
 
-`write_document(task, *, out, roles, ...)` and `continue_document(folder, *, roles, ...)` are async and return a `ComposeResult` (`folder`, `outputs`, `goal_met`, `stop_reason`, `rounds`, `open_questions`, `usage`). The errors derive from `ComposeError`; a bad argument raises `ComposeUsageError`.
+`write_document(task, *, out, roles, ...)` and `continue_document(folder, *, roles, ...)` are async and return a `ComposeResult` (`folder`, `outputs`, `goal_met`, `stop_reason`, `rounds`, `open_questions`, `for_authors`, `usage`; `failing_checks` is a property). The errors derive from `ComposeError`; a bad argument raises `ComposeUsageError`.
 
 ## What leaves the machine
 

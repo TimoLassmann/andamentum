@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from andamentum.core.agents import run_agent_with_usage
 from andamentum.compose.bundle import Section
 
+from ..claim_kinds import kind_lines
 from ..log import ActionLog
 from ..render import MARKER_RE
 from ..schemas import CheckResult, Fact
@@ -31,6 +32,20 @@ GROUNDING_INSTRUCTIONS = (
     "a short reason."
 )
 
+# The labelling tie-break ("mixes kinds, pick interpretation") is not used here:
+# in a support check it would let a result inside a judgement pass unchecked.
+UNMARKED_INSTRUCTIONS = (
+    "Some messages also list SENTENCES WITHOUT A MARKER, numbered u1, u2 and so "
+    "on. These cite no evidence. Judge each by what kind of claim it makes:\n"
+    f"{kind_lines()}\n"
+    "A sentence that states a result or background in any part needs a marker, "
+    "so it is unsupported without one. A sentence that is only method or "
+    "interpretation needs no marker. List each unsupported unmarked sentence "
+    "with the marker none."
+)
+
+UNMARKED = "none"
+
 
 class Unsupported(BaseModel):
     marker: str
@@ -42,8 +57,8 @@ class GroundingVerdict(BaseModel):
     unsupported: list[Unsupported]
 
 
-def cited_sentences(body: str) -> list[tuple[str, list[str]]]:
-    """Sentences of *body* that carry markers, with the fact ids each cites.
+def sentences(body: str) -> list[tuple[str, list[str]]]:
+    """Every sentence of *body* with the fact ids it cites (none for an unmarked one).
 
     A marker belongs to the sentence before it: ``Sales rose. [[f3]]`` and
     ``Sales rose [[f3]].`` both attach f3 to "Sales rose".
@@ -61,24 +76,54 @@ def cited_sentences(body: str) -> list[tuple[str, list[str]]]:
     out: list[tuple[str, list[str]]] = []
     for sentence in merged:
         ids = MARKER_RE.findall(sentence)
-        if ids:
-            clean = MARKER_RE.sub("", sentence)
-            clean = re.sub(r"\s+", " ", clean).strip()
-            clean = re.sub(r" ([.,;:!?])", r"\1", clean)
-            out.append((clean, list(dict.fromkeys(ids))))
+        clean = MARKER_RE.sub("", sentence)
+        clean = re.sub(r"\s+", " ", clean).strip()
+        clean = re.sub(r" ([.,;:!?])", r"\1", clean)
+        out.append((clean, list(dict.fromkeys(ids))))
     return out
 
 
+def cited_sentences(body: str) -> list[tuple[str, list[str]]]:
+    """Sentences of *body* that carry markers, with the fact ids each cites."""
+    return [(text, ids) for text, ids in sentences(body) if ids]
+
+
+def unmarked_sentences(body: str) -> list[str]:
+    """Sentences of *body* with no marker at all that could state a claim.
+
+    Table rows and figure lines are dropped before splitting, so a lead-in line
+    above a table is judged on its own; a placeholder the authors still have to
+    fill claims nothing.
+    """
+    body = "\n".join(
+        line for line in body.splitlines() if not line.lstrip().startswith(("|", "!["))
+    )
+    return [
+        text for text, ids in sentences(body) if not ids and "[TO FILL" not in text
+    ]
+
+
 def _user_message(
-    sentences: Sequence[tuple[str, list[str]]], *, by_id: dict[str, Fact]
+    cited: Sequence[tuple[str, list[str]]],
+    *,
+    by_id: dict[str, Fact],
+    unmarked: Sequence[str] = (),
 ) -> str:
     lines: list[str] = []
-    for i, (sentence, ids) in enumerate(sentences, 1):
+    for i, (sentence, ids) in enumerate(cited, 1):
         lines.append(f"{i}. {sentence}")
         for fact_id in ids:
             fact = by_id[fact_id]
             lines.append(f"   [{fact.id}] {fact.statement} | quote: {fact.quote}")
+    if unmarked:
+        lines.append("SENTENCES WITHOUT A MARKER:")
+        lines += [f"u{i}. {sentence}" for i, sentence in enumerate(unmarked, 1)]
     return "\n".join(lines)
+
+
+def _detail(item: Unsupported) -> str:
+    label = "unmarked" if item.marker.strip().lower() == UNMARKED else item.marker
+    return f"{label}: {item.sentence} ({item.reason})".strip()
 
 
 async def check_grounding(
@@ -88,8 +133,13 @@ async def check_grounding(
     model: str,
     log: ActionLog,
     cache: dict[str, list[Unsupported]],
+    require_support: bool,
 ) -> list[CheckResult]:
     """One ``grounding`` CheckResult per section that cites facts.
+
+    With *require_support* (the genre cites its sources) a sentence with no
+    marker is judged too: one that reports a result or states background is
+    unsupported. Such a section is judged even when it cites nothing.
 
     *cache* maps a section's content hash to its verdict and is owned by the
     caller (the run state); an unchanged section is never judged twice.
@@ -99,19 +149,23 @@ async def check_grounding(
     by_id = {f.id: f for f in facts}
     results: list[CheckResult] = []
     for section in sorted(sections, key=lambda s: s.order):
-        sentences = [
+        cited = [
             (text, [i for i in ids if i in by_id])
             for text, ids in cited_sentences(section.body)
         ]
-        sentences = [(text, ids) for text, ids in sentences if ids]
-        if not sentences:
+        cited = [(text, ids) for text, ids in cited if ids]
+        unmarked = unmarked_sentences(section.body) if require_support else []
+        if not cited and not unmarked:
             continue
         key = section.content_hash
         if key not in cache:
-            message = _user_message(sentences, by_id=by_id)
+            message = _user_message(cited, by_id=by_id, unmarked=unmarked)
+            instructions = GROUNDING_INSTRUCTIONS
+            if unmarked:
+                instructions = f"{instructions}\n\n{UNMARKED_INSTRUCTIONS}"
             verdict, usage = await run_agent_with_usage(
                 model,
-                instructions=GROUNDING_INSTRUCTIONS,
+                instructions=instructions,
                 output_type=GroundingVerdict,
                 user_message=message,
             )
@@ -119,7 +173,7 @@ async def check_grounding(
                 node="Check",
                 role="judge",
                 model=model,
-                prompt=GROUNDING_INSTRUCTIONS,
+                prompt=instructions,
                 input_text=message,
                 output_text=verdict.model_dump_json(),
                 input_tokens=usage.input_tokens,
@@ -131,7 +185,7 @@ async def check_grounding(
             CheckResult(
                 name="grounding",
                 passed=not bad,
-                details=[f"{u.marker}: {u.sentence} ({u.reason})".strip() for u in bad],
+                details=[_detail(u) for u in bad],
                 section_id=section.id,
             )
         )

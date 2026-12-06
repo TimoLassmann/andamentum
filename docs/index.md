@@ -50,7 +50,7 @@ from andamentum.llm_judge import judge_score, judge_compare
 
 ## CLIs
 
-Sixteen tools are installed with the package, each with its own command. `andamentum list` prints this list (`andamentum list --json` for programs and agents), `andamentum <tool> ...` runs a tool, and every command follows the rules in [interface.md](./interface.md): `-o/--out`, `--json`, `-` for stdin, `--model` with no default, and the same exit codes. Run `--help` on any command for its options and examples; the [user guide](./guide.md) shows each tool with commands to copy.
+Eighteen tools are installed with the package, each with its own command. `andamentum list` prints this list (`andamentum list --json` for programs and agents), `andamentum <tool> ...` runs a tool, and every command follows the rules in [interface.md](./interface.md): `-o/--out`, `--json`, `-` for stdin, `--model` with no default, and the same exit codes. Run `--help` on any command for its options and examples; the [user guide](./guide.md) shows each tool with commands to copy.
 
 | Command | What it does | Model? |
 |---|---|---|
@@ -64,6 +64,7 @@ Sixteen tools are installed with the package, each with its own command. `andame
 | `andamentum-proofread` | Check readability and style of a text; no model. | none |
 | `andamentum-compose` | Write a document (email, memo, report, article, proposal, grant) from a task into a folder. | required |
 | `andamentum-word` | Work on an existing Word file: check it, answer reviewer comments, refresh numbers, insert citations. | for some uses |
+| `andamentum-paper` | Write a paper from a project folder of your claims, sources and result tables into a folder, checked against its evidence. | required |
 | `andamentum-llm-judge` | Score a text, or compare two texts, against criteria with one model or a panel. | required |
 | `andamentum-figures` | Draw a publication-quality chart from a CSV or JSON table. | none |
 | `andamentum-vision-critique` | Check a rendered figure for overlapping labels, legibility and layout with a vision model. | required |

@@ -48,21 +48,23 @@ async def assess(
 ) -> Assessment:
     """Run deterministic, grounding, reader and critic checks and route the findings.
 
-    Grounding is skipped when there are no facts to ground against. The goal
-    holds when no error-level check failed (warnings never count), the reader got
-    every question right and the critic reported no major finding.
+    Grounding runs when there are facts or the genre cites its sources; a genre that
+    cites also has its unmarked sentences judged. The goal
+    holds when no error-level check failed (warnings never count) and the reader got
+    every question right; the critic's findings are work for the reviser only.
     """
     sections = bundle.sections()
     checks = run_deterministic_checks(
         sections, brief=brief, genre=genre, outline=outline, facts=facts
     )
-    if facts:
+    if facts or genre.cites:
         checks += await check_grounding(
             sections,
             facts=facts,
             model=roles.judge,
             log=log,
             cache=grounding_cache,
+            require_support=genre.cites,
         )
     reader = await reader_test(
         plain_text(sections, title=bundle.title),
