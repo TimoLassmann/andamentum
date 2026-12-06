@@ -170,7 +170,10 @@ def build_parser() -> argparse.ArgumentParser:
     respond.add_argument(
         "--decision-model",
         metavar="MODEL",
-        help="local decision model that triages instead of --model when it is sure",
+        help=(
+            "local decision model that chooses each comment's kind (edit, answer, "
+            "author, done) instead of --model; its top choice is used"
+        ),
     )
     respond.add_argument(
         "--results",

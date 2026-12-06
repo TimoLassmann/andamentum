@@ -327,7 +327,9 @@ async def _revise(
     # problems are findings the round's editor answers. The first round's
     # reading doubles as the resolvability check, so it is not made twice.
     references = (
-        await check_references_clean(document, model=model)
+        await check_references_clean(
+            document, model=model, decision_model=decision_model
+        )
         if spec.check == "citations"
         else None
     )
@@ -353,7 +355,9 @@ async def _revise(
     while _loop_allowed(round_idx, spec.max_rounds):
         round_idx += 1
         if spec.check == "citations" and round_idx > 1:
-            references = await check_references_clean(document, model=model)
+            references = await check_references_clean(
+                document, model=model, decision_model=decision_model
+            )
         result = await review_document(
             document,
             model=model,

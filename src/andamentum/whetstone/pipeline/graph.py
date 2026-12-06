@@ -14,9 +14,12 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pydantic_graph import BaseNode, End, Graph, GraphBuilder, GraphRunContext
+
+from andamentum.core.questions import jsonl_recorder
 
 from ..schemas import (
     DeclinedFinding,
@@ -32,6 +35,7 @@ from .editor import DEFAULT_EDITOR_CRITERIA, Declined, run_editor, to_editor_fin
 from .extract import build_claims
 from .digest import build_document_model, read_citations
 from .gaps import gap_loop
+from .recheck_question import RecheckShadow
 from .gate import gate_and_aggregate
 from .model import Claim, DocumentModel, Section
 from .novelty import (
@@ -76,6 +80,9 @@ class ReviewDeps:
         default_factory=lambda: list(DEFAULT_EDITOR_CRITERIA)
     )
     check_novelty: bool = False
+    # Shadow mode for the gap loop's recheck: a decision model's answers are
+    # recorded beside the LLM's verdicts and decide nothing. None: off.
+    recheck_shadow: RecheckShadow | None = None
     # Whether to LIST what the draft claims as new (the always-on half of the
     # novelty split; see FlagNoveltyTargets). On for every ordinary review.
     # The CLI turns it off for the second and later rounds of a reviewer
@@ -207,6 +214,7 @@ class GapLoop(BaseNode[ReviewState, ReviewDeps, ReviewResult]):
             agent_model=ctx.deps.agent_model,
             cap=ctx.deps.cap,
             criterion_names=[c.name for c in ctx.deps.criteria],
+            shadow=ctx.deps.recheck_shadow,
         )
         return Consolidate()
 
@@ -472,6 +480,7 @@ async def run_review(
     extra_findings: list[PublicFinding] | None = None,
     citation_hints: "list[Hint] | None" = None,
     decision_model: DecisionModel | None = None,
+    recheck_shadow: RecheckShadow | None = None,
 ) -> ReviewResult:
     """Run the review over markdown text you already hold. Returns a
     `ReviewResult` the renderers consume unchanged. :func:`review_document`
@@ -517,6 +526,12 @@ async def run_review(
     answer the document-type question under ``document_type="auto"`` instead of
     the LLM classifier (its top choice is the type). ``None`` (the default)
     leaves the run exactly as it was: the LLM classifier decides.
+
+    ``recheck_shadow`` (``None``: off) records a decision model's answer to the
+    recheck question beside every verdict of the gap loop's LLM recheck, and
+    alone for the findings no recheck covered. It adds no model call besides
+    the decision model's and changes nothing in the result;
+    :func:`review_document` builds it from ``decision_record``.
 
     ``novelty_research`` (a ``deep_research.NoveltyResearch``: the scholarly
     sources and an optional store; ``None`` takes the defaults) configures the
@@ -656,6 +671,7 @@ async def run_review(
         reviewer_header=resolved.header,
         extra_findings=list(extra_findings or []),
         citation_hints=list(citation_hints or []),
+        recheck_shadow=recheck_shadow,
     )
     state = ReviewState(source=markdown, sections=list(sections or []))
     return await review_graph.run(state=state, deps=deps, inputs=Sectionize())
@@ -681,6 +697,7 @@ async def review_document(
     patch_author: str | None = None,
     extra_findings: list[PublicFinding] | None = None,
     decision_model: DecisionModel | None = None,
+    decision_record: Path | None = None,
 ) -> ReviewResult:
     """Review a draft: the main entry point of whetstone.
 
@@ -720,6 +737,14 @@ async def review_document(
             beside the review's own.
         decision_model: An opened decision model that may answer the
             document-type question instead of the classifier.
+        decision_record: A file to append to, one JSON line per answer. With
+            ``decision_model`` the decision model is asked the recheck
+            question for every finding the gap loop rechecks, and its answer
+            is written beside the LLM's verdict (shadow mode: the LLM still
+            decides, no extra LLM call is made), and once more alone for each
+            finding no recheck covered. The review is identical with and
+            without it. Needs ``decision_model``; a decision-model failure
+            raises. ``None`` asks and writes nothing.
 
     Returns:
         A ``ReviewResult``.
@@ -736,6 +761,20 @@ async def review_document(
     from ..docx.citation_hints import citation_hints as read_citation_hints
     from ..reviewed_document import open_source
 
+    if decision_record is not None and decision_model is None:
+        raise ValueError(
+            "review_document: `decision_record` records a decision model's "
+            "answers; pass `decision_model` with it"
+        )
+    shadow = (
+        None
+        if decision_record is None or decision_model is None
+        else RecheckShadow(
+            decision_model=decision_model,
+            record=jsonl_recorder(decision_record),
+            llm_model=model,
+        )
+    )
     owned = not isinstance(source, _Opened)
     document = await open_source(source) if owned else source
     assert isinstance(document, _Opened)
@@ -760,6 +799,8 @@ async def review_document(
             reviewer=reviewer,
             patch_author=patch_author,
             extra_findings=extra_findings,
+            decision_model=decision_model,
+            recheck_shadow=shadow,
             # Read from the file the text is the projection of, so a superscript
             # citation counts in the review's citation line as it does in a
             # reference check.

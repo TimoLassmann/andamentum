@@ -45,6 +45,7 @@ from .embeddings import (
 from .errors import CoreError
 from .fetch_gate import FetchGateError, PaywallBlocked, RobotsBlocked
 from .models import resolve_model, resolve_model_from_args
+from .questions import Answered, Gate, QuestionError
 from .url_safety import ResponseTooLarge, SsrfBlocked
 
 __all__ = [
@@ -69,6 +70,10 @@ __all__ = [
     "Question",
     "decide",
     "model_digest",
+    # Questions (the package is andamentum.core.questions)
+    "Answered",
+    "Gate",
+    "QuestionError",
     # Models
     "resolve_model",
     "resolve_model_from_args",

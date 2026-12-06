@@ -185,7 +185,8 @@ async def respond_to_reviews(
     Writes into *out*: ``<stem>.responded.docx`` (tracked edits and replies),
     the report, a response letter when *reviews* is given, and ``state/``.
     *model* triages, edits and answers; *decision_model* (a local model)
-    triages instead when it is sure. An item that needs the authors is left to
+    chooses each item's kind instead of *model* (its top choice is used; no
+    sureness is checked). An item that needs the authors is left to
     them: ``result.report.exit_code`` is 1 then.
     """
     from andamentum.compose.harness.respond.run import RespondParams, run_respond

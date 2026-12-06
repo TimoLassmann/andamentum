@@ -31,6 +31,8 @@ from typing import TYPE_CHECKING
 from ..schemas import Finding
 
 if TYPE_CHECKING:
+    from andamentum.core.decisions import DecisionModel
+
     from ..reviewed_document import ReviewedDocument
 
 
@@ -50,7 +52,10 @@ class ReferenceCheckReport:
 
 
 async def check_references_clean(
-    document: "ReviewedDocument", *, model: str
+    document: "ReviewedDocument",
+    *,
+    model: str,
+    decision_model: "DecisionModel | None" = None,
 ) -> ReferenceCheckReport:
     from andamentum.references import check_references
 
@@ -63,6 +68,7 @@ async def check_references_clean(
         hints=citation_hints(document.docx_path, expected_text=document.text),
         model=model,
         lookup=False,
+        decision_model=decision_model,
     )
     if not report.found_list and report.style is None:
         return ReferenceCheckReport(

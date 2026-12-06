@@ -241,6 +241,7 @@ def test_review_offers_exactly_these_flags() -> None:
         "--references", "--no-references",
         "--offline",
         "--check-novelty",
+        "--decision-record",
     }
 
 
