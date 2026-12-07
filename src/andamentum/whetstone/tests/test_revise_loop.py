@@ -477,6 +477,137 @@ async def test_peer_review_material_is_refused_before_any_call(tmp_path: Path) -
     assert script.kwargs == []
 
 
+# ── a markdown input stays markdown ─────────────────────────────────────
+
+MARKDOWN = """\
+# Apollo pilot
+
+## Background
+
+The pilot ran at **three** sites and the team kept a log.
+
+### Sites
+
+- Houston, the first site
+- Perth, the second site
+
+1. Recruit participants
+2. Measure the outcome
+
+| site | n |
+|---|---|
+| A | 12 |
+| B | 30 |
+
+```python
+print("## not a heading")
+```
+
+The method was applied once.
+"""
+CHANGED = MARKDOWN.replace("applied once", "applied twice")
+
+
+async def test_a_markdown_input_comes_back_as_markdown_apart_from_the_changed_sentence(
+    tmp_path: Path,
+) -> None:
+    stub = reviser(("applied once", "applied twice"))
+    result = await run(MARKDOWN, stub, Script([_finding()], []), judge("b"), word_output=True)
+    assert result.stop == "condition_met" and result.revisions_kept == 1
+    assert result.first_text == MARKDOWN
+    assert result.text == CHANGED.strip()
+    # the reviser was sent the markdown, not a text form of a file
+    assert _document_of(stub.calls[0][1]) == MARKDOWN
+    assert "it is markdown" in stub.calls[0][0]
+
+
+async def test_a_markdown_input_writes_tracked_changes_that_accept_to_the_final_text(
+    tmp_path: Path,
+) -> None:
+    from andamentum.whetstone import ReviewedDocument
+    from andamentum.whetstone.revise.word_text import write_tracked_changes
+
+    from .test_revise_word_diff import accept_all
+
+    stub = reviser(("applied once", "applied twice"))
+    document = ReviewedDocument.from_markdown(MARKDOWN)
+    try:
+        with patched(Script([_finding()], []), judge("b")):
+            result = await revise_document(
+                document, model=cast(Any, stub.model), confirm_own_draft=True,
+                spec=RevisionSpec(check="structure"), word_output=True,
+            )  # fmt: skip
+        assert result.unhandled == [] and len(result.edits) == 1
+        out = tmp_path / "r.docx"
+        write_tracked_changes(
+            document.docx_path, edits=result.edits,
+            reviewed_text=read_word_text(document.docx_path).projection,
+            output_path=out, author="reviser (AI)",
+        )  # fmt: skip
+        accepted = read_word_text(accept_all(out, tmp_path / "accepted.docx"))
+        final = ReviewedDocument.from_markdown(result.text)
+        try:
+            assert accepted.projection == read_word_text(final.docx_path).projection
+        finally:
+            final.cleanup()
+    finally:
+        document.cleanup()
+
+
+async def test_the_gate_and_the_reviewer_see_the_markdown(tmp_path: Path) -> None:
+    mock = judge("b")
+    script = Script([_finding()], [])
+    await run(MARKDOWN, reviser(("applied once", "applied twice")), script, mock)
+    # round 2 reviewed the revised markdown (through its own projection)
+    assert "applied twice" in script.texts[1]
+    judged = mock.await_args_list[0].args
+    assert all("- Houston, the first site\n- Perth" in text for text in judged[:2])
+
+
+# ── the document type is classified once ────────────────────────────────
+
+
+async def test_the_document_type_is_classified_once_for_all_rounds() -> None:
+    from andamentum.whetstone import ReviewedDocument
+
+    calls: list[int] = []
+
+    async def classify(**_kw: Any) -> str:
+        calls.append(1)
+        return "report"
+
+    findings = [[_finding()], [_finding()], []]
+    reviewer_calls: list[ReviewResult] = []
+
+    async def review_text(*_a: Any, **_kw: Any) -> ReviewResult:
+        found = findings[len(reviewer_calls)]
+        result = ReviewResult(findings=found)
+        reviewer_calls.append(result)
+        return result
+
+    stub = TextStub(
+        lambda _i, prompt: _document_of(prompt) + " More."
+        if len(reviewer_calls) == 1
+        else _document_of(prompt).replace("More.", "More!")
+    )
+    document = ReviewedDocument.from_markdown(f"# Methods\n\n{ORIGINAL}\n")
+    try:
+        with (
+            patch("andamentum.whetstone._document_type.classify", classify),
+            patch("andamentum.whetstone.review.api.review_text", review_text),
+            patch("andamentum.llm_judge.judge_compare", judge("b")),
+        ):
+            result = await revise_document(
+                document, model=cast(Any, stub.model), confirm_own_draft=True,
+                spec=RevisionSpec(check="structure"), length_slack=1.0,
+            )  # fmt: skip
+    finally:
+        document.cleanup()
+    assert len(reviewer_calls) == 3, "three reviews, two revisions"
+    assert result.revisions_kept == 2
+    assert calls == [1], "the classifier ran in the first round only"
+
+
 # ── RevisionSpec: the fixed wording of the checks that need no text ──
 
 

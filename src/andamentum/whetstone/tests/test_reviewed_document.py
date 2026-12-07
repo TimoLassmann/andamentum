@@ -196,6 +196,34 @@ def test_from_markdown_keeps_inline_markup_in_the_text() -> None:
         document.cleanup()
 
 
+async def test_a_long_markdown_string_is_text_not_a_path() -> None:
+    """A name over the file system's limit raised ``OSError: File name too long``."""
+    long_text = "The Apollo pilot ran at three sites. " * 400  # no newline, ~15000 chars
+    document = await open_source(long_text)
+    try:
+        assert document.markdown == long_text
+        assert document.text.startswith("The Apollo pilot ran at three sites.")
+    finally:
+        document.cleanup()
+
+
+async def test_markdown_with_line_breaks_is_text_not_a_path() -> None:
+    text = "# Apollo\n\n" + "A sentence about SaltLog. " * 300 + "\n\n- one\n- two"
+    document = await open_source(text)
+    try:
+        assert document.markdown == text
+        assert document.docx_is_temp is True
+    finally:
+        document.cleanup()
+
+
+async def test_a_docx_input_holds_no_markdown(tmp_path: Path) -> None:
+    path = tmp_path / "m.docx"
+    _manuscript(path)
+    document = await open_source(str(path))
+    assert document.markdown is None
+
+
 async def test_a_missing_path_raises_rather_than_being_reviewed() -> None:
     with pytest.raises(FileNotFoundError, match="not found"):
         await open_source("/tmp/whetstone-no-such-draft-xyz.md")

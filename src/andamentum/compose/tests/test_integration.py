@@ -18,7 +18,6 @@ from andamentum.compose.evidence import RawFact, RawFacts
 from andamentum.compose.schemas import ReaderQuestion, Roles, SectionPlan, Outline
 from andamentum.compose.write import SectionBody
 from andamentum.whetstone import RevisionResult, RevisionSpec
-from andamentum.whetstone.revise.word_text import read_word_text
 
 from ._stub import USAGE
 
@@ -101,8 +100,7 @@ class Script:
 
 
 class Loop:
-    """Stands in for ``revise_document``: reads the document into the loop's text
-    form, replaces one sentence, and records its inputs."""
+    """Stands in for ``revise_document``: reads the document's markdown, replaces one sentence, and records its inputs."""
 
     def __init__(self, *, rewrite: bool = True, stop: str = "condition_met") -> None:
         self.rewrite = rewrite
@@ -111,7 +109,8 @@ class Loop:
 
     async def __call__(self, document: Any, **kw: Any) -> RevisionResult:
         assert not isinstance(document, str)  # a text would be read as a path
-        first = read_word_text(document.docx_path).text
+        first = document.markdown
+        assert first is not None
         self.calls.append((first, kw))
         final = first.replace("attendees soon.", "attendees by 10 March. [[f2]]")
         if not self.rewrite:
@@ -155,7 +154,7 @@ async def test_real_workers_through_the_real_graph(tmp_path, monkeypatch):
     assert result.stop_reason == "goal_met"
     assert script.draft_calls == 1
     (text, kw) = loop.calls[0]
-    assert text.startswith("## Demo date change\n\n### Body\n\n")
+    assert text.startswith("# Demo date change\n\n## Body\n\n")
     assert [s.name for s in kw["sources"]] == ["brief", "facts", "notes.md"]
     assert "f2: Attendees by 10 March" in kw["sources"][1].text
     assert kw["target_words"] == result.brief.word_range

@@ -366,6 +366,7 @@ async def _review_opened(
             "novelty_claims": novelty_claims,
             "novelty_checked": check_novelty,
             "reviewer_header": resolved.header,
+            "document_type": document_type,
             "metrics": metrics,
         }
     )

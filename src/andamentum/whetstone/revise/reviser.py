@@ -29,14 +29,22 @@ Rules:
 - Fix every finding you can fix from the text and the sources. Where a fix needs a fact \
 you do not have, leave that place as it is.
 - Keep every paragraph that no finding touches exactly as it is, character for character.
-- Keep the form of the text: a heading is a line that starts with # (one # per level), a \
-table is lines of | cell | cell |, every other paragraph is one line, and blocks are \
-separated by a blank line.
+{form}
 - Every number in the document comes from the sources or from the text as it is. Where a \
 number disagrees with a source, write the source's number. Never write a number that \
 neither gives.
 - Leave no placeholder such as [TO FILL ...] or [CITE ...] that was not there before.\
 """
+
+_MARKDOWN_FORM = """\
+- Keep the form of the text: it is markdown. Keep every heading at its level, every \
+list, table, code fence and piece of emphasis as it is written, except where a finding \
+needs a change in it, and keep blocks separated by a blank line."""
+
+_WORD_FORM = """\
+- Keep the form of the text: a heading is a line that starts with # (one # per level), a \
+table is lines of | cell | cell |, every other paragraph is one line, and blocks are \
+separated by a blank line."""
 
 _WORD_RULES = """\
 - The text is for a Word file. Do not add a heading, change a heading's level, turn a \
@@ -71,12 +79,14 @@ def _bare(answer: str) -> str:
 def instructions(
     *,
     word_input: bool,
+    markdown: bool,
     words_now: int,
     length_slack: float = LENGTH_SLACK,
     rules: str = "",
     target_words: tuple[int, int] | None = None,
 ) -> str:
-    parts = [_RULES + ("\n" + _WORD_RULES if word_input else "")]
+    form = _MARKDOWN_FORM if markdown else _WORD_FORM
+    parts = [_RULES.format(form=form) + ("\n" + _WORD_RULES if word_input else "")]
     # The gate refuses a length outside this range, so the reviser is told it.
     low, high = target_words or (
         round(words_now * (1 - length_slack)),
@@ -108,6 +118,7 @@ async def revise_text(
     model: Any,
     sources: Sequence[Source],
     word_input: bool,
+    markdown: bool,
     length_slack: float = LENGTH_SLACK,
     rules: str = "",
     target_words: tuple[int, int] | None = None,
@@ -119,6 +130,7 @@ async def revise_text(
         model=model,
         instructions=instructions(
             word_input=word_input,
+            markdown=markdown,
             words_now=words(text),
             length_slack=length_slack,
             rules=rules,

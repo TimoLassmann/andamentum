@@ -12,10 +12,8 @@ compose checks that fail as findings of every round's review. A revision that
 changes the set of section headings fails ``missing_sections``, so it is never
 kept.
 
-The text form of the loop turns each blank-line separated block into one
-paragraph, so a list or a table written one item per line would be read as one
-line. ``join_sections`` therefore puts a blank line between list items and
-table rows, and ``split_sections`` takes them out again.
+The loop works on the markdown itself, so the joined text is the sections as
+written and the split gives them back as they are.
 """
 
 from __future__ import annotations
@@ -81,47 +79,9 @@ table row on a line of its own."""
 
 _HEADING = re.compile(r"^(#{1,9})[ \t]+(.*\S)[ \t]*$")
 _FENCE = re.compile(r"^\s{0,3}(```|~~~)")
-_BULLET = re.compile(r"^\s{0,3}[-*+][ \t]+\S")
-_NUMBERED = re.compile(r"^\s{0,3}\d{1,3}[.)][ \t]+\S")
-_ROW = re.compile(r"^\s{0,3}\|")
-_ESCAPED_START = re.compile(r"^\\(?=#{1,9}[ \t]|\||\\)")
 
 
 # ---------------------------------------------------------------- the text form
-
-
-def _kind(line: str) -> str:
-    """``bullet``, ``numbered``, ``row`` or ``""`` for a line of a list or a table."""
-    for kind, pattern in (("bullet", _BULLET), ("numbered", _NUMBERED), ("row", _ROW)):
-        if pattern.match(line):
-            return kind
-    return ""
-
-
-def _spread(body: str) -> str:
-    """Put a blank line before every list item and table row that follows a line."""
-    lines: list[str] = []
-    for line in body.strip().splitlines():
-        if _kind(line) and lines and lines[-1].strip():
-            lines.append("")
-        lines.append(line.rstrip())
-    return "\n".join(lines)
-
-
-def _gather(body: str) -> str:
-    """The inverse of ``_spread``: lines that start like a heading or a table row
-    lose the backslash the text form put in front, and blank lines between list
-    items, and between table rows, go."""
-    lines = [_ESCAPED_START.sub("", line) for line in body.strip().splitlines()]
-    out: list[str] = []
-    for index, line in enumerate(lines):
-        if not line.strip():
-            before = next((x for x in reversed(out) if x.strip()), "")
-            after = next((x for x in lines[index + 1 :] if x.strip()), "")
-            if _kind(before) and _kind(before) == _kind(after):
-                continue
-        out.append(line)
-    return "\n".join(out).strip()
 
 
 def join_sections(title: str, sections: Sequence[Section]) -> str:
@@ -130,7 +90,7 @@ def join_sections(title: str, sections: Sequence[Section]) -> str:
     for section in sorted(sections, key=lambda s: s.order):
         parts.append(f"## {section.title}")
         if section.body.strip():
-            parts.append(_spread(section.body))
+            parts.append(section.body.strip())
     return "\n\n".join(parts) + "\n"
 
 
@@ -148,8 +108,8 @@ def split_sections(text: str, *, title: str, sections: Sequence[Section]) -> Spl
     """Take *text* apart by the headings ``join_sections`` wrote.
 
     The headings are matched by their words, in order, at whatever level the text
-    holds them: the loop's text form shifts every level by one. A heading that is
-    not the next expected one stays in the body it stands in and is a problem.
+    holds them. A heading that is not the next expected one stays in the body it
+    stands in and is a problem.
     """
     ordered = sorted(sections, key=lambda s: s.order)
     expected = [("", title), *[(s.id, s.title) for s in ordered]]
@@ -189,7 +149,7 @@ def split_sections(text: str, *, title: str, sections: Sequence[Section]) -> Spl
             bodies[current].append(line)
     problems += [f"missing heading: {t}" for _, t in expected[pointer:]]
     return Split(
-        bodies={sid: _gather("\n".join(lines)) for sid, lines in bodies.items()},
+        bodies={sid: "\n".join(lines).strip() for sid, lines in bodies.items()},
         problems=problems,
     )
 

@@ -569,6 +569,10 @@ class ReviewResult(BaseModel):
     guideline_evaluations: list[GuidelineEvaluation] = Field(default_factory=list)
     # Not filled by any current pipeline (see the class docstring).
     custom_evaluations: list[CustomEvaluation] = Field(default_factory=list)
+    # The document type the review used: the caller's, or the classifier's
+    # answer. ``"auto"`` when no step needed one. A caller that reviews the same
+    # document again passes it back, so the classifier runs once.
+    document_type: str = "auto"
     # Which reviewer profile produced this and how it was configured.
     # None when the default reviewer ran — see ReviewerHeader.
     reviewer_header: ReviewerHeader | None = None

@@ -20,7 +20,6 @@ from andamentum.compose.improve import (
 from andamentum.compose.log import ActionLog
 from andamentum.compose.schemas import CheckResult, Fact, Roles, Source
 from andamentum.whetstone import Finding, ReviewResult, RevisionResult, RevisionSpec
-from andamentum.whetstone.revise.word_text import read_word_text
 
 from ._stub import make_brief
 
@@ -48,49 +47,64 @@ FACT = Fact(
 )
 
 
-def shift(text: str) -> str:
-    """What the loop's text form does to markdown: each heading one level deeper,
-    a paragraph that starts like a table row gets a backslash, one line each."""
-    out: list[str] = []
-    for block in text.split("\n\n"):
-        for line in block.splitlines():
-            if line.startswith("#"):
-                out.append("#" + line)
-            elif line.startswith("|"):
-                out.append("\\" + line)
-            else:
-                out.append(line)
-        out.append("")
-    return "\n".join(out[:-1]).strip() + "\n"
-
-
-def test_join_puts_the_title_and_each_heading_and_spreads_lists_and_tables():
+def test_join_puts_the_title_and_each_heading_and_keeps_each_body_as_written():
     text = join_sections("Apollo pilot", SECTIONS)
     assert text.startswith("# Apollo pilot\n\n## Background\n\nApollo Labs starts")
-    assert "- first item\n\n- second item" in text
-    assert "| a | b |\n\n|---|---|\n\n| 1 | 2 |" in text
+    assert "- first item\n- second item" in text
+    assert "| a | b |\n|---|---|\n| 1 | 2 |" in text
     assert text.endswith("## Next step\n\nReply by Friday.\n")
 
 
-def test_split_restores_the_section_bodies_from_the_loops_text_form():
-    text = shift(join_sections("Apollo pilot", SECTIONS))
-    assert "## Apollo pilot" in text and "### Background" in text
+def test_split_gives_the_section_bodies_back_as_they_were_joined():
+    text = join_sections("Apollo pilot", SECTIONS)
     split = split_sections(text, title="Apollo pilot", sections=SECTIONS)
     assert split.problems == []
     assert split.bodies == {"s01": BODY, "s02": "Reply by Friday."}
 
 
-def test_split_restores_the_bodies_from_the_real_text_form_of_the_loop():
-    from andamentum.whetstone import ReviewedDocument
+async def test_a_round_trip_through_the_real_loop_keeps_lists_and_tables():
+    """The loop reads and returns the markdown itself: a stub reviser that changes
+    one sentence leaves every list item and table row where it was."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
 
-    document = ReviewedDocument.from_markdown(join_sections("Apollo pilot", SECTIONS))
+    from andamentum.core.tests._text_stub import TextStub
+    from andamentum.whetstone import ReviewedDocument, revise_document
+
+    text = join_sections("Apollo pilot", SECTIONS)
+    stub = TextStub(
+        lambda _i, prompt: prompt.split("<document>\n")[1]
+        .split("\n</document>")[0]
+        .replace("Reply by Friday.", "Reply by Friday 6 March.")
+    )
+    reviews = [
+        ReviewResult(findings=[Finding(title="Vague", severity="major", confidence="high", rationale="x", category="c")]),
+        ReviewResult(),
+    ]  # fmt: skip
+
+    async def review(_document: Any, **_kw: Any) -> ReviewResult:
+        return reviews.pop(0)
+
+    judge = AsyncMock(
+        return_value=SimpleNamespace(winner="b", confidence=0.9, order_consistent=True)
+    )
+    document = ReviewedDocument.from_markdown(text)
     try:
-        text = read_word_text(document.docx_path).text
+        with (
+            patch("andamentum.whetstone.revise.loop.review_document", review),
+            patch("andamentum.llm_judge.judge_compare", judge),
+        ):
+            result = await revise_document(
+                document, model=stub.model, confirm_own_draft=True  # type: ignore[arg-type]
+            )
     finally:
         document.cleanup()
-    split = split_sections(text, title="Apollo pilot", sections=SECTIONS)
+    assert result.text.strip() == text.strip().replace(
+        "Reply by Friday.", "Reply by Friday 6 March."
+    )
+    split = split_sections(result.text, title="Apollo pilot", sections=SECTIONS)
     assert split.problems == []
-    assert split.bodies == {"s01": BODY, "s02": "Reply by Friday."}
+    assert split.bodies == {"s01": BODY, "s02": "Reply by Friday 6 March."}
 
 
 def test_split_reads_the_headings_at_the_level_they_stand():
@@ -213,7 +227,8 @@ class FakeLoop:
 
     async def __call__(self, document: Any, **kw: Any) -> RevisionResult:
         assert not isinstance(document, str)  # a text would be read as a path
-        first = read_word_text(document.docx_path).text
+        first = document.markdown
+        assert first is not None
         self.text, self.kw = first, kw
         final = first.replace("Reply by Friday.", "Reply by Friday 6 March.")
         self.found = await kw["extra_findings"](final)
@@ -251,7 +266,7 @@ async def test_improve_calls_the_loop_with_the_joined_text_and_the_right_sources
         log=ActionLog(bundle.path),
         progress=lambda line: None,
     )
-    assert loop.text.startswith("## Apollo pilot\n\n### Background\n\nApollo Labs starts")
+    assert loop.text.startswith("# Apollo pilot\n\n## Background\n\nApollo Labs starts")
     kw = loop.kw
     assert [s.name for s in kw["sources"]] == ["brief", "facts", "notes.md"]
     assert "Starts 1 March" in kw["sources"][1].text

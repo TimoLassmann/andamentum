@@ -17,10 +17,14 @@ reviewed once more, so ``condition_met`` can still be the answer at the cap.
 A condition that cannot be checked at all (no reference list, a figure the
 text never names) stops before any revision: ``unresolvable``.
 
-The text the loop works on is the text form of the file (:mod:`.word_text`):
-headings as ``#`` lines, tables as pipe rows, one line per paragraph. The edits
-that turn the first text into the final one are made by :mod:`.diff`, in the
-coordinates of the file, so that the tracked-change writer can write them.
+The text the loop works on is the input's own text. For a markdown input it is
+the markdown, which the reviser reads and returns, so headings, lists, tables and
+code fences come back as written. For a ``.docx`` input it is the text form of
+the file (:mod:`.word_text`): headings as ``#`` lines, tables as pipe rows, one
+line per paragraph. The edits that turn the first text into the final one are made
+by :mod:`.diff`, in the coordinates of the file, so that the tracked-change writer
+can write them; for a markdown input they are made between the text forms of the
+baseline files of the first and the final markdown.
 """
 
 from __future__ import annotations
@@ -74,13 +78,15 @@ class RevisionResult(BaseModel):
     spec: RevisionSpec
     first_text: str
     text: str
-    """The final text, in the text form of the file."""
+    """The final text, in the form of the input: markdown for a markdown input, the
+    text form of the file for a ``.docx``."""
     stop: StoppedReason
     reason: str
     rounds: list[RoundRecord]
     edits: list[Edit]
     """The edits that turn the file into :attr:`text`, in the coordinates of its
-    projection (``diff.diff_word_text``); what ``write_tracked_changes`` writes."""
+    projection (``diff.diff_word_text``); what ``write_tracked_changes`` writes into
+    ``document.docx_path``."""
     unhandled: list[str]
     """Changes of the final text that the edits do not make (a new heading, a table
     that changed shape, a changed heading level). Never left out of a report."""
@@ -116,6 +122,16 @@ def _write_round(out: Path, record: RoundRecord, revision: str | None) -> None:
         (folder / "gate.json").write_text(
             record.gate.model_dump_json(indent=2), encoding="utf-8"
         )
+
+
+def _form_of_file(markdown: str) -> str:
+    """The text form of the baseline file of *markdown*: what the file holds once
+    the change is made, in the form ``diff_word_text`` compares."""
+    final = ReviewedDocument.from_markdown(markdown)
+    try:
+        return read_word_text(final.docx_path).text
+    finally:
+        final.cleanup()
 
 
 async def revise_document(
@@ -216,8 +232,11 @@ async def _revise(
         if progress:
             progress(line)
 
+    # The one seam: the loop holds "the text". A markdown input is its own text;
+    # a .docx is read into the text form of the file.
     word_text = read_word_text(opened.docx_path)
-    first_text = word_text.text
+    markdown_input = opened.markdown is not None
+    first_text = opened.markdown if opened.markdown is not None else word_text.text
     text = first_text
     word_input = word_output or not opened.docx_is_temp
     rounds: list[RoundRecord] = []
@@ -255,6 +274,7 @@ async def _revise(
         finally:
             current.cleanup()
         last_review = review
+        document_type = review.document_type  # classified once, in the first round
         holding, why = holds(spec, review, reading)
         record = RoundRecord(
             round=number,
@@ -281,7 +301,7 @@ async def _revise(
             say(f"round {number}: revise ({len(review.findings)} findings)")
             revision = await revise_text(
                 text, review.findings, model=model, sources=sources,
-                word_input=word_input, length_slack=length_slack, rules=instructions,
+                word_input=word_input, markdown=markdown_input, length_slack=length_slack, rules=instructions,
                 target_words=target_words, max_output_tokens=max_output_tokens,
             )  # fmt: skip
             say(f"round {number}: gate")
@@ -321,7 +341,8 @@ async def _revise(
     edits: list[Edit] = []
     unhandled: list[str] = []
     if text != first_text:
-        difference = diff_word_text(word_text, text)
+        after = _form_of_file(text) if markdown_input else text
+        difference = diff_word_text(word_text, after)
         edits, unhandled = difference.edits, difference.unhandled
     return RevisionResult(
         spec=spec,
