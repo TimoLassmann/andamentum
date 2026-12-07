@@ -336,36 +336,36 @@ def load_project(data: Path, entry: dict[str, str]) -> Project:
     )
 
 
-# ── code checks (stand-ins for the gate's checks until those are merged) ──
-
+# An interval ``X (L-U)`` in a text, for the planter (it changes the upper bound).
 _INTERVAL = re.compile(
     r"(\d+(?:\.\d+)?)%?\s*\((?:95% CI:?\s*)?(\d+(?:\.\d+)?)%?\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)%?\)"
 )
-_PLACEHOLDER = re.compile(r"\[(?:CITE|TO FILL|TODO|TBD)[^\]]*\]|\bTODO\b|\bXXX+\b")
+
+# ── code checks: the gate's own checks, over the harness's source dict ──
+
+
+def _as_sources(sources: dict[str, str]) -> list[Any]:
+    from andamentum.whetstone import Source
+
+    return [Source(name, text) for name, text in sources.items()]
 
 
 def check_numbers(text: str, sources: dict[str, str]) -> list[str]:
-    from andamentum.paper.numbers import unmatched_numbers
+    from andamentum.whetstone import unmatched_numbers
 
-    return unmatched_numbers(text, inputs=sources_block(sources)) if sources else []
+    return unmatched_numbers(text, _as_sources(sources)) if sources else []
 
 
 def check_intervals(text: str, sources: dict[str, str]) -> list[str]:
-    """Intervals ``X (L-U)`` with no single source line that holds all three values."""
-    from andamentum.paper.numbers import unmatched_numbers
+    from andamentum.whetstone import unsupported_intervals
 
-    if not sources:
-        return []
-    lines = [line for s in sources.values() for line in s.splitlines() if line.strip()]
-    return [
-        m.group(0)
-        for m in _INTERVAL.finditer(text)
-        if not any(not unmatched_numbers(" ".join(m.groups()), inputs=line) for line in lines)
-    ]
+    return unsupported_intervals(text, _as_sources(sources)) if sources else []
 
 
 def check_placeholders(text: str, sources: dict[str, str]) -> list[str]:
-    return _PLACEHOLDER.findall(text)
+    from andamentum.whetstone import placeholders
+
+    return placeholders(text)
 
 
 CHECKS: dict[str, Callable[[str, dict[str, str]], list[str]]] = {
@@ -763,15 +763,9 @@ async def metered(step: str, log: Path | None, work: Awaitable[Any]) -> tuple[An
 
 async def text_call(model: Any, *, instructions: str, prompt: str) -> str:
     """One plain-text model call. A text cut at the output limit raises."""
-    from pydantic_ai import Agent
+    from andamentum.core.agents import run_text
 
-    from andamentum.core.models import resolve_model
-
-    resolved = resolve_model(model) if isinstance(model, str) else model
-    result = await Agent(resolved, instructions=instructions, output_type=str).run(prompt)
-    if result.response.finish_reason == "length":
-        raise RunFailed("the model stopped at its output limit; the text is cut")
-    return result.output.strip()
+    return (await run_text(prompt, model=model, instructions=instructions)).text.strip()
 
 
 async def gather_limited(jobs: Sequence[Callable[[], Awaitable[Any]]], limit: int) -> list[Any]:
