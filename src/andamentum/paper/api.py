@@ -26,12 +26,20 @@ from pydantic import BaseModel
 from ._log import RunLog, write_text
 from .numbers import unmatched_numbers
 from .project import PaperError, Project, read_project
-from .prompts import CRITERIA, REVISE_INSTRUCTIONS, WRITE_INSTRUCTIONS
+from .prompts import (
+    CRITERIA,
+    REVIEW_INSTRUCTIONS,
+    REVISE_INSTRUCTIONS,
+    WRITE_INSTRUCTIONS,
+)
 
 DEFAULT_MAX_ROUNDS = 4
 ACTIONABLE = ("major", "moderate")
 
 StopReason = Literal["review_clean", "no_gain", "cap_reached"]
+#: ``single``: one call reads the paper with the project data and lists findings.
+#: ``whetstone``: the whetstone review of the paper alone (about 32 calls).
+Review = Literal["single", "whetstone"]
 
 
 class RoundRecord(BaseModel):
@@ -73,6 +81,28 @@ def _finding_lines(review: object) -> list[str]:
         quote = f' Quote: "{f.quotes[0].text}"' if f.quotes else ""
         fix = f" Fix: {f.fix}" if f.fix else ""
         lines.append(f"[{f.severity}] {f.title}: {f.rationale}{fix}{quote}")
+    return lines
+
+
+async def _review_single(
+    paper: str, *, project: Project, model: str, log: RunLog, path: Path
+) -> list[str]:
+    """One call over the paper and the project data; findings are lines that
+    start with their severity, read by code (no schema)."""
+    text = await write_text(
+        model,
+        instructions=REVIEW_INSTRUCTIONS,
+        prompt=f"{project.as_prompt()}\n\n# PAPER\n\n{paper}",
+        step="review",
+        log=log,
+    )
+    path.write_text(text, encoding="utf-8")
+    lines = [
+        line.strip().lstrip("-* ").strip()
+        for line in text.splitlines()
+        if line.strip().lstrip("-* ").lower().startswith(("[major]", "[moderate]"))
+    ]
+    log.write(step="review_findings", actionable=len(lines))
     return lines
 
 
@@ -143,9 +173,14 @@ async def write_paper(
     out: str | Path,
     model: str,
     max_rounds: int = DEFAULT_MAX_ROUNDS,
+    review: Review = "single",
     progress: Callable[[str], None] | None = None,
 ) -> PaperResult:
-    """Write a paper from *project* into the new folder *out* with *model*."""
+    """Write a paper from *project* into the new folder *out* with *model*.
+
+    *review* chooses the review of each round: ``single`` (one call that also
+    reads the project data) or ``whetstone`` (the whetstone review of the paper).
+    """
     say = progress or (lambda line: None)
     folder = Path(out)
     inputs = await read_project(project)
@@ -169,14 +204,31 @@ async def write_paper(
     stop: StopReason = "cap_reached"
     for n in range(1, max_rounds + 1):
         say(f"round {n}: review")
-        open_findings = await _review(
-            paper, model=model, log=log, path=folder / f"review-{n:02d}.json"
-        )
+        if review == "single":
+            open_findings = await _review_single(
+                paper,
+                project=inputs,
+                model=model,
+                log=log,
+                path=folder / f"review-{n:02d}.md",
+            )
+        else:
+            open_findings = await _review(
+                paper, model=model, log=log, path=folder / f"review-{n:02d}.json"
+            )
         before = len(unmatched_numbers(paper, inputs=source))
         if not open_findings:
-            rounds.append(RoundRecord(round=n, findings=0, winner=None,
-                                      confidence=None, unmatched_before=before,
-                                      unmatched_after=None, kept=False))
+            rounds.append(
+                RoundRecord(
+                    round=n,
+                    findings=0,
+                    winner=None,
+                    confidence=None,
+                    unmatched_before=before,
+                    unmatched_after=None,
+                    kept=False,
+                )
+            )
             stop = "review_clean"
             break
         say(f"round {n}: revise ({len(open_findings)} findings)")
@@ -199,13 +251,29 @@ async def write_paper(
             path=folder / f"compare-{n:02d}.json",
         )
         kept = winner == "b" and after <= before
-        rounds.append(RoundRecord(round=n, findings=len(open_findings), winner=winner,
-                                  confidence=confidence, unmatched_before=before,
-                                  unmatched_after=after, kept=kept))
-        log.write(step="decision", round=n, kept=kept, winner=winner,
-                  unmatched_before=before, unmatched_after=after)
-        say(f"round {n}: {'kept' if kept else 'not kept'} "
-            f"(judge: {winner}, numbers not in inputs {before} -> {after})")
+        rounds.append(
+            RoundRecord(
+                round=n,
+                findings=len(open_findings),
+                winner=winner,
+                confidence=confidence,
+                unmatched_before=before,
+                unmatched_after=after,
+                kept=kept,
+            )
+        )
+        log.write(
+            step="decision",
+            round=n,
+            kept=kept,
+            winner=winner,
+            unmatched_before=before,
+            unmatched_after=after,
+        )
+        say(
+            f"round {n}: {'kept' if kept else 'not kept'} "
+            f"(judge: {winner}, numbers not in inputs {before} -> {after})"
+        )
         if not kept:
             stop = "no_gain"
             break
@@ -222,7 +290,9 @@ async def write_paper(
         unmatched_numbers=unmatched_numbers(paper, inputs=source),
         seconds=round(time.monotonic() - started, 1),
     )
-    (folder / "result.json").write_text(result.model_dump_json(indent=2), encoding="utf-8")
+    (folder / "result.json").write_text(
+        result.model_dump_json(indent=2), encoding="utf-8"
+    )
     log.write(step="stop", reason=stop, rounds=len(rounds))
     return result
 

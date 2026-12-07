@@ -111,6 +111,29 @@ class Script:
         return self.winners.pop(0), 0.8
 
 
+async def test_the_single_review_reads_severity_lines_and_sees_the_data(
+    tmp_path, monkeypatch
+):
+    seen: dict[str, str] = {}
+
+    async def fake(model, *, instructions, prompt, step, log):
+        seen["prompt"] = prompt
+        return (
+            "[major] The ratio 2.71 is not in the table, 'ratio was 2.71', use 2.63\n"
+            "- [moderate] Methods omit the sites\n[minor] Title is long\nnoise"
+        )
+
+    monkeypatch.setattr(api, "write_text", fake)
+    project = await read_project(_project(tmp_path))
+    out = tmp_path / "r.md"
+    lines = await api._review_single(
+        "# A", project=project, model="m", log=api.RunLog(tmp_path / "l"), path=out
+    )
+    assert [line[:10] for line in lines] == ["[major] Th", "[moderate]"]
+    assert "# TABLE results/yield.csv" in seen["prompt"] and "# PAPER" in seen["prompt"]
+    assert out.read_text().startswith("[major]")
+
+
 @pytest.fixture
 def script(monkeypatch):
     def install(**kw):
@@ -129,19 +152,25 @@ async def test_a_better_revision_is_kept_and_a_clean_review_stops(tmp_path, scri
         winners=["b"],
         revisions=["# Apollo\n\nAt the north site the ratio was 2.63."],
     )
-    result = await api.write_paper(_project(tmp_path), out=tmp_path / "out", model="m")
+    result = await api.write_paper(
+        _project(tmp_path), out=tmp_path / "out", model="m", review="whetstone"
+    )
     assert s.steps == ["draft", "review", "revise", "compare", "review"]
     assert result.stop_reason == "review_clean"
     assert [r.kept for r in result.rounds] == [True, False]
     assert "north site" in result.paper.read_text()
     assert (tmp_path / "out" / "paper-00.md").is_file()
-    steps = [json.loads(line)["step"] for line in (tmp_path / "out" / "log.jsonl").open()]
+    steps = [
+        json.loads(line)["step"] for line in (tmp_path / "out" / "log.jsonl").open()
+    ]
     assert steps[-1] == "stop" and "decision" in steps
 
 
 async def test_a_revision_the_judge_does_not_prefer_is_dropped(tmp_path, script):
     script(reviews=[["[moderate] x"]], winners=["a"], revisions=["# Apollo\n\nWorse."])
-    result = await api.write_paper(_project(tmp_path), out=tmp_path / "out", model="m")
+    result = await api.write_paper(
+        _project(tmp_path), out=tmp_path / "out", model="m", review="whetstone"
+    )
     assert result.stop_reason == "no_gain"
     assert result.paper.read_text() == "# Apollo\n\nThe ratio was 2.63."
 
@@ -152,7 +181,9 @@ async def test_a_revision_with_more_invented_numbers_is_dropped(tmp_path, script
         winners=["b"],
         revisions=["# Apollo\n\nThe ratio was 2.63, up 41.7% on 3.88."],
     )
-    result = await api.write_paper(_project(tmp_path), out=tmp_path / "out", model="m")
+    result = await api.write_paper(
+        _project(tmp_path), out=tmp_path / "out", model="m", review="whetstone"
+    )
     assert result.rounds[0].unmatched_after == 2 and not result.rounds[0].kept
     assert result.stop_reason == "no_gain"
 
@@ -164,7 +195,11 @@ async def test_the_cap_ends_a_run_that_keeps_improving(tmp_path, script):
         revisions=["# A\n\nOne.", "# A\n\nTwo."],
     )
     result = await api.write_paper(
-        _project(tmp_path), out=tmp_path / "out", model="m", max_rounds=2
+        _project(tmp_path),
+        out=tmp_path / "out",
+        model="m",
+        max_rounds=2,
+        review="whetstone",
     )
     assert result.stop_reason == "cap_reached" and len(result.rounds) == 2
 
@@ -186,8 +221,13 @@ def test_a_missing_project_exits_3(tmp_path, capsys):
 
 # ── layering ─────────────────────────────────────────────────────────────
 
-ALLOWED = {"andamentum.core", "andamentum.whetstone", "andamentum.llm_judge",
-           "andamentum.harvest", "andamentum"}
+ALLOWED = {
+    "andamentum.core",
+    "andamentum.whetstone",
+    "andamentum.llm_judge",
+    "andamentum.harvest",
+    "andamentum",
+}
 
 
 def test_paper_uses_only_the_public_names_of_its_neighbours():

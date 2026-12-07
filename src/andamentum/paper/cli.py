@@ -42,7 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
         "folder. Nothing is searched or sent.",
         epilog="examples:\n"
         "  andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b\n"
-        "  andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b --json\n"
+        "  andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b --review whetstone\n"
         f"{EXIT_EPILOG}",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -62,6 +62,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--model", required=True, help="model id; it does every job of the run"
     )
     parser.add_argument(
+        "--review",
+        choices=("single", "whetstone"),
+        default="single",
+        help="the review of each round: single (one call that also reads the "
+        "project data; default) or whetstone (the whetstone review of the paper "
+        "alone, about 32 calls)",
+    )
+    parser.add_argument(
         "--json", action="store_true", help="print the result as JSON instead of text"
     )
     return parser
@@ -71,7 +79,11 @@ async def _run(args: argparse.Namespace) -> int:
     from .api import write_paper
 
     result = await write_paper(
-        args.project, out=args.out, model=args.model, progress=_progress
+        args.project,
+        out=args.out,
+        model=args.model,
+        review=args.review,
+        progress=_progress,
     )
     if args.json:
         print(result.model_dump_json(indent=2))
@@ -86,7 +98,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else sys.argv[1:])
     out: Path = args.out
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
-        print(f"error: {out} already exists and is not an empty folder", file=sys.stderr)
+        print(
+            f"error: {out} already exists and is not an empty folder", file=sys.stderr
+        )
         return EXIT_USAGE
 
     from andamentum.core.secrets import load_secrets

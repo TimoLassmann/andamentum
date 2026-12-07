@@ -112,4 +112,6 @@ def _given(n: Number, known: list[float]) -> bool:
 def unmatched_numbers(draft: str, *, inputs: str) -> list[str]:
     """The numbers of *draft* that no number of *inputs* gives, as written."""
     known = known_values(inputs)
-    return [n.written for n in numbers(draft) if not _skipped(n) and not _given(n, known)]
+    return [
+        n.written for n in numbers(draft) if not _skipped(n) and not _given(n, known)
+    ]

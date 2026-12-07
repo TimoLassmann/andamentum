@@ -65,7 +65,9 @@ def _files(root: Path) -> list[Path]:
                 p
                 for p in folder.rglob("*")
                 if p.is_file()
-                and not any(part.startswith(".") for part in p.relative_to(folder).parts)
+                and not any(
+                    part.startswith(".") for part in p.relative_to(folder).parts
+                )
             )
     return found
 
