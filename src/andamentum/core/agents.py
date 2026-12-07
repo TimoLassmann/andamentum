@@ -29,7 +29,7 @@ import asyncio
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Iterable, TypeVar, cast
+from typing import Any, Awaitable, Callable, Iterable, Literal, TypeVar, cast
 
 from pydantic import BaseModel
 
@@ -70,12 +70,40 @@ def structured_output(model: Any, output_type: Any) -> Any:
     with thinking off, one model wrote its answer as text and needed a second
     request. Ollama Cloud does not enforce a schema, and other providers are
     asked for a tool call as before.
+
+    Not for an agent with function tools: with the schema enforced the model
+    cannot call a tool (two local models made no tool call and answered wrong).
     """
     from pydantic_ai.output import NativeOutput
 
     from .models import is_self_hosted_ollama
 
     return NativeOutput(output_type) if is_self_hosted_ollama(model) else output_type
+
+
+#: Thinking levels a model may be given. ``none`` turns thinking off where the
+#: model can; a model that always thinks (gpt-oss) treats it as unknown.
+ThinkingLevel = Literal["none", "low", "medium", "high"]
+
+
+def thinking_settings(level: ThinkingLevel | None, *, model: Any) -> dict[str, str]:
+    """The ``model_settings`` that ask *model* for a thinking level.
+
+    The level goes in ``openai_reasoning_effort``, which an Ollama or OpenAI
+    model sends as ``reasoning_effort``; pydantic-ai's unified ``thinking``
+    setting is dropped for an Ollama model whose profile does not declare
+    thinking. Any other provider, and ``level=None``, gets no setting, so its
+    own default applies. ``andamentum-model-check`` shows whether a model obeys.
+    """
+    if level is None:
+        return {}
+    if isinstance(model, str):
+        reads = model.startswith(("ollama:", "openai:"))
+    else:
+        from pydantic_ai.models.openai import OpenAIChatModel
+
+        reads = isinstance(model, OpenAIChatModel)
+    return {"openai_reasoning_effort": level} if reads else {}
 
 
 def llm_concurrency(model: Any) -> int:

@@ -15,7 +15,9 @@ whose output is already there is skipped, so a resumed run continues where the
 last one stopped. Nodes only route and assign state; the work is in workers.
 
 The goal rule is the one whetstone's revise loop uses: a round that meets the goal counts
-only when the next round meets it too. The critic does not gate the goal (its
+only when the next round meets it too. The critic (a whetstone review) runs once
+per document, in the first check of the complete draft; later rounds run the
+other checks only. The critic does not gate the goal (its
 scores move between runs on the same text), but its findings still go to the
 reviser: after a passing round with work items the sections are revised and
 checked again, and the same text is re-checked only when there is nothing to
@@ -465,6 +467,10 @@ class Check(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
         brief, genre = _need(state)
         bundle = Bundle.open(deps.bundle_dir)
         round_no = len(state.rounds) + 1
+        # The review (critic) runs once per document: on the first complete
+        # draft. rounds.json carries earlier rounds, so a resumed run that
+        # already holds a review does not review again.
+        reviewed = any(c.name == "critic" for r in state.rounds for c in r.checks)
         deps.progress(f"Check: round {round_no}")
         result = await assess(
             bundle,
@@ -477,6 +483,7 @@ class Check(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
             log=deps.log,
             round_no=round_no,
             grounding_cache=state.grounding_cache,
+            review=not reviewed,
         )
         state.last = result
         state.hashes.append(document_hash(bundle.sections()))

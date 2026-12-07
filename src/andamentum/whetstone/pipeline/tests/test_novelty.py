@@ -302,3 +302,25 @@ async def test_flag_novelty_targets_empty_source_returns_no_targets() -> None:
     """A whitespace-only source skips the extractor LLM call entirely."""
     targets = await flag_novelty_targets([], "   \n\n   ", agent_model="stub", cap=8)
     assert targets == []
+
+
+async def test_novelty_extractor_asks_a_self_hosted_ollama_for_a_native_schema() -> None:
+    """The extractor's output type is a NativeOutput only for a self-hosted model."""
+    from pydantic_ai.output import NativeOutput
+
+    seen: list[object] = []
+
+    class _Stop(Exception):
+        pass
+
+    def fake_agent(model, *, output_type, instructions):
+        seen.append(output_type)
+        raise _Stop
+
+    with patch("andamentum.whetstone.pipeline.novelty.Agent", fake_agent):
+        for model in ("ollama:apollo", "openai:gpt-5.4-nano", "ollama:apollo-cloud"):
+            await flag_novelty_targets([], "text", agent_model=model, cap=1)
+
+    assert isinstance(seen[0], NativeOutput)
+    assert not isinstance(seen[1], NativeOutput)
+    assert not isinstance(seen[2], NativeOutput)

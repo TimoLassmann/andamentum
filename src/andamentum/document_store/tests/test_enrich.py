@@ -326,3 +326,13 @@ async def test_enrich_all_passes_arguments_and_propagates_errors(store: Store):
     await store.put(TEXT)
     with pytest.raises(CrossrefError):
         await enrich_all(store, enrich_bibliographic, http=_crossref_http(404))
+
+
+def test_extraction_agent_asks_a_self_hosted_ollama_for_a_native_schema(monkeypatch):
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "unused")
+    from andamentum.document_store.extraction import _build_doc_agent
+
+    assert _build_doc_agent("ollama:apollo")._output_schema.mode == "native"
+    for model in ("openai:gpt-5.4-nano", "ollama:apollo-cloud"):
+        assert _build_doc_agent(model)._output_schema.mode != "native"

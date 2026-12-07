@@ -52,7 +52,9 @@ def thinking_settings(level: str | None, *, model: str) -> dict[str, str] | None
         raise QuestionError(
             f"unknown thinking level {level!r}; one of {list(THINKING_LEVELS)}"
         )
-    return {"openai_reasoning_effort": level}
+    from andamentum.core.agents import thinking_settings as settings_for
+
+    return settings_for(level, model=model)  # type: ignore[arg-type]
 
 
 class CasesUnreadable(QuestionError):

@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 
+from andamentum.core.agents import structured_output
 from andamentum.core.models import resolve_model
 
 from .model import Section
@@ -156,9 +157,10 @@ async def flag_novelty_targets(
     if not source.strip():
         return []
     try:
+        resolved = resolve_model(agent_model)
         agent: Agent[None, NoveltyTargetList] = Agent(
-            resolve_model(agent_model),
-            output_type=NoveltyTargetList,
+            resolved,
+            output_type=structured_output(resolved, NoveltyTargetList),
             instructions=_EXTRACTOR_PROMPT,
         )
         result = await agent.run(

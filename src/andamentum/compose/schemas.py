@@ -12,6 +12,14 @@ ROLE_NAMES: tuple[Role, ...] = ("drafter", "critic", "judge", "reader")
 StopReason = Literal["goal_met", "no_progress", "cap_reached", "unresolvable"]
 
 
+#: Thinking level of the judge role (the grounding check and the reader's judge).
+#: Measured on one local model, one grounding call over 15 sentences with 7
+#: planted defects: default 228 s, 13,835 tokens, 7 of 7 found; low 60 s, 2,950
+#: tokens, 7 of 7; none 3 s, 0 of 7 (with the schema enforced the model has no
+#: room to reason). Other roles keep the model's default.
+JUDGE_THINKING = "low"
+
+
 class Roles(BaseModel):
     """The model id used for each job. No defaults: every role is named."""
 

@@ -11,7 +11,7 @@ from andamentum.compose.checks.grounding import (
     unmarked_sentences,
 )
 from andamentum.compose.log import ActionLog
-from andamentum.compose.schemas import Fact
+from andamentum.compose.schemas import JUDGE_THINKING, Fact
 from andamentum.compose.bundle import Section
 
 FACTS = [
@@ -274,3 +274,23 @@ def test_a_full_stop_before_a_lower_case_word_does_not_end_the_sentence():
         "It rose by 4%.",
         "Then it fell.",
     ]
+
+
+async def test_the_judge_thinks_at_the_judge_level(tmp_path, monkeypatch):
+    sent: list[object] = []
+
+    async def fake(model, *, instructions, output_type, user_message, **kw):
+        sent.append(kw.get("model_settings"))
+        return GroundingVerdict(unsupported=[])
+
+    monkeypatch.setattr(grounding, "run_agent_with_usage", with_usage(fake))
+    for model in ("ollama:apollo", "anthropic:claude-haiku-4-5"):
+        await check_grounding(
+            [sec(1, "Apollo cut costs. [[f1]]")],
+            facts=FACTS,
+            model=model,
+            log=ActionLog(tmp_path),
+            cache={},
+            require_support=False,
+        )
+    assert sent == [{"openai_reasoning_effort": JUDGE_THINKING}, None]

@@ -19,6 +19,8 @@ MAJORITY VOTE, and ``confidence``/``doubt`` are aggregated conservatively
 
 from __future__ import annotations
 
+from andamentum.core.agents import ThinkingLevel
+
 from . import elicit, signals
 from .schemas import Criterion, CriterionScore, JudgeVote
 
@@ -32,6 +34,7 @@ async def _judge_score_once(
     *,
     model: str,
     temperature: float,
+    thinking: ThinkingLevel | None,
 ) -> tuple[list[CriterionScore], list[list[float]], list[float], str, float, float]:
     """Run one judge through every criterion, sequentially, and roll up.
 
@@ -45,7 +48,7 @@ async def _judge_score_once(
     dists: list[list[float]] = []
     for criterion in criteria:  # sequential — never fan out concurrently
         d = await elicit.elicit_criterion_score(
-            output, criterion, context, model=model, temperature=temperature
+            output, criterion, context, model=model, temperature=temperature, thinking=thinking
         )
         dist = signals.normalize_three(d.meets, d.partial, d.fails)
         # Publish the NORMALIZED row, not the model's raw triple. Models are
@@ -79,6 +82,7 @@ async def _judge_compare_once(
     *,
     model: str,
     temperature: float,
+    thinking: ThinkingLevel | None,
 ) -> tuple[list[float], str, float, float, bool, str]:
     """Run one judge through BOTH presentation orders, sequentially.
 
@@ -95,6 +99,7 @@ async def _judge_compare_once(
         model=model,
         order="AB",
         temperature=temperature,
+        thinking=thinking,
     )
     dist_ba_call = await elicit.elicit_pairwise(
         output_a,
@@ -104,6 +109,7 @@ async def _judge_compare_once(
         model=model,
         order="BA",
         temperature=temperature,
+        thinking=thinking,
     )
     normalized_ab = signals.normalize_three(*dist_ab_call.to_row())
     normalized_ba = signals.normalize_three(*dist_ba_call.to_row())
@@ -125,7 +131,12 @@ async def _judge_compare_once(
 
 
 async def run_score_fast(
-    output: str, criteria: list[Criterion], context: str | None, *, model: str
+    output: str,
+    criteria: list[Criterion],
+    context: str | None,
+    *,
+    model: str,
+    thinking: ThinkingLevel | None = None,
 ) -> "ScoreResultParts":
     """Single-judge judge_score. Returns the parts ``__init__.py`` assembles
     into a :class:`~andamentum.llm_judge.schemas.ScoreResult`."""
@@ -137,7 +148,12 @@ async def run_score_fast(
         confidence,
         doubt,
     ) = await _judge_score_once(
-        output, criteria, context, model=model, temperature=elicit.FAST_TEMPERATURE
+        output,
+        criteria,
+        context,
+        model=model,
+        temperature=elicit.FAST_TEMPERATURE,
+        thinking=thinking,
     )
     needs_review = signals.needs_review_score(unanimous=True, doubt=doubt)
     return ScoreResultParts(
@@ -160,6 +176,7 @@ async def run_compare_fast(
     context: str | None,
     *,
     model: str,
+    thinking: ThinkingLevel | None = None,
 ) -> "CompareResultParts":
     """Single-judge judge_compare (both orders always run). Returns the
     parts ``__init__.py`` assembles into a
@@ -171,6 +188,7 @@ async def run_compare_fast(
         context,
         model=model,
         temperature=elicit.FAST_TEMPERATURE,
+        thinking=thinking,
     )
     needs_review = signals.needs_review_compare(oc, unanimous=True, doubt=doubt)
     return CompareResultParts(
@@ -191,7 +209,12 @@ async def run_compare_fast(
 
 
 async def run_score_panel(
-    output: str, criteria: list[Criterion], context: str | None, *, models: list[str]
+    output: str,
+    criteria: list[Criterion],
+    context: str | None,
+    *,
+    models: list[str],
+    thinking: ThinkingLevel | None = None,
 ) -> "ScoreResultParts":
     """Panel judge_score: every model in ``models`` scored sequentially at
     :data:`andamentum.llm_judge.elicit.PANEL_SAMPLING_TEMPERATURE`.
@@ -221,6 +244,7 @@ async def run_score_panel(
             context,
             model=model,
             temperature=elicit.PANEL_SAMPLING_TEMPERATURE,
+            thinking=thinking,
         )
         verdicts.append(verdict)
         doubts.append(doubt)
@@ -287,6 +311,7 @@ async def run_compare_panel(
     context: str | None,
     *,
     models: list[str],
+    thinking: ThinkingLevel | None = None,
 ) -> "CompareResultParts":
     """Panel judge_compare: every model in ``models`` compared sequentially
     (both orders each) at :data:`andamentum.llm_judge.elicit.PANEL_SAMPLING_TEMPERATURE`.
@@ -322,6 +347,7 @@ async def run_compare_panel(
             context,
             model=model,
             temperature=elicit.PANEL_SAMPLING_TEMPERATURE,
+            thinking=thinking,
         )
         winners.append(winner)
         doubts.append(doubt)

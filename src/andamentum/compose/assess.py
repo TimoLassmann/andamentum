@@ -27,7 +27,7 @@ class Assessment(BaseModel):
     round: int
     checks: list[CheckResult]
     reader: ReaderResult
-    critic: CriticResult
+    critic: CriticResult | None
     routed: Routed
     goal_met: bool
     grounding_unsupported: int
@@ -45,8 +45,13 @@ async def assess(
     log: ActionLog,
     round_no: int,
     grounding_cache: dict[str, list[Unsupported]],
+    review: bool,
 ) -> Assessment:
     """Run deterministic, grounding, reader and critic checks and route the findings.
+
+    ``review`` runs the critic (a whetstone review of the whole document). The
+    orchestrator asks for it once per document, on the first complete draft: the
+    critic never gates the goal and costs more than every other check together.
 
     Grounding runs when there are facts or the genre cites its sources; a genre that
     cites also has its unmarked sentences judged. The goal
@@ -74,23 +79,28 @@ async def assess(
         log=log,
     )
     checks.append(reader.check)
-    critic = await run_critic(
-        bundle,
-        genre=genre,
-        model=roles.critic,
-        round_no=round_no,
-        log=log,
-        facts=facts,
-        sources=sources,
+    critic = (
+        await run_critic(
+            bundle,
+            genre=genre,
+            model=roles.critic,
+            round_no=round_no,
+            log=log,
+            facts=facts,
+            sources=sources,
+        )
+        if review
+        else None
     )
-    checks.append(critic.check)
+    if critic is not None:
+        checks.append(critic.check)
     routed = route(
         checks,
         sections=sections,
         outline=outline,
         brief=brief,
         reader_misses=reader.misses,
-        critic_items=critic.items,
+        critic_items=critic.items if critic else (),
     )
     return Assessment(
         round=round_no,

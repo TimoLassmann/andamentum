@@ -63,6 +63,7 @@ async def _assess(tmp_path: Path, *, genre: str, facts: list[Any]) -> None:
         log=ActionLog(bundle.path),
         round_no=1,
         grounding_cache={},
+        review=True,
     )
 
 

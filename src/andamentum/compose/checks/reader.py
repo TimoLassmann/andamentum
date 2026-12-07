@@ -16,7 +16,7 @@ from andamentum.core.agents import run_agent_with_usage
 from andamentum.llm_judge import Criterion, judge_score
 
 from ..log import ActionLog
-from ..schemas import Brief, CheckResult, ReaderQuestion
+from ..schemas import JUDGE_THINKING, Brief, CheckResult, ReaderQuestion
 
 READER_INSTRUCTIONS = (
     "You are a reader of the document below. Answer each numbered question using "
@@ -109,6 +109,7 @@ async def reader_test(
                 f"Expected answer: {question.expected_answer}"
             ),
             model=judge_model,
+            thinking=JUDGE_THINKING,
         )
         log.call(
             node="Check",

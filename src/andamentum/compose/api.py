@@ -268,6 +268,7 @@ async def check_folder(
         log=log,
         round_no=len(rounds) + 1,
         grounding_cache={},
+        review=True,
     )
 
 

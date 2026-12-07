@@ -4,7 +4,7 @@ from ._stub import with_usage
 from andamentum.compose.checks import reader
 from andamentum.compose.checks.reader import ReaderAnswers, reader_test
 from andamentum.compose.log import ActionLog
-from andamentum.compose.schemas import Brief, ReaderQuestion
+from andamentum.compose.schemas import JUDGE_THINKING, Brief, ReaderQuestion
 
 
 def brief(questions: list[ReaderQuestion]) -> Brief:
@@ -45,8 +45,9 @@ async def test_reader_sees_only_audience_and_text_and_judges_each_answer(
 
     judged: list[tuple] = []
 
-    async def fake_judge(output, *, criteria, context, model):
+    async def fake_judge(output, *, criteria, context, model, thinking=None):
         judged.append((output, context, model, len(criteria)))
+        assert thinking == JUDGE_THINKING
         return FakeScore("meets" if output == "In May." else "fails")
 
     monkeypatch.setattr(reader, "run_agent_with_usage", with_usage(fake_agent))
@@ -77,7 +78,7 @@ async def test_missing_answers_are_padded_as_not_stated(tmp_path, monkeypatch):
     async def fake_agent(model, **kw):
         return ReaderAnswers(answers=["In May."])
 
-    async def fake_judge(output, *, criteria, context, model):
+    async def fake_judge(output, *, criteria, context, model, thinking=None):
         return FakeScore("fails" if output == "not stated" else "meets")
 
     monkeypatch.setattr(reader, "run_agent_with_usage", with_usage(fake_agent))
@@ -92,7 +93,7 @@ async def test_all_correct_passes(tmp_path, monkeypatch):
     async def fake_agent(model, **kw):
         return ReaderAnswers(answers=["May", "12 thousand"])
 
-    async def fake_judge(output, *, criteria, context, model):
+    async def fake_judge(output, *, criteria, context, model, thinking=None):
         return FakeScore("meets")
 
     monkeypatch.setattr(reader, "run_agent_with_usage", with_usage(fake_agent))
@@ -118,7 +119,7 @@ async def test_a_not_stated_answer_is_a_miss_without_a_judge_call(
 
     calls: list[str] = []
 
-    async def fake_judge(output, *, criteria, context, model):
+    async def fake_judge(output, *, criteria, context, model, thinking=None):
         calls.append(output)
         return FakeScore("meets")
 

@@ -73,6 +73,7 @@ class Workers:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, verdicts: list[Assessment]):
         self.verdicts = list(verdicts)
         self.calls: list[str] = []
+        self.reviews: list[bool] = []
         self.draft_body = "Apollo Labs starts the pilot on 1 March."
         self.revised: list[str] = []
         self.revise_bodies: list[str] | None = None
@@ -124,6 +125,7 @@ class Workers:
 
     async def assess(self, bundle: Any, **kw: Any) -> Assessment:
         self.calls.append("assess")
+        self.reviews.append(kw["review"])
         return self.verdicts.pop(0)
 
 
@@ -173,6 +175,23 @@ async def test_one_passing_round_followed_by_a_failure_resets_the_streak(
     assert len(result.rounds) == 4
     assert workers.calls.count("revise") == 1
     assert result.rounds[1].changed_sections == ["s01"]
+
+
+async def test_the_review_runs_once_on_the_complete_draft(tmp_path, monkeypatch):
+    verdicts = [
+        assessment(met=False, items=[ITEM]),
+        assessment(met=True),
+        assessment(met=True),
+    ]
+    workers = Workers(monkeypatch, verdicts=verdicts)
+    deps = make_deps(tmp_path, max_rounds=6)
+    await run_graph(deps)
+    assert workers.reviews == [True, False, False]
+
+    # A resumed run finds the review in rounds.json and does not review again.
+    resumed = Workers(monkeypatch, verdicts=[assessment(met=True)] * 2)
+    await run_graph(deps)
+    assert resumed.reviews == [False, False]
 
 
 async def test_no_progress_when_revision_changes_nothing(tmp_path, monkeypatch):

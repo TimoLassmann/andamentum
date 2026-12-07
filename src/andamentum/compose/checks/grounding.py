@@ -11,13 +11,13 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel
 
-from andamentum.core.agents import run_agent_with_usage
+from andamentum.core.agents import run_agent_with_usage, thinking_settings
 from andamentum.compose.bundle import Section
 
 from ..claim_kinds import kind_lines
 from ..log import ActionLog
 from ..render import MARKER_RE
-from ..schemas import CheckResult, Fact
+from ..schemas import JUDGE_THINKING, CheckResult, Fact
 
 GROUNDING_INSTRUCTIONS = (
     "You check whether sentences are supported by the evidence they cite. "
@@ -171,6 +171,7 @@ async def check_grounding(
                 instructions=instructions,
                 output_type=GroundingVerdict,
                 user_message=message,
+                model_settings=thinking_settings(JUDGE_THINKING, model=model) or None,
             )
             log.call(
                 node="Check",
