@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from typing import cast
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from andamentum.compose.harness.draft.cite import CiteVerdict
 from andamentum.compose.harness.draft.claims import ClaimLabel, ClaimLabels
 from andamentum.compose.schemas import Outline, ReaderQuestion, Roles, SectionPlan
 from andamentum.compose.write import SectionBody
+from andamentum.whetstone import Finding, RevisionResult, RevisionSpec
 
 USAGE = RunUsage(input_tokens=11, output_tokens=7)
 ROLES = Roles(
@@ -189,6 +191,7 @@ class Script:
     def __init__(self, handlers: dict[type, Callable[[str], BaseModel]]) -> None:
         self.handlers = handlers
         self.calls: list[tuple[type, str]] = []
+        self.loop: LoopStub | None = None
 
     async def __call__(
         self, model: str, **kwargs: object
@@ -203,11 +206,56 @@ class Script:
         return sum(1 for t, _ in self.calls if t is output_type)
 
 
+class LoopStub:
+    """Stands in for ``revise_document`` in ``draft.run``: records what the loop was
+    given and returns the text as *rewrite* changes it (unchanged by default)."""
+
+    def __init__(self, rewrite: Callable[[str], str] | None = None) -> None:
+        self.rewrite = rewrite
+        self.calls: list[dict[str, object]] = []
+        self.texts: list[str] = []
+        self.findings: list[Finding] = []
+
+    async def __call__(self, document: object, **kwargs: object) -> RevisionResult:
+        text = getattr(document, "markdown")
+        assert isinstance(text, str)
+        self.texts.append(text)
+        self.calls.append(kwargs)
+        probe = cast(
+            Callable[[str], Awaitable[list[Finding]]], kwargs["extra_findings"]
+        )
+        self.findings = await probe(text)  # the real callback: a built copy, checked
+        final = self.rewrite(text) if self.rewrite else text
+        spec = kwargs["spec"]
+        assert isinstance(spec, RevisionSpec)
+        return RevisionResult(
+            spec=spec,
+            first_text=text,
+            text=final,
+            stop="condition_met",
+            reason="no major or moderate problems remain",
+            rounds=[],
+            edits=[],
+            unhandled=[],
+            open_findings=[],
+            left_for_authors=[],
+        )
+
+
+def install_loop(
+    monkeypatch: pytest.MonkeyPatch, rewrite: Callable[[str], str] | None = None
+) -> LoopStub:
+    stub = LoopStub(rewrite)
+    monkeypatch.setattr("andamentum.compose.harness.draft.run.revise_document", stub)
+    return stub
+
+
 def install_script(
     monkeypatch: pytest.MonkeyPatch,
     handlers: dict[type, Callable[[str], BaseModel]] | None = None,
 ) -> Script:
     script = Script(handlers or default_script())
+    script.loop = install_loop(monkeypatch)
     monkeypatch.setattr("andamentum.compose._call.run_agent_with_usage", script)
     monkeypatch.setattr(
         "andamentum.compose.harness.checks.numbers.run_agent_with_usage", script

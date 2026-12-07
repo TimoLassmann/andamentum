@@ -49,6 +49,7 @@ from andamentum.compose.schemas import Outline, ReaderQuestion, SectionPlan
 from andamentum.compose.write import SectionBody
 
 from ._helpers import copy_of
+from ._draft_helpers import install_loop
 from .test_bindings_bind import StubModel
 
 USAGE = RunUsage(input_tokens=11, output_tokens=7)
@@ -213,6 +214,7 @@ async def test_write_into_a_new_word_file_from_the_example(
     monkeypatch.setattr(
         "andamentum.compose.harness.checks.numbers.run_agent_with_usage", script
     )
+    install_loop(monkeypatch)
     notes_before, refs_before = sha(project.notes), sha(project.library)
     out = project.root / "paper.docx"
     result = await run_draft(

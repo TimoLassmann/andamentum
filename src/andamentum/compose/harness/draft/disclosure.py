@@ -136,7 +136,7 @@ def ai_use_statement(events: Sequence[dict[str, object]]) -> str:
     for model, titles in revised.items():
         sentences.append(
             f"{_sections(titles)} {'was' if len(titles) == 1 else 'were'} "
-            f"revised by {model} after automated checks reported errors."
+            f"revised by {model} after a review of the whole draft."
         )
     if citations:
         sentences.append(

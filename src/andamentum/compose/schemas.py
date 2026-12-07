@@ -105,13 +105,6 @@ class CheckResult(BaseModel):
     section_id: str | None = None
 
 
-class WorkItem(BaseModel):
-    level: Literal["section", "outline"]
-    section_id: str | None
-    reason: str
-    source: str  # the name of the check that raised it
-
-
 class RoundRecord(BaseModel):
     """One round of the revise loop: what the review found and what the gate did."""
 

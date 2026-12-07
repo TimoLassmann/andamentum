@@ -280,7 +280,9 @@ async def draft_document(
     sentence); every paper it reads goes into the document store *store* (an
     existing store is reused, a new path makes one; default
     ``state/papers.db``). *model* serves every job;
-    *drafter* and *judge* override it for that job. ``result.exit_code`` is 1
+    *drafter* and *judge* override it for that job (*model* also reviews and revises).
+    The drafted text goes through ``whetstone.revise_document`` (at most *max_rounds*
+    revisions, default 2; 0 only checks) before the cite loop. ``result.exit_code`` is 1
     while anything is left for the authors.
     """
     from andamentum.compose.harness.draft.verb import DraftParams, run_draft

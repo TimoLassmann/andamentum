@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from andamentum.compose.genres import GENRES
 from andamentum.compose.log import ActionLog
-from andamentum.compose.revise import revise_section
-from andamentum.compose.schemas import Fact, Outline, SectionPlan, WorkItem
+from andamentum.compose.schemas import Fact, Outline, SectionPlan
 from andamentum.compose.write import SectionBody, draft_section
 
 from ._stub import install, make_brief
@@ -67,31 +66,3 @@ async def test_draft_first_section_and_no_facts(monkeypatch):
     )
     msg = stub.calls[0]["user_message"]
     assert "first section" in msg and "FACTS FOR THIS SECTION: none" in msg
-
-
-async def test_revise_section_includes_items_and_body(monkeypatch):
-    stub = install(monkeypatch, [SectionBody(body="Better text.[[f1]]")])
-    items = [
-        WorkItem(
-            level="section",
-            section_id="s01",
-            reason="claim unsupported",
-            source="grounding",
-        ),
-        WorkItem(
-            level="section", section_id="s01", reason="too vague", source="critic"
-        ),
-    ]
-    body = await revise_section(
-        "Old text.",
-        items,
-        plan=PLAN,
-        brief=make_brief(),
-        genre=MEMO,
-        facts=FACTS,
-        model="m",
-    )
-    assert body == "Better text.[[f1]]"
-    msg = stub.calls[0]["user_message"]
-    assert "Old text." in msg and "(grounding) claim unsupported" in msg
-    assert "(critic) too vague" in msg
