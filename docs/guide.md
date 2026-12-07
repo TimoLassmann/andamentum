@@ -226,11 +226,11 @@ andamentum-word draft "A methods paragraph on the SaltLog assay" --into draft.do
 
 ### paper: write a paper from a project folder
 
-Describe the work in `apollo-study/brief.md` (the question, what you expect, the audience and the length), put your notes in `apollo-study/sources/` and your result tables in `apollo-study/results/`; both folders are optional. `andamentum-paper` gives everything to one model, which drafts the whole paper and finds the findings in the tables itself. Then, each round, a review lists problems (by default one call that reads the paper with your data; `--review whetstone` uses the whetstone review of the paper alone), the model revises the whole paper, and a comparison of the two versions decides: the revision is kept only when it is better and has no more numbers that are not in your inputs. The run stops when a review finds nothing major, when a revision is not better, or after 4 rounds. Every version, review and comparison stays in the folder; `paper.md` is the final version. Nothing is searched or sent: references the paper needs are marked `[CITE: ...]` and missing information `[TO FILL: ...]`.
+Describe the work in `apollo-study/brief.md` (the question, what you expect, the audience and the length), put your notes in `apollo-study/sources/` and your result tables in `apollo-study/results/`; both folders are optional. `andamentum-paper` gives everything to one model, which drafts the whole paper and finds the findings in the tables itself. Then, each round, a review lists problems (one call that reads the paper with your data), the model revises the whole paper, and a comparison of the two versions decides: the revision is kept only when it is better and has no more numbers that are not in your inputs. The run stops when a review finds nothing major, when a revision is not better, or after 4 rounds. Every version, review and comparison stays in the folder; `paper.md` is the final version. Nothing is searched or sent: references the paper needs are marked `[CITE: ...]` and missing information `[TO FILL: ...]`.
 
 ```bash
 andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b-cloud
-andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b-cloud --review whetstone
+andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b-cloud --json
 ```
 
 To work on a Word file you already have, use `andamentum-word draft`.

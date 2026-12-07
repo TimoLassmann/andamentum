@@ -5,6 +5,8 @@ Provides:
 - AgentRunner: executes agents with caching and PromptedOutput fallback
 - run_agent_with_fallback: one-shot agent execution with fallback
 - run_agent_with_usage: the same, returning (output, token usage)
+- run_text: one plain-text call (no schema, no tools), returning a TextResult;
+  raises TextCutError when the answer stopped at the output limit
 
 How a structured answer is asked for (:func:`structured_output`, one rule for
 every helper here): a server that enforces a JSON schema while it generates is
@@ -27,11 +29,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Iterable, Literal, TypeVar, cast
 
 from pydantic import BaseModel
+
+from .errors import CoreError
 
 logger = logging.getLogger(__name__)
 
@@ -478,3 +483,98 @@ async def run_agent_with_fallback(
         model_settings=model_settings,
     )
     return output
+
+
+# ── The plain-text call ──────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class TextResult:
+    """The answer of one :func:`run_text` call, with what it cost."""
+
+    text: str
+    input_tokens: int
+    output_tokens: int
+    requests: int
+    seconds: float
+
+
+class TextCutError(CoreError):
+    """The model stopped at its output limit, so the text is not whole."""
+
+
+#: Resolved models by id. ``resolve_model`` builds a new client on every call
+#: (for ``bedrock:`` a boto3 session and client), so one is kept per id.
+_TEXT_MODELS: dict[str, Any] = {}
+
+
+def _resolved_for_text(model: Any) -> Any:
+    if not isinstance(model, str):
+        return model
+    if model not in _TEXT_MODELS:
+        from .models import resolve_model
+
+        _TEXT_MODELS[model] = resolve_model(model)
+    return _TEXT_MODELS[model]
+
+
+async def run_text(
+    prompt: str,
+    *,
+    model: Any,
+    instructions: str,
+    max_tokens: int | None = None,
+) -> TextResult:
+    """One model call that returns plain text: no schema, no tools, no retry.
+
+    *model* is a model id or a pydantic-ai model object. *max_tokens* is the
+    output limit sent to the server; ``None`` sends none, so the server's own
+    limit applies. The text is returned as the model wrote it.
+
+    Raises :class:`TextCutError` when the last response stopped at the output
+    limit (pydantic-ai's ``finish_reason == "length"``), whether some text
+    came back or none: a cut document must never pass as a whole one. Any
+    other error of the call is raised as it is.
+    """
+    from pydantic_ai import Agent, capture_run_messages
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+    from pydantic_ai.messages import ModelResponse
+
+    agent = Agent(
+        _resolved_for_text(model),
+        instructions=instructions,
+        output_type=str,
+        retries=0,
+    )
+    settings = cast(Any, {"max_tokens": max_tokens}) if max_tokens is not None else None
+    limit = (
+        "the server's output limit" if max_tokens is None else f"{max_tokens} tokens"
+    )
+    start = time.monotonic()
+    with capture_run_messages() as messages:
+        try:
+            result = await agent.run(prompt, model_settings=settings)
+        except UnexpectedModelBehavior as exc:
+            # pydantic-ai raises this itself when the limit was reached before
+            # any text was written (for example while the model was thinking)
+            last = next(
+                (m for m in reversed(messages) if isinstance(m, ModelResponse)), None
+            )
+            if last is not None and last.finish_reason == "length":
+                raise TextCutError(
+                    f"the model stopped at {limit} before it wrote any text"
+                ) from exc
+            raise
+    usage = result.usage
+    if result.response.finish_reason == "length":
+        raise TextCutError(
+            f"the model stopped at {limit} after {usage.output_tokens} output "
+            f"tokens ({len(result.output)} characters); the text is not whole"
+        )
+    return TextResult(
+        text=result.output,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        requests=usage.requests,
+        seconds=round(time.monotonic() - start, 1),
+    )

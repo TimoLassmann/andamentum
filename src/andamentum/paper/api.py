@@ -1,9 +1,9 @@
 """``write_paper``: draft the whole paper, then review, revise and keep only gains.
 
 1. One call writes the whole paper from every input of the project.
-2. Each round: whetstone reviews the paper; one call revises the whole paper
-   with the findings; ``llm_judge.judge_compare`` compares the two versions in
-   both orders. The revision is kept only when the judge prefers it and it has
+2. Each round: one call reviews the paper against the project data; one call
+   revises the whole paper with the findings; ``llm_judge.judge_compare``
+   compares the two versions in both orders. The revision is kept only when the judge prefers it and it has
    no more numbers that the inputs do not hold (a check in code). Otherwise the
    run stops: the review found nothing the reviser could improve.
 3. The run also stops when a review has no major or moderate finding, or after
@@ -23,7 +23,9 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from ._log import RunLog, write_text
+from andamentum.core.agents import run_text
+
+from ._log import RunLog
 from .numbers import unmatched_numbers
 from .project import PaperError, Project, read_project
 from .prompts import (
@@ -34,12 +36,8 @@ from .prompts import (
 )
 
 DEFAULT_MAX_ROUNDS = 4
-ACTIONABLE = ("major", "moderate")
 
 StopReason = Literal["review_clean", "no_gain", "cap_reached"]
-#: ``single``: one call reads the paper with the project data and lists findings.
-#: ``whetstone``: the whetstone review of the paper alone (about 32 calls).
-Review = Literal["single", "whetstone"]
 
 
 class RoundRecord(BaseModel):
@@ -73,26 +71,37 @@ class PaperResult(BaseModel):
         ]
 
 
-def _finding_lines(review: object) -> list[str]:
-    lines = []
-    for f in getattr(review, "findings", []):
-        if f.severity not in ACTIONABLE:
-            continue
-        quote = f' Quote: "{f.quotes[0].text}"' if f.quotes else ""
-        fix = f" Fix: {f.fix}" if f.fix else ""
-        lines.append(f"[{f.severity}] {f.title}: {f.rationale}{fix}{quote}")
-    return lines
+async def _text(
+    prompt: str, *, model: str, instructions: str, step: str, log: RunLog
+) -> str:
+    """One plain-text model call (``core.agents.run_text``), logged.
+
+    Plain text and not a schema: a paper is long free text, and wrapping it in
+    a tool call or a JSON object only adds a way to fail. Errors raise, and so
+    does an answer cut at the output limit.
+    """
+    result = await run_text(prompt, model=model, instructions=instructions)
+    log.write(
+        step=step,
+        model=model,
+        seconds=result.seconds,
+        input_tokens=result.input_tokens,
+        output_tokens=result.output_tokens,
+        requests=result.requests,
+        chars=len(result.text),
+    )
+    return result.text.strip()
 
 
-async def _review_single(
+async def _review(
     paper: str, *, project: Project, model: str, log: RunLog, path: Path
 ) -> list[str]:
     """One call over the paper and the project data; findings are lines that
     start with their severity, read by code (no schema)."""
-    text = await write_text(
-        model,
+    text = await _text(
+        f"{project.as_prompt()}\n\n# PAPER\n\n{paper}",
+        model=model,
         instructions=REVIEW_INSTRUCTIONS,
-        prompt=f"{project.as_prompt()}\n\n# PAPER\n\n{paper}",
         step="review",
         log=log,
     )
@@ -103,32 +112,6 @@ async def _review_single(
         if line.strip().lstrip("-* ").lower().startswith(("[major]", "[moderate]"))
     ]
     log.write(step="review_findings", actionable=len(lines))
-    return lines
-
-
-async def _review(paper: str, *, model: str, log: RunLog, path: Path) -> list[str]:
-    from andamentum.whetstone import run_review
-
-    start = time.monotonic()
-    result = await run_review(
-        paper,
-        model=model,
-        cap=2,
-        document_type="academic",
-        confirm_own_draft=True,
-        editor=False,
-        check_novelty=False,
-        flag_novelty=False,
-    )
-    path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
-    lines = _finding_lines(result)
-    log.write(
-        step="review",
-        model=model,
-        seconds=round(time.monotonic() - start, 1),
-        findings=len(result.findings),
-        actionable=len(lines),
-    )
     return lines
 
 
@@ -173,14 +156,9 @@ async def write_paper(
     out: str | Path,
     model: str,
     max_rounds: int = DEFAULT_MAX_ROUNDS,
-    review: Review = "single",
     progress: Callable[[str], None] | None = None,
 ) -> PaperResult:
-    """Write a paper from *project* into the new folder *out* with *model*.
-
-    *review* chooses the review of each round: ``single`` (one call that also
-    reads the project data) or ``whetstone`` (the whetstone review of the paper).
-    """
+    """Write a paper from *project* into the new folder *out* with *model*."""
     say = progress or (lambda line: None)
     folder = Path(out)
     inputs = await read_project(project)
@@ -190,10 +168,10 @@ async def write_paper(
     source = inputs.input_text()
 
     say("draft: writing the whole paper")
-    paper = await write_text(
-        model,
+    paper = await _text(
+        inputs.as_prompt(),
+        model=model,
         instructions=WRITE_INSTRUCTIONS,
-        prompt=inputs.as_prompt(),
         step="draft",
         log=log,
     )
@@ -204,18 +182,13 @@ async def write_paper(
     stop: StopReason = "cap_reached"
     for n in range(1, max_rounds + 1):
         say(f"round {n}: review")
-        if review == "single":
-            open_findings = await _review_single(
-                paper,
-                project=inputs,
-                model=model,
-                log=log,
-                path=folder / f"review-{n:02d}.md",
-            )
-        else:
-            open_findings = await _review(
-                paper, model=model, log=log, path=folder / f"review-{n:02d}.json"
-            )
+        open_findings = await _review(
+            paper,
+            project=inputs,
+            model=model,
+            log=log,
+            path=folder / f"review-{n:02d}.md",
+        )
         before = len(unmatched_numbers(paper, inputs=source))
         if not open_findings:
             rounds.append(
@@ -232,10 +205,10 @@ async def write_paper(
             stop = "review_clean"
             break
         say(f"round {n}: revise ({len(open_findings)} findings)")
-        revised = await write_text(
-            model,
+        revised = await _text(
+            _revise_prompt(inputs, paper, open_findings),
+            model=model,
             instructions=REVISE_INSTRUCTIONS,
-            prompt=_revise_prompt(inputs, paper, open_findings),
             step="revise",
             log=log,
         )

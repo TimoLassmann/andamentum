@@ -257,3 +257,95 @@ class TestStructuredOutput:
         assert (
             structured_output(model, SimpleOutput, function_tools=True) is SimpleOutput
         )
+
+
+# ── run_text: the one plain-text call ────────────────────────────────────
+
+
+class TestRunText:
+    async def test_returns_the_text_and_the_usage(self):
+        from andamentum.core.agents import TextResult, run_text
+        from andamentum.core.tests._text_stub import TextStub
+
+        stub = TextStub(lambda instructions, prompt: "  Apollo landed.\n")
+        result = await run_text(
+            "What did Apollo do?", model=stub.model, instructions="Answer briefly."
+        )
+        assert isinstance(result, TextResult)
+        assert result.text == "  Apollo landed.\n"  # as the model wrote it
+        assert result.requests == 1
+        assert result.input_tokens > 0 and result.output_tokens > 0
+        assert result.seconds >= 0
+        assert stub.calls == [("Answer briefly.", "What did Apollo do?")]
+        assert not (stub.settings[0] or {}).get("max_tokens")
+
+    async def test_max_tokens_is_sent_to_the_model(self):
+        from andamentum.core.agents import run_text
+        from andamentum.core.tests._text_stub import TextStub
+
+        stub = TextStub(lambda instructions, prompt: "ok")
+        await run_text("q", model=stub.model, instructions="i", max_tokens=321)
+        assert (stub.settings[0] or {}).get("max_tokens") == 321
+
+    async def test_an_answer_cut_at_the_output_limit_raises(self):
+        from andamentum.core import CoreError
+        from andamentum.core.agents import TextCutError, run_text
+        from andamentum.core.tests._text_stub import TextStub
+
+        stub = TextStub(
+            lambda instructions, prompt: "SaltLog is a", finish_reason="length"
+        )
+        with pytest.raises(TextCutError, match="50 tokens") as caught:
+            await run_text("q", model=stub.model, instructions="i", max_tokens=50)
+        assert isinstance(caught.value, CoreError)
+        assert len(stub.calls) == 1  # no second request
+
+    async def test_a_cut_before_any_text_raises_the_same_error(self):
+        from andamentum.core.agents import TextCutError, run_text
+        from andamentum.core.tests._text_stub import TextStub
+
+        stub = TextStub(lambda instructions, prompt: "", finish_reason="length")
+        with pytest.raises(TextCutError, match="before it wrote any text"):
+            await run_text("q", model=stub.model, instructions="i")
+        assert len(stub.calls) == 1
+
+    async def test_an_empty_answer_that_was_not_cut_is_another_error(self):
+        from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+        from andamentum.core.agents import TextCutError, run_text
+        from andamentum.core.tests._text_stub import TextStub
+
+        stub = TextStub(lambda instructions, prompt: "")
+        with pytest.raises(UnexpectedModelBehavior) as caught:
+            await run_text("q", model=stub.model, instructions="i")
+        assert not isinstance(caught.value, TextCutError)
+        assert len(stub.calls) == 1  # no retry
+
+    async def test_an_error_of_the_model_is_raised_as_it_is(self):
+        from andamentum.core.agents import run_text
+        from andamentum.core.tests._text_stub import TextStub
+
+        def boom(instructions: str, prompt: str) -> str:
+            raise RuntimeError("server gone")
+
+        with pytest.raises(RuntimeError, match="server gone"):
+            await run_text("q", model=TextStub(boom).model, instructions="i")
+
+    async def test_a_model_id_is_resolved_once(self, monkeypatch):
+        from andamentum.core import agents, models
+        from andamentum.core.tests._text_stub import TextStub
+
+        stub = TextStub(lambda instructions, prompt: "ok")
+        resolved: list[str] = []
+
+        def fake_resolve(model: str):
+            resolved.append(model)
+            return stub.model
+
+        monkeypatch.setattr(models, "resolve_model", fake_resolve)
+        monkeypatch.setattr(agents, "_TEXT_MODELS", {})
+        for _ in range(3):
+            result = await agents.run_text("q", model="stub:apollo", instructions="i")
+            assert result.text == "ok"
+        await agents.run_text("q", model="stub:saltlog", instructions="i")
+        assert resolved == ["stub:apollo", "stub:saltlog"]

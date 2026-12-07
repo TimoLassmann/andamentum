@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import andamentum.paper as paper_package
+from andamentum.core.agents import TextResult
 from andamentum.paper import api, cli
 from andamentum.paper.numbers import unmatched_numbers
 from andamentum.paper.project import ProjectError, read_project
@@ -84,6 +85,12 @@ def test_labels_are_not_checked_and_new_values_are_reported():
 # ── the loop ─────────────────────────────────────────────────────────────
 
 
+def _answer(text: str) -> TextResult:
+    return TextResult(
+        text=text, input_tokens=120, output_tokens=40, requests=1, seconds=0.5
+    )
+
+
 class Script:
     """Stands in for the three model steps and records what they got."""
 
@@ -93,17 +100,18 @@ class Script:
         self.revisions = list(revisions)
         self.steps: list[str] = []
 
-    async def write_text(self, model, *, instructions, prompt, step, log):
-        self.steps.append(step)
-        if step == "draft":
-            return "# Apollo\n\nThe ratio was 2.63."
+    async def run_text(self, prompt, *, model, instructions):
+        if instructions == api.WRITE_INSTRUCTIONS:
+            self.steps.append("draft")
+            return _answer("# Apollo\n\nThe ratio was 2.63.\n")
+        if instructions == api.REVIEW_INSTRUCTIONS:
+            self.steps.append("review")
+            assert "# TABLE results/yield.csv" in prompt and "# PAPER" in prompt
+            return _answer("\n".join(self.reviews.pop(0)))
+        assert instructions == api.REVISE_INSTRUCTIONS
+        self.steps.append("revise")
         assert "# REVIEWER FINDINGS" in prompt and "# CURRENT PAPER" in prompt
-        return self.revisions.pop(0)
-
-    async def review(self, paper, *, model, log, path):
-        self.steps.append("review")
-        path.write_text("{}")
-        return self.reviews.pop(0)
+        return _answer(self.revisions.pop(0))
 
     async def compare(self, before, after, *, brief, model, log, path):
         self.steps.append("compare")
@@ -116,19 +124,24 @@ async def test_the_single_review_reads_severity_lines_and_sees_the_data(
 ):
     seen: dict[str, str] = {}
 
-    async def fake(model, *, instructions, prompt, step, log):
+    async def fake(prompt, *, model, instructions):
         seen["prompt"] = prompt
-        return (
+        assert instructions == api.REVIEW_INSTRUCTIONS
+        return _answer(
             "[major] The ratio 2.71 is not in the table, 'ratio was 2.71', use 2.63\n"
             "- [moderate] Methods omit the sites\n[minor] Title is long\nnoise"
         )
 
-    monkeypatch.setattr(api, "write_text", fake)
+    monkeypatch.setattr(api, "run_text", fake)
     project = await read_project(_project(tmp_path))
     out = tmp_path / "r.md"
-    lines = await api._review_single(
+    lines = await api._review(
         "# A", project=project, model="m", log=api.RunLog(tmp_path / "l"), path=out
     )
+    logged = json.loads((tmp_path / "l").read_text().splitlines()[0])
+    assert logged["step"] == "review" and logged["model"] == "m"
+    assert (logged["input_tokens"], logged["output_tokens"]) == (120, 40)
+    assert (logged["requests"], logged["seconds"]) == (1, 0.5)
     assert [line[:10] for line in lines] == ["[major] Th", "[moderate]"]
     assert "# TABLE results/yield.csv" in seen["prompt"] and "# PAPER" in seen["prompt"]
     assert out.read_text().startswith("[major]")
@@ -138,8 +151,7 @@ async def test_the_single_review_reads_severity_lines_and_sees_the_data(
 def script(monkeypatch):
     def install(**kw):
         s = Script(**kw)
-        monkeypatch.setattr(api, "write_text", s.write_text)
-        monkeypatch.setattr(api, "_review", s.review)
+        monkeypatch.setattr(api, "run_text", s.run_text)
         monkeypatch.setattr(api, "_compare", s.compare)
         return s
 
@@ -152,9 +164,7 @@ async def test_a_better_revision_is_kept_and_a_clean_review_stops(tmp_path, scri
         winners=["b"],
         revisions=["# Apollo\n\nAt the north site the ratio was 2.63."],
     )
-    result = await api.write_paper(
-        _project(tmp_path), out=tmp_path / "out", model="m", review="whetstone"
-    )
+    result = await api.write_paper(_project(tmp_path), out=tmp_path / "out", model="m")
     assert s.steps == ["draft", "review", "revise", "compare", "review"]
     assert result.stop_reason == "review_clean"
     assert [r.kept for r in result.rounds] == [True, False]
@@ -168,9 +178,7 @@ async def test_a_better_revision_is_kept_and_a_clean_review_stops(tmp_path, scri
 
 async def test_a_revision_the_judge_does_not_prefer_is_dropped(tmp_path, script):
     script(reviews=[["[moderate] x"]], winners=["a"], revisions=["# Apollo\n\nWorse."])
-    result = await api.write_paper(
-        _project(tmp_path), out=tmp_path / "out", model="m", review="whetstone"
-    )
+    result = await api.write_paper(_project(tmp_path), out=tmp_path / "out", model="m")
     assert result.stop_reason == "no_gain"
     assert result.paper.read_text() == "# Apollo\n\nThe ratio was 2.63."
 
@@ -181,9 +189,7 @@ async def test_a_revision_with_more_invented_numbers_is_dropped(tmp_path, script
         winners=["b"],
         revisions=["# Apollo\n\nThe ratio was 2.63, up 41.7% on 3.88."],
     )
-    result = await api.write_paper(
-        _project(tmp_path), out=tmp_path / "out", model="m", review="whetstone"
-    )
+    result = await api.write_paper(_project(tmp_path), out=tmp_path / "out", model="m")
     assert result.rounds[0].unmatched_after == 2 and not result.rounds[0].kept
     assert result.stop_reason == "no_gain"
 
@@ -199,9 +205,53 @@ async def test_the_cap_ends_a_run_that_keeps_improving(tmp_path, script):
         out=tmp_path / "out",
         model="m",
         max_rounds=2,
-        review="whetstone",
     )
     assert result.stop_reason == "cap_reached" and len(result.rounds) == 2
+
+
+async def test_a_cut_draft_stops_the_run_and_no_paper_is_written(
+    tmp_path, monkeypatch
+):
+    from andamentum.core.agents import TextCutError
+
+    async def cut(prompt, *, model, instructions):
+        raise TextCutError("the model stopped at 50 tokens")
+
+    monkeypatch.setattr(api, "run_text", cut)
+    out = tmp_path / "out"
+    with pytest.raises(TextCutError):
+        await api.write_paper(_project(tmp_path), out=out, model="m")
+    assert not list(out.glob("paper*.md"))
+
+
+async def test_a_cut_revision_stops_the_run_and_is_not_kept(tmp_path, monkeypatch):
+    from andamentum.core.agents import TextCutError
+
+    async def fake(prompt, *, model, instructions):
+        if instructions == api.WRITE_INSTRUCTIONS:
+            return _answer("# Apollo\n\nThe ratio was 2.63.\n")
+        if instructions == api.REVIEW_INSTRUCTIONS:
+            return _answer("[major] Vague: say which sites")
+        raise TextCutError("the model stopped at 50 tokens")
+
+    monkeypatch.setattr(api, "run_text", fake)
+    out = tmp_path / "out"
+    with pytest.raises(TextCutError):
+        await api.write_paper(_project(tmp_path), out=out, model="m")
+    assert [p.name for p in out.glob("paper*.md")] == ["paper-00.md"]
+
+
+def test_a_cut_answer_exits_4(tmp_path, monkeypatch, capsys):
+    from andamentum.core.agents import TextCutError
+
+    async def cut(prompt, *, model, instructions):
+        raise TextCutError("the model stopped at 50 tokens")
+
+    monkeypatch.setattr(api, "run_text", cut)
+    code = cli.main(
+        [str(_project(tmp_path)), "-o", str(tmp_path / "out"), "--model", "m"]
+    )
+    assert code == 4 and "TextCutError" in capsys.readouterr().err
 
 
 # ── the command ──────────────────────────────────────────────────────────
