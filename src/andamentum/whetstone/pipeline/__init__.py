@@ -6,22 +6,19 @@ section-by-section lens reads. Only extraction is per-section; everything else
 reasons over the model. Every LLM-emitted span is string-match-verified against
 the source (the `locate` primitive), so hallucinations cannot survive.
 
-Three graphs live here, one per mode: `graph.py` (the old criterion cascade —
-`run_review`; the review itself is :mod:`..review`), `panel/` (N simulated expert reviews +
+Two graphs live here, one per mode: `panel/` (N simulated expert reviews +
 a synthesis — `run_panel`) and `checklist/` (a fixed bank of quota-driven
 `Probe`s + a deterministic coverage table — `checklist_document` /
-`run_checklist`). All three open with the same deterministic `sectionize`
-pass and end in the same `schemas.ReviewResult`, so the three renderers consume
-any of them unchanged; review and checklist share the rest of the substrate too
-(`extract.build_claims` → `digest.build_document_model`), while panel reasons
-from the section list alone. What differs is everything built on top of that,
-which is why each mode is a separate graph rather than a flag on one.
+`run_checklist`). The whole-document review itself is :mod:`..review`, which is
+not a graph. All three end in the same `schemas.ReviewResult`, so the three
+renderers consume any of them unchanged. Checklist builds the claim list and
+document model (`extract.build_claims` → `digest.build_document_model`); panel
+reasons from the section list alone.
 """
 
 from .checklist import Probe, checklist_document, probe_bank_for, run_checklist
 from .criteria import Criterion, criterion_set_for
 from .extract_criteria import extract_criteria_from_guidelines
-from .graph import run_review
 from .reviewers import (
     DEFAULT_PROFILE_NAME,
     PROFILES,
@@ -35,7 +32,6 @@ __all__ = [
     "Criterion",
     "criterion_set_for",
     "extract_criteria_from_guidelines",
-    "run_review",
     "PROFILES",
     "DEFAULT_PROFILE_NAME",
     "ReviewerProfile",

@@ -15,7 +15,6 @@ from andamentum.whetstone import (
     checklist_document,
     review_document,
     run_checklist,
-    run_review,
     stamp_provenance,
 )
 
@@ -109,11 +108,10 @@ def test_each_command_has_only_its_own_flags() -> None:
 
 def test_review_defaults_are_the_library_defaults() -> None:
     parser = _subparser("review")
-    for function in (review_document, run_review):
-        sig = inspect.signature(function).parameters
-        assert sig["editor"].default is _default(parser, "editor") is True
-        assert sig["document_type"].default == _default(parser, "document_type")
-        assert sig["check_novelty"].default == _default(parser, "check_novelty")
+    sig = inspect.signature(review_document).parameters
+    assert sig["editor"].default is _default(parser, "editor") is True
+    assert sig["document_type"].default == _default(parser, "document_type")
+    assert sig["check_novelty"].default == _default(parser, "check_novelty")
 
 
 def test_revise_defaults_are_the_library_defaults() -> None:

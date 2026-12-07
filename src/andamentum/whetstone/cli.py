@@ -4,7 +4,7 @@ Review your own draft and write the review as markdown, HTML or tracked
 changes in Word. Subcommands:
 
     andamentum-whetstone [review] INPUT --model M -o OUT [...]
-        Criterion-cascade review (the default; the word ``review`` is optional
+        Whole-document review (the default; the word ``review`` is optional
         when the first argument is a file).
 
     andamentum-whetstone revise INPUT (--until TEXT | --until-clean KIND)
@@ -1003,8 +1003,8 @@ def _split_off_the_final_editor(args: argparse.Namespace) -> bool:
     editor in the list (``--reviewer claims,methods,editor``) asks for the
     same pass, so it is refused beside ``--no-editor``. The line editor named
     in a list is taken OUT of the rounds here —
-    as a round it would run claim extraction, synthesis and self-critique to
-    produce nothing, and its one job is the final pass. ``args.reviewers``
+    as a round it would run no criterion and produce nothing, and its one job
+    is the final pass. ``args.reviewers``
     is left holding the rounds only.
 
     A single reviewer keeps its in-graph editor: there is one set of findings
@@ -1034,10 +1034,8 @@ def _reject_a_review_that_would_review_nothing(args: argparse.Namespace) -> None
 
     The mirror of :func:`_reject_the_line_editor_under_checklist`, and refused
     for the same reason: a reviewer that selects no criteria has nothing for
-    the criterion cascade to run and nothing for the gap loop to re-ground, so
-    with ``--no-editor`` the run does claim extraction, synthesis and
-    self-critique, costs model calls for all three, and produces a report with
-    no findings and no edits — which reads like a draft that passed rather
+    the reviewer to run, so with ``--no-editor`` the run makes no model call
+    and produces a report with no findings and no edits — which reads like a draft that passed rather
     than like a run that examined nothing.
 
     Stated as "does this run examine anything" rather than as the name of a
@@ -1607,8 +1605,8 @@ async def _review_and_write(
         _t0 = time.perf_counter()
         if args.mode == "panel":
             # Panel mode runs its own graph (different shape — multi-
-            # expert fan-out + synthesis); criterion-cascade kwargs do
-            # not apply.
+            # expert fan-out + synthesis); the review's criteria and
+            # depth do not apply.
             panel_disciplines = tuple(
                 d.strip() for d in args.panel_disciplines.split(",") if d.strip()
             )
@@ -1629,7 +1627,7 @@ async def _review_and_write(
         elif args.mode == "checklist":
             # Checklist mode runs its own graph (one quota-driven probe per
             # defect class + a deterministic coverage table); the
-            # criterion-cascade kwargs do not apply. The confidentiality
+            # the review's criteria and depth do not apply. The confidentiality
             # tripwire does — --confirm-own-draft is threaded through exactly
             # as it is for review, and unlike panel there is no mandatory
             # authorship affirmation, because checklist output is a defect

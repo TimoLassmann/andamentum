@@ -23,7 +23,7 @@ $B fetch --set paperwritingbench --convert smoke   # reference PDFs to markdown 
 
 # reviewer measure
 $B plant --tier smoke --seed 1 -o $R/planted-smoke           # no model
-$B review --planted $R/planted-smoke --arm old --model bedrock:MODEL -o $R/review-smoke
+$B review --planted $R/planted-smoke --arm new-standard --model bedrock:MODEL -o $R/review-smoke
 $B score $R/review-smoke                                     # prints the table, writes score.json
 
 # writer measure
@@ -51,10 +51,11 @@ Two registries in `bench.py`. Add one with the decorator; nothing else changes.
 
 | Name | What |
 |---|---|
-| arm `old` | `andamentum.whetstone.run_review` (the old criterion cascade; `review_document` is the new reviewer since stage 5a) with the editor off, with `confirm_own_draft=True` because these are other people's papers. It takes no sources. |
 | system `single` | one plain call with the paper writer's instructions over the idea, the experimental log and the figure captions |
 
-The arms `new-quick`, `new-standard` and `new-deep` call `andamentum.whetstone.review.review_text` at that depth with the document's sources. The system `loop` is registered
+The arms `new-quick`, `new-standard` and `new-deep` call `andamentum.whetstone.review.review_text` at that depth with the document's sources.
+
+The arm `old` (the criterion-cascade reviewer, `run_review`, with the editor off) is removed from the registry together with that reviewer. Its numbers in the result files were measured at commit 2d557fd; to run the arm again, check out that commit (the arm is in `bench.py` there). The result files of the old arm stay readable by `score` and `report`. The system `loop` is registered
 when the code it calls exists. Round-against-round comparison and the loop bar come
 with `loop`.
 
@@ -109,7 +110,7 @@ Reviewer (`score`):
 - **precision**: the share of findings that match a plant. **Other findings** match
   none. Papers have real flaws, so neither is a false-positive rate.
 - quotes not located, quotes over 400 characters, findings with no located quote.
-  How many findings the old reviewer dropped itself is not recorded by it.
+  How many findings the old reviewer dropped itself was not recorded by it.
 - requests, input and output tokens, seconds, per review and in total. Tokens are
   summed from the usage of every `pydantic_ai.Agent.run` (the harness wraps it); a run
   that raised is not counted.

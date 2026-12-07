@@ -74,9 +74,7 @@ _SOURCE_NOTE = (
 
 
 def _criterion_text(c: Criterion) -> str:
-    # Questions that tell the reader to call a tool belong to the old reviewer.
-    questions = [q for q in c.questions if "read_section" not in q]
-    return f"{c.name}\n" + "\n".join(f"- {q}" for q in questions)
+    return f"{c.name}\n" + "\n".join(f"- {q}" for q in c.questions)
 
 
 def criterion_prompt(ctx: ReviewInput, piece: int, criterion: Criterion) -> str:

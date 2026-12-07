@@ -1,31 +1,17 @@
-"""Novelty 3-node pipeline for v3.
+"""Novelty helpers: extractor, searches, verdicts.
 
 Coverage:
-  - the extractor runs ALWAYS; only search and judge are gated on
-    check_novelty, because only they talk to a party that was not already
-    reading the document
-  - check_novelty=True invokes extractor, deep_research, and judge
-  - target cap bounds the number of deep_research calls
   - severity scaling: ≥0.7 → major / high, ≥0.4 → moderate / medium,
     else minor / low
   - is_novel=True verdicts produce NO Finding (silence on confirmation)
   - per-target deep_research crash does not abort the loop
-  - findings flow through the existing graph into ReviewResult.findings
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 
-from andamentum.whetstone.pipeline.graph import (
-    FlagNoveltyTargets,
-    JudgeNovelty,
-    RunNoveltySearches,
-    ReviewDeps,
-    ReviewState,
-)
 from andamentum.whetstone.pipeline.novelty import (
     NoveltyEvidence,
     NoveltyTarget,
@@ -45,12 +31,6 @@ _TARGET = NoveltyTarget(
     short_summary="First end-to-end neural framework for X",
     why_load_bearing="Contribution statement in the abstract.",
 )
-
-
-@dataclass
-class _Ctx:
-    state: ReviewState
-    deps: ReviewDeps
 
 
 # ── Pure-function tests ────────────────────────────────────────────────────
@@ -133,130 +113,6 @@ def test_verdicts_to_findings_maps_severity_into_finding() -> None:
     assert f.quotes == []
     assert f.severity == "major"
     assert "Literature search" in f.rationale
-
-
-# ── Node-level tests (graph wiring) ────────────────────────────────────────
-
-
-async def test_the_claims_are_found_even_when_nothing_will_verify_them() -> None:
-    """The extractor runs with check_novelty=False, which is the default.
-
-    This is the split the design turns on. FINDING what a draft claims as new
-    costs one call to the model that has already read every word of it, so it
-    discloses nothing further. VERIFYING those claims sends them to a search
-    engine, which was never reading the document — a step to take deliberately
-    on an unpublished manuscript, not one to inherit from a default.
-
-    So the list is always produced and never checked unless asked, and the
-    report says which of the two it is holding.
-    """
-    state = ReviewState(source="some markdown")
-    deps = ReviewDeps(agent_model="stub", check_novelty=False)
-    with patch(
-        "andamentum.whetstone.pipeline.graph.flag_novelty_targets",
-        new=AsyncMock(return_value=[_TARGET]),
-    ) as mock_extract:
-        result = await FlagNoveltyTargets().run(_Ctx(state, deps))
-    assert isinstance(result, RunNoveltySearches)
-    mock_extract.assert_awaited_once()
-    assert state.novelty_targets == [_TARGET]
-
-
-async def test_a_later_round_of_a_reviewer_list_does_not_flag_again() -> None:
-    """flag_novelty=False skips the extractor call entirely.
-
-    The CLI sets it for the second and later rounds of a reviewer list: the
-    draft's claims do not change because another reviewer read it, and the
-    old behaviour spent one full-draft model call per extra round to produce
-    a list that was discarded.
-    """
-    state = ReviewState(source="some markdown")
-    deps = ReviewDeps(agent_model="stub", flag_novelty=False)
-    with patch(
-        "andamentum.whetstone.pipeline.graph.flag_novelty_targets",
-        new=AsyncMock(side_effect=AssertionError("no call may be spent")),
-    ) as mock_extract:
-        result = await FlagNoveltyTargets().run(_Ctx(state, deps))
-    assert isinstance(result, RunNoveltySearches)
-    mock_extract.assert_not_called()
-    assert state.novelty_targets == []
-
-
-async def test_nothing_is_searched_unless_asked() -> None:
-    """The guard moved to the node that talks to the outside world, and it is
-    the only thing standing between an unpublished draft and a search engine."""
-    state = ReviewState(source="x", novelty_targets=[_TARGET])
-    deps = ReviewDeps(agent_model="stub", check_novelty=False)
-    with patch(
-        "andamentum.whetstone.pipeline.graph.run_novelty_searches",
-        new=AsyncMock(side_effect=AssertionError("nothing may leave the machine")),
-    ) as mock_search:
-        await RunNoveltySearches().run(_Ctx(state, deps))
-    mock_search.assert_not_called()
-    assert state.novelty_evidence == []
-
-
-async def test_check_novelty_true_invokes_extractor_with_cap() -> None:
-    """check_novelty=True calls flag_novelty_targets with the configured
-    cap, and stores the result in state.novelty_targets."""
-    state = ReviewState(source="some markdown")
-    deps = ReviewDeps(agent_model="stub", check_novelty=True, novelty_target_cap=4)
-    targets = [_TARGET]
-    with patch(
-        "andamentum.whetstone.pipeline.graph.flag_novelty_targets",
-        new=AsyncMock(return_value=targets),
-    ) as mock_extract:
-        await FlagNoveltyTargets().run(_Ctx(state, deps))
-    mock_extract.assert_awaited_once()
-    # Confirm cap was passed through
-    kwargs = mock_extract.call_args.kwargs
-    assert kwargs["cap"] == 4
-    assert state.novelty_targets == targets
-
-
-async def test_run_novelty_searches_node_invokes_helper() -> None:
-    """RunNoveltySearches forwards targets + search_depth to the helper."""
-    state = ReviewState(source="...", novelty_targets=[_TARGET])
-    deps = ReviewDeps(agent_model="stub", check_novelty=True, novelty_search_depth=3)
-    evidence = [NoveltyEvidence(target=_TARGET, is_novel=False, confidence=0.8)]
-    with patch(
-        "andamentum.whetstone.pipeline.graph.run_novelty_searches",
-        new=AsyncMock(return_value=evidence),
-    ) as mock_search:
-        result = await RunNoveltySearches().run(_Ctx(state, deps))
-    assert isinstance(result, JudgeNovelty)
-    mock_search.assert_awaited_once()
-    assert mock_search.call_args.kwargs["search_depth"] == 3
-    assert state.novelty_evidence == evidence
-
-
-async def test_run_novelty_searches_skips_when_no_targets() -> None:
-    """When the extractor returned [] (no novelty claims to verify),
-    RunNoveltySearches does not call deep_research."""
-    state = ReviewState(source="...", novelty_targets=[])
-    deps = ReviewDeps(agent_model="stub", check_novelty=True)
-    with patch(
-        "andamentum.whetstone.pipeline.graph.run_novelty_searches",
-        new=AsyncMock(side_effect=AssertionError("should not be called")),
-    ) as mock_search:
-        result = await RunNoveltySearches().run(_Ctx(state, deps))
-    assert isinstance(result, JudgeNovelty)
-    mock_search.assert_not_called()
-
-
-async def test_judge_novelty_node_extends_findings_list() -> None:
-    """JudgeNovelty puts the novelty findings (public findings with
-    category 'novelty') in state.novelty_findings — no displacement of
-    existing criterion findings."""
-    state = ReviewState(source="...")
-    state.novelty_evidence = [
-        NoveltyEvidence(target=_TARGET, is_novel=False, confidence=0.85)
-    ]
-    deps = ReviewDeps(agent_model="stub", check_novelty=True)
-    await JudgeNovelty().run(_Ctx(state, deps))
-    assert state.findings == []
-    assert len(state.novelty_findings) == 1
-    assert state.novelty_findings[0].category == "novelty"
 
 
 async def test_run_novelty_searches_helper_isolates_per_target_failures() -> None:

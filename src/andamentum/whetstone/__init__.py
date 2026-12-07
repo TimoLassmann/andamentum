@@ -1,7 +1,7 @@
-"""Whetstone — pydantic-graph driven review of YOUR OWN DRAFTS.
+"""Whetstone — review of YOUR OWN DRAFTS.
 
-Three modes, each its own graph, all returning the same ``ReviewResult``
-for the same three renderers:
+Four modes, all returning the same ``ReviewResult`` for the same three
+renderers (``revise`` returns a ``RevisionResult`` built from them):
 
 - **review** — the default. ``await review_document(source, *, model)``
   harvests a path or URL first, reads the whole draft (and any ``sources=``
@@ -40,7 +40,7 @@ the ``andamentum-whetstone checklist`` subcommand, ``await
 checklist_document(source, *, model)`` (path or URL, harvested first)
 or ``await run_checklist(markdown, *, model)``. It runs a bank of
 ``Probe``s — each one defect class, under a quota — instead of the
-criterion cascade, and summarises with a deterministic coverage table
+criterion set, and summarises with a deterministic coverage table
 rather than synthesised prose. Use it when the question is "run the
 standard check" (pre-submission, draft-vs-draft, CI); use review mode
 when the question is "help me improve this draft". Same
@@ -71,7 +71,6 @@ from .pipeline import (
     extract_criteria_from_guidelines,  # noqa: F401
     probe_bank_for,  # noqa: F401
     run_checklist,
-    run_review,
 )
 from .pipeline.panel import run_panel
 from .pipeline.reviewers import PROFILES, ReviewerProfile
@@ -130,7 +129,6 @@ def reviewer_profile(name: str) -> ReviewerProfile:
 __all__ = [
     # main functions
     "review_document",
-    "run_review",
     "run_panel",
     "checklist_document",
     "run_checklist",

@@ -23,9 +23,54 @@ from andamentum.core.questions.bench.fetch import (
     sample,
 )
 from andamentum.core.questions.bench.run import read_records, run_task
-from andamentum.core.questions.bench.tasks import TASKS, get_task
+from andamentum.core.questions import Question
+from andamentum.core.questions.bench.tasks import TASKS, Task, get_task
 
 DATA = Path(__file__).parent / "questions_bench_data"
+
+
+YES_NO_QUESTION = Question(
+    name="finding_borne_out",
+    kind="yes_no",
+    text="The document text bears out the finding shown.",
+    instructions=(
+        "Decide whether a review finding is supported by the document text "
+        "shown. Answer true only if the text bears out the finding."
+    ),
+)
+
+
+def yes_no_state(issue: str, quote: str, document_text: str) -> str:
+    return f"FINDING: {issue}\nQUOTE: {quote!r}\n\nDOCUMENT TEXT:\n{document_text}"
+
+
+@pytest.fixture(autouse=True)
+def yes_no_task(monkeypatch):
+    """A yes/no task over the SciFact adapter, registered for these tests only.
+
+    The shipped tasks are all choice tasks; the gate, report and repeatability
+    rules for a yes/no question still need a task to run against.
+    """
+    monkeypatch.setitem(
+        TASKS,
+        "yes-no-test",
+        Task(
+            name="yes-no-test",
+            question_ref=f"{__name__}.YES_NO_QUESTION",
+            state_ref=f"{__name__}.yes_no_state",
+            adapter="scifact",
+            urls={
+                "scifact": "https://scifact.s3-us-west-2.amazonaws.com/release/latest/data.tar.gz"
+            },
+            licence="SciFact: cc-by-nc-2.0 (non-commercial)",
+            label_mapping={
+                "SUPPORT": "yes (the text bears out the claim)",
+                "CONTRADICT": "no (the text refutes the claim)",
+            },
+            costly_label=True,
+            costly_note="a real finding judged not borne out (it would be dropped)",
+        ),
+    )
 
 
 def jsonl(rows: list[dict]) -> bytes:
@@ -159,7 +204,7 @@ def test_sample_is_balanced_and_fixed():
 
 
 async def test_fetch_writes_cases_and_source(tmp_path):
-    task = get_task("claim-supported")
+    task = get_task("yes-no-test")
     transport = serving({"data.tar.gz": scifact_archive()})
     source = await fetch_task(task, out=tmp_path / "a", cases=10, transport=transport)
     again = await fetch_task(task, out=tmp_path / "b", cases=10, transport=transport)
@@ -222,7 +267,7 @@ async def test_run_writes_one_record_per_case_and_resumes(tmp_path, llm):
 
     def go(**extra):
         return run_task(
-            get_task("claim-supported"),
+            get_task("yes-no-test"),
             cases_dir=folder,
             out=out,
             model="m",
@@ -242,7 +287,7 @@ async def test_run_writes_one_record_per_case_and_resumes(tmp_path, llm):
         one["step"] == "llm" and one["shadow"] is True and one["decision_value"] is True
     )
     assert one["p_true"] == 0.8 and one["label"] in (True, False)
-    assert one["task"] == "claim-supported" and one["decision_seconds"] >= 0
+    assert one["task"] == "yes-no-test" and one["decision_seconds"] >= 0
     assert len(llm) == 10 and len(server.calls) == 10
 
 
@@ -265,7 +310,7 @@ async def test_run_repeat_asks_the_decision_model_twice(tmp_path, llm):
     folder = cases_dir(tmp_path, "claim_supported.jsonl")
     server = yes_stub()
     await run_task(
-        get_task("claim-supported"),
+        get_task("yes-no-test"),
         cases_dir=folder,
         out=tmp_path / "run",
         model="m",
@@ -285,7 +330,7 @@ async def test_run_repeat_asks_the_decision_model_twice(tmp_path, llm):
 
 def record(case_id, label, p, decision_value, llm_value, **extra):
     return {
-        "task": "claim-supported",
+        "task": "yes-no-test",
         "case_id": case_id,
         "label": label,
         "step": "llm",
@@ -390,14 +435,14 @@ def test_parser_rules(capsys):
         main(["fetch", "--task", "nope", "-o", "x"])
     assert exc.value.code == 2
     with pytest.raises(SystemExit) as exc:
-        main(["fetch", "--task", "claim-supported"])
+        main(["fetch", "--task", "yes-no-test"])
     assert exc.value.code == 2
     with pytest.raises(SystemExit) as exc:
-        main(["fetch", "--task", "claim-supported", "-o", "x", "--cases", "0"])
+        main(["fetch", "--task", "yes-no-test", "-o", "x", "--cases", "0"])
     assert exc.value.code == 2
     with pytest.raises(SystemExit) as exc:
         main(
-            ["run", "--task", "claim-supported", "--cases", "c", "-o", "o"]
+            ["run", "--task", "yes-no-test", "--cases", "c", "-o", "o"]
         )  # no --model
     assert exc.value.code == 2
     assert "examples:" in build_parser().format_help()
@@ -411,7 +456,7 @@ def test_exit_codes_and_error_messages(tmp_path, capsys):
             [
                 "run",
                 "--task",
-                "claim-supported",
+                "yes-no-test",
                 "--cases",
                 str(tmp_path / "none"),
                 "-o",
@@ -440,7 +485,7 @@ def test_cli_round_trip(tmp_path, llm, capsys):
         [
             "run",
             "--task",
-            "claim-supported",
+            "yes-no-test",
             "--cases",
             str(folder),
             "-o",
@@ -469,7 +514,7 @@ def test_unavailable_decision_model_stops_the_run(tmp_path, llm, capsys):
         [
             "run",
             "--task",
-            "claim-supported",
+            "yes-no-test",
             "--cases",
             str(folder),
             "-o",
@@ -517,7 +562,7 @@ async def test_fetch_refuses_repeated_case_ids(tmp_path, monkeypatch):
 def test_repeat_without_decision_model_is_a_usage_error(tmp_path):
     with pytest.raises(SystemExit) as exc:
         main(
-            ["run", "--task", "claim-supported", "--cases", "c", "-o", "o"]
+            ["run", "--task", "yes-no-test", "--cases", "c", "-o", "o"]
             + ["--model", "m", "--repeat"]
         )
     assert exc.value.code == 2
@@ -537,7 +582,7 @@ async def test_llm_step_failure_is_a_question_error(monkeypatch):
         raise ValueError("model said no")
 
     monkeypatch.setattr(agents, "run_agent_with_fallback", boom)
-    question = get_task("claim-supported").question()
+    question = get_task("yes-no-test").question()
     with pytest.raises(QuestionError, match=question.name):
         await ask(question, "state", gate=Gate.shadow(), model="stub")
 
@@ -899,7 +944,7 @@ def test_prepare_refuses_a_task_with_no_draft_sentences(tmp_path):
                 "prepare",
                 str(source),
                 "--task",
-                "claim-supported",
+                "yes-no-test",
                 "-o",
                 str(tmp_path / "o"),
             ]
@@ -1040,7 +1085,7 @@ def _shadow_line(p_true, value, *, paired=True):
 
 
 def test_shadow_report_counts_agreement_with_the_llm(tmp_path, capsys):
-    path = tmp_path / "recheck.jsonl"
+    path = tmp_path / "shadow.jsonl"
     path.write_text(
         "\n".join(
             [
@@ -1067,6 +1112,6 @@ def test_shadow_report_counts_agreement_with_the_llm(tmp_path, capsys):
 def test_shadow_report_refuses_a_missing_or_foreign_file(tmp_path, capsys):
     assert main(["shadow", str(tmp_path / "none.jsonl")]) == 3
     other = tmp_path / "other.jsonl"
-    other.write_text(json.dumps({"task": "claim-supported"}) + "\n")
+    other.write_text(json.dumps({"task": "yes-no-test"}) + "\n")
     assert main(["shadow", str(other)]) == 3
     assert "error:" in capsys.readouterr().err

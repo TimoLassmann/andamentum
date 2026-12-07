@@ -23,9 +23,7 @@ from andamentum.whetstone.schemas import (
     ReviewResult,
     SectionCard,
 )
-from andamentum.whetstone.pipeline.checklist.model import Span
-from andamentum.whetstone.pipeline.review import Finding as RawFinding
-from andamentum.whetstone.pipeline.synth import _to_wfinding, synopsis_of
+from andamentum.whetstone.pipeline.reconcile import synopsis_of
 
 
 def _finding(
@@ -221,38 +219,6 @@ def test_a_partial_review_is_flagged_in_every_format() -> None:
     result = _result(failed_criteria=["Evaluations"])
     assert "Partial review." in render_markdown(result)
     assert "Partial review." in render_html(result)
-
-
-# ── the pipeline's side ─────────────────────────────────────────────────────
-
-
-def test_the_headline_heads_the_finding_and_the_criterion_moves_to_category() -> None:
-    f = RawFinding(
-        criterion="Evidence support",
-        issue="You give no source.",
-        quote="q",
-        headline="Improvement figure has no source",
-        fix="Cite Table 2.",
-        span=Span(section_id="s1", start=0, end=1),
-    )
-    public = _to_wfinding(f, model=None)  # type: ignore[arg-type]
-    assert public.title == "Improvement figure has no source"
-    assert public.category == "evidence support"
-    assert public.fix == "Cite Table 2."
-    assert public.id == f.id
-
-
-def test_a_finding_without_a_headline_is_titled_from_its_issue() -> None:
-    """Never the criterion: measured on one manuscript, 20 of 31 comments were
-    titled with a criterion name because the model left the headline empty."""
-    f = RawFinding(
-        criterion="Story",
-        issue="You claim the method scales but show one build only.",
-        quote="q",
-    )
-    assert _to_wfinding(f, model=None).title == (  # type: ignore[arg-type]
-        "You claim the method scales but show one …"
-    )
 
 
 def test_reading_order_is_stable_for_quote_less_findings() -> None:

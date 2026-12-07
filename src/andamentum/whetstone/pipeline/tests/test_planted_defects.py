@@ -55,7 +55,7 @@ from dotenv import load_dotenv
 
 from andamentum.whetstone.schemas import ReviewResult
 from andamentum.whetstone.pipeline.criteria import MISSING_COMPARISON
-from andamentum.whetstone.pipeline.graph import run_review
+from andamentum.whetstone import review_document
 from andamentum.whetstone.pipeline.reviewers import (
     DEFAULT_PROFILE_NAME,
     PROFILES,
@@ -276,7 +276,7 @@ async def _run_profile(
     """
     key = (label, model)
     if key not in _CACHE:
-        _CACHE[key] = await run_review(
+        _CACHE[key] = await review_document(
             SOURCE,
             model=model,
             document_type=DOCUMENT_TYPE,

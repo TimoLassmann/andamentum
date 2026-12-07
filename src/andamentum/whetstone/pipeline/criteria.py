@@ -1,9 +1,9 @@
-"""The criterion registry — the review *content*, kept out of the graph.
+"""The criterion registry — the review *content*, kept out of the reviewer.
 
 A `Criterion` is just a name + a list of atomic, checkable questions + which
 document-model facets it reads. SPECS is the default set for academic
-documents; other document types (or the user) select a different set. The graph
-never names "Story" or "Evaluations" — it fans the one generic review node over
+documents; other document types (or the user) select a different set. The reviewer
+never names "Story" or "Evaluations" — it runs the one generic review call over
 whichever set is active.
 
 Every criterion this package ships is a **module-level constant** and every
@@ -24,12 +24,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-# ``gists`` is inert. Nothing in the package branches on it: ``review._project``
-# gates the CLAIMS block on ``claims`` and the CITATIONS line on ``citations``,
-# but the SECTIONS block — which is where section gists are rendered — is
-# appended to every criterion prompt unconditionally. The member is kept
-# because shipped criteria declare it and removing it would change shipped
-# data; new criteria omit it rather than imply a gate that does not exist.
+# ``facets`` is inert. The whole-document reviewer reads the whole text and no
+# criterion's facets, and checklist mode builds its prompts from probes, not
+# criteria. The field is kept because shipped criteria declare it; new criteria
+# omit it rather than imply a gate that does not exist.
 Facet = Literal["claims", "gists", "citations"]
 
 
@@ -43,19 +41,6 @@ class Criterion(BaseModel):
     # the registry constant" would be a guarantee about identity and none about
     # content. Nothing in the package mutates a Criterion.
     model_config = {"frozen": True}
-
-
-# ── The walk instruction ────────────────────────────────────────────────────
-#
-# Criteria that must read the document in order carry this as their first
-# question. The shared review scaffold does not invite a full read — its tool
-# discipline block leans the other way — so the instruction belongs to the
-# criteria that need it, in one wording, rather than being restated per
-# criterion.
-_WALK_THE_DOCUMENT = (
-    "Call read_section on every section id in the SECTIONS block, in the "
-    "order listed, before answering. Do not answer from the gists."
-)
 
 
 # ── SPECS — the academic default set ────────────────────────────────────────
@@ -505,7 +490,6 @@ INTERNAL_CONSISTENCY = Criterion(
 REPRODUCIBILITY = Criterion(
     name="Reproducibility",
     questions=[
-        _WALK_THE_DOCUMENT,
         "Could another group repeat this from the text alone? Walk the "
         "procedure as described and name each point where you would have to "
         "guess: a parameter, threshold, cut-off, version, quantity, setting "
@@ -524,7 +508,6 @@ REPRODUCIBILITY = Criterion(
 MOTIVATED_CHOICES = Criterion(
     name="Motivated choices",
     questions=[
-        _WALK_THE_DOCUMENT,
         "List each choice where a different reasonable choice was available: "
         "a threshold, a method or model, an inclusion or exclusion rule, a "
         "comparison set, a metric, a stopping point.",
@@ -562,7 +545,6 @@ EVALUATION_ADEQUACY = Criterion(
 PROMISE_AND_DELIVERY = Criterion(
     name="Promise and delivery",
     questions=[
-        _WALK_THE_DOCUMENT,
         "List each promise the opening makes — the stated aims, the gap the "
         "work says it fills, the contributions, or this kind of document's "
         "equivalent. For each, name the passage in the body that delivers it, "
@@ -597,7 +579,6 @@ CONTRIBUTION = Criterion(
 READER_PATH = Criterion(
     name="Reader path",
     questions=[
-        _WALK_THE_DOCUMENT,
         "Read as a competent reader from an adjacent field who has not seen "
         "this work. Mark every point where you would stop and why: a term "
         "used before it is defined or in a sense that has shifted since; a "
@@ -615,7 +596,6 @@ READER_PATH = Criterion(
 ASSUMED_KNOWLEDGE = Criterion(
     name="Assumed knowledge",
     questions=[
-        _WALK_THE_DOCUMENT,
         "Which named methods, datasets, conventions, notations or prior "
         "results does the text use without a one-line gloss, that a reader "
         "from an adjacent field would not know?",

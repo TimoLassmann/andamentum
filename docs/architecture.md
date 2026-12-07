@@ -160,7 +160,7 @@ src/andamentum/
 ├── typeset/          — typesetting system (HTML + PDF output)
 ├── compose/          — a task in, a finished document out (brief → evidence → draft → checks → revise); `compose/bundle/` is the model-free folder-bundle layer → .docx / .md / .html / .txt
 ├── figures/          — publication-quality figure rendering
-├── whetstone/        — document review over user drafts (criterion cascade, panel, checklist, revise)
+├── whetstone/        — document review over user drafts (whole-document review, panel, checklist, revise)
 ├── references/       — reference checking in any citation style, with a Crossref lookup
 ├── proofread/        — deterministic readability + style checking
 └── vision_critique/  — bounded LLM critique of rendered figures

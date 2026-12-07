@@ -346,11 +346,18 @@ def merge_agreed(
 # ── the combined result ─────────────────────────────────────────────────────
 
 
-def _synopsis(summary: str) -> str:
-    """The synopsis paragraph of one reviewer's own summary, or ``""``."""
-    from .synth import synopsis_of
+def synopsis_of(summary: str) -> str:
+    """The first paragraph of a summary, without a leading ``## Summary`` heading.
 
-    return synopsis_of(summary)
+    A multi-reviewer summary quotes each reviewer's synopsis; a summary that
+    carries more parts (strengths, weaknesses under their own ``##`` headings)
+    contributes only the first, because the rest restates findings that the
+    combined report already lists.
+    """
+    text = summary.strip()
+    if text.startswith("## Summary"):
+        text = text[len("## Summary") :].lstrip()
+    return text.split("\n## ", 1)[0].strip()
 
 
 def reconciliation_markdown(
@@ -403,7 +410,7 @@ def reconciliation_markdown(
             for position in clash.positions:
                 out.append(f"  - {position}")
         out.append("")
-    readings = [(identity, _synopsis(result.summary)) for identity, result in reviews]
+    readings = [(identity, synopsis_of(result.summary)) for identity, result in reviews]
     if any(text for _, text in readings):
         out.append("**How each reviewer read the draft**")
         out.append("")

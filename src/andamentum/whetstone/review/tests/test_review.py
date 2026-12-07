@@ -290,17 +290,6 @@ def test_sources_alone_over_the_limit_raise():
         split_input("text", [Source("a", "x" * 100)], max_input_chars=50)
 
 
-async def test_questions_that_name_read_section_are_not_sent(doc):
-    crit = [
-        Criterion(
-            name="Walk", questions=["Call read_section on every id.", "Is it fine?"]
-        )
-    ]
-    stub = TextStub(lambda i, p: "NONE")
-    await review_text(doc, model=stub.model, criteria=crit)
-    assert "read_section" not in stub.calls[0][1] and "Is it fine?" in stub.calls[0][1]
-
-
 async def test_the_prompts_hold_no_section_ids_and_the_criterion_in_the_prompt_decides_the_name(
     doc,
 ):

@@ -9,8 +9,7 @@ The asymmetry is the point:
 
 ``presence``
     The defect is *in* the text. Verified by FINDING the quote — the same
-    hallucination gate :func:`..review.verify_findings` applies, and a miss is
-    a drop. The survivor is a copy carrying the located
+    hallucination gate the review applies to its quotes, and a miss is a drop. The survivor is a copy carrying the located
     :attr:`ProbeFinding.span`.
 
 ``absence``

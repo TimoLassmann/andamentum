@@ -48,8 +48,7 @@ def test_a_list_with_the_editor_flag_ends_in_one_editor_pass() -> None:
 
 
 def test_the_editor_named_in_a_list_is_the_final_pass_not_a_round() -> None:
-    """As a round it would run claim extraction, synthesis and self-critique
-    to produce nothing; its one job is the pass at the end."""
+    """As a round it would run no criterion and produce nothing; its one job is the pass at the end."""
     args = _args([*BASE, "--reviewer", "claims,methods,editor"])
     assert args.reviewers == ["claims", "methods"]
     assert args.final_editor is True

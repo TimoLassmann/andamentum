@@ -1,9 +1,9 @@
-"""The brief slot in the three prompts a reviewer profile can reach.
+"""The brief slot in the prompts a reviewer profile can reach in checklist and the editor (the review's own is pinned in ``review/tests``).
 
 A profile's brief is the one thing no argument can express, and it costs a
 change to prompt text that every existing run also goes through. So the
 property under test here is not "the brief appears" — it is that **an empty
-brief changes nothing**: the default reviewer's criterion, probe and editor
+brief changes nothing**: the default reviewer's probe and editor
 prompts have to be byte-identical to the prompts those functions built before
 profiles existed, or every run in the field starts producing different findings
 because a feature nobody enabled was added.
@@ -28,12 +28,10 @@ import pytest
 
 from andamentum.whetstone.pipeline.checklist.bank import probe_bank_for
 from andamentum.whetstone.pipeline.checklist.run_probes import _build_prompt
-from andamentum.whetstone.pipeline.criteria import criterion_set_for
 from andamentum.whetstone.pipeline.checklist.digest import build_document_model
 from andamentum.whetstone.pipeline.editor import EditorOutput, _run_editor_on_section
 from andamentum.whetstone.pipeline.model import Section
 from andamentum.whetstone.pipeline.prompt_blocks import brief_block
-from andamentum.whetstone.pipeline.review import _CriterionFindings, review_criterion
 from andamentum.whetstone.pipeline.reviewers import DEFAULT_PROFILE_NAME, PROFILES
 
 BRIEF = PROFILES["methods"].brief
@@ -79,44 +77,6 @@ def test_a_brief_renders_one_block_carrying_its_own_words() -> None:
     assert block.count("REVIEWER BRIEF") == 1
     assert BRIEF in block
     assert block.endswith("\n\n")
-
-
-# ── the criterion prompt ────────────────────────────────────────────────────
-
-
-class _CapturingAgent:
-    """Stands in for the criterion agent; keeps the prompt it was handed."""
-
-    def __init__(self) -> None:
-        self.prompts: list[str] = []
-
-    def output_validator(self, fn: Any) -> Any:
-        return fn
-
-    async def run(self, prompt: str, **_kwargs: Any) -> Any:
-        self.prompts.append(prompt)
-        return SimpleNamespace(output=_CriterionFindings(findings=[]))
-
-
-async def _criterion_prompt(brief: str) -> str:
-    agent = _CapturingAgent()
-    with patch("andamentum.whetstone.pipeline.review._build_agent", return_value=agent):
-        await review_criterion(
-            criterion_set_for("academic")[0],
-            _model(),
-            agent_model="stub:none",
-            brief=brief,
-        )
-    return agent.prompts[0]
-
-
-async def test_the_criterion_prompt_is_unchanged_by_an_empty_brief() -> None:
-    plain = await _criterion_prompt("")
-    assert plain.startswith("CRITERION: ")
-    assert "REVIEWER BRIEF" not in plain
-
-    briefed = await _criterion_prompt(BRIEF)
-    assert briefed == brief_block(BRIEF) + plain
 
 
 # ── the probe prompt ────────────────────────────────────────────────────────

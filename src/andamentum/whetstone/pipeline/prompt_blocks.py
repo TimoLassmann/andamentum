@@ -1,33 +1,22 @@
-"""Prompt text and substrate blocks shared by review mode and checklist mode.
+"""Prompt text and substrate blocks of checklist mode, and the reviewer's brief.
 
 The paragraphs here — the author-actionability bar, the writing rules, the
 severity rubric, the tool menu and the tool-use discipline — were tuned against real drafts, and they
 are most of what makes a small model return usable findings instead of generic
 commentary. They are also the text most likely to need another round of tuning.
 
-Both modes need all of it. :mod:`..review` runs an open-ended criterion and
-:mod:`..checklist.run_probes` runs one narrowly-named check, but a finding is a
-finding: the same actionability bar applies, the same severity tiers mean the
-same thing, and the same two tools are on offer. The text lived as two
-near-verbatim copies until that became the obvious hazard — a fix to the rubric
-would have to be made twice and one of the two would be missed. It lives here
-instead, and a change made here lands in BOTH modes. That is the point, and the
-thing to check before making one.
+:mod:`.checklist.run_probes` runs one narrowly-named check against a fixed bank;
+a finding is a finding, so the actionability bar, the severity tiers and the
+two tools are one text, tuned together. The whole-document review
+(:mod:`..review.prompts`) has its own prompts and takes only :func:`brief_block`
+from here, as the editor does.
 
-Deliberately NOT here: anything mode-specific. The cascade's
-prior-stage-findings instruction stays in :mod:`..review`, because probes are
-independent by design and must never be told what another probe found. The
-presence/absence output instructions stay in :mod:`..checklist.run_probes`,
-because they select an output schema.
-
-The blocks say "document" throughout, including where review mode's copy said
-"paper": review mode already opened with "You are reviewing a document" and
-already ran on memos and blog posts, so the narrower noun was a leftover rather
-than a claim about the input.
+Deliberately NOT here: the presence/absence output instructions, which stay in
+:mod:`.checklist.run_probes` because they select an output schema.
 
 :func:`sections_block` and :func:`claims_block` render the document substrate
-both modes put in front of the agent. They live here rather than in
-:mod:`..digest` because they are prompt text — the header wording, the size hint
+the checklist puts in front of the agent. They live here rather than in
+:mod:`.checklist.digest` because they are prompt text — the header wording, the size hint
 and the section ordering are tuned for a model reading them, not for a caller
 querying the model object.
 
@@ -78,34 +67,20 @@ reader cannot check it."
   fix: "Point to the table that reports it, e.g. '(Table 2)'."
 """
 
-# Field descriptions for a finding's schema, shared by the review cascade, the
-# gap loop and (``ISSUE_FIELD`` aside, which checklist words per shape) the
-# checklist probes. A field description is read more reliably by a small model
-# than the same sentence in the prompt, so these carry the wording rules to
-# the slot they govern.
-QUOTE_FIELD = "A VERBATIM span from the document it concerns."
-ISSUE_FIELD = (
-    "What is wrong in this passage and what it costs a reader, in one or two "
-    "plain sentences written to the author. Do not restate the quote, and do "
-    "not put the fix here — it has its own field."
-)
+# The field description of a finding's fix, for the checklist probes' schema. A
+# field description is read more reliably by a small model than the same
+# sentence in the prompt, so it carries the wording rule to the slot it governs.
 FIX_FIELD = (
     "One concrete action, starting with a verb: what the author should "
     "change, add, cut or check. One fix, not a list of options."
 )
-HEADLINE_FIELD = (
-    "The problem in at most eight plain words, as the heading of a margin "
-    "comment — e.g. '\"The bulk\" overstates the judge result'. Never the "
-    "criterion's name."
-)
-
 _FIX_MARKER = re.compile(r"\s*\bFix:\s*", re.IGNORECASE)
 
 
 def split_fix(issue: str, fix: str) -> tuple[str, str]:
     """Hold a finding to its two fields when the model ran them together.
 
-    ``ISSUE_FIELD`` says the fix does not go in the issue, and a small model
+    The issue field is not the place for the fix, and a small model
     puts it there anyway — measured on a real manuscript with gpt-5.4-nano:
     issues ending "… Fix: State the precise metric …", followed by the fix
     field saying the same thing, so the comment gave the fix twice. The text
@@ -120,84 +95,6 @@ def split_fix(issue: str, fix: str) -> tuple[str, str]:
         return issue.strip(), fix.strip()
     head, tail = parts[0].strip(), parts[1].strip()
     return (head or issue.strip()), (fix.strip() or tail)
-
-
-_LABEL_LINE = re.compile(r"^\s*(headline|title|issue)\s*:\s*", re.IGNORECASE)
-
-
-def tidy_finding(issue: str, headline: str, *, criterion: str) -> tuple[str, str]:
-    """Hold a finding's issue and headline to their fields, as written by a model.
-
-    Measured on one manuscript's reviews (counts only): gpt-oss wrote
-    "Headline: …" and "Issue: …" lines into the issue on 3 of 17 comments, and
-    a model that left the headline empty put "Significance — …" at the head of
-    the issue on 2 of 14. Each was rendered as written. So:
-
-    - a ``Headline:`` (or ``Title:``) line is cut from the issue and becomes
-      the headline if the headline is empty;
-    - text before an ``Issue:`` label is a headline the model wrote into the
-      issue: cut, and kept as the headline if it is empty;
-    - a leading "<criterion> —" or "<criterion>:" is cut from the issue;
-    - a headline that is only the criterion's name counts as empty.
-
-    Returns ``(issue, headline)``, both stripped. The headline may still be
-    empty; :func:`title_from` makes one from the issue.
-    """
-    headline = headline.strip()
-    if headline.lower() == criterion.strip().lower():
-        headline = ""
-    kept: list[str] = []
-    before_issue: list[str] = []
-    for line in issue.strip().splitlines():
-        label = _LABEL_LINE.match(line)
-        if label is None:
-            kept.append(line)
-            continue
-        rest = line[label.end() :].strip()
-        if label.group(1).lower() in {"headline", "title"}:
-            headline = headline or rest
-            continue
-        # "Issue:" — what came before it was a heading, not the issue.
-        before_issue, kept = kept, [rest] if rest else []
-    if before_issue and not headline:
-        headline = " ".join(" ".join(before_issue).split())
-    text = "\n".join(kept).strip()
-    name = re.escape(criterion.strip())
-    if name:
-        text = re.sub(rf"^{name}\s*[—–:-]\s*", "", text, flags=re.IGNORECASE)
-    return text.strip(), headline
-
-
-def title_from(text: str, *, words: int = 8) -> str:
-    """A heading made from the first words of *text*, for a finding or an
-    edit the model left untitled."""
-    parts = text.split()
-    if not parts:
-        return ""
-    return " ".join(parts[:words]) + (" …" if len(parts) > words else "")
-
-
-def name_sections(text: str, titles: dict[str, str]) -> str:
-    """Section ids (``s19``, ``sec_004``) in author-facing *text*, as titles.
-
-    The ids are the prompt's navigation labels and mean nothing to the author
-    ("the methods section (s19)"). Only ids that are real section ids are
-    replaced, with the section's title in quotes; "section s10" becomes
-    "the section “Results”".
-    """
-    if not titles:
-        return text
-
-    def section_word(match: re.Match[str]) -> str:
-        title = titles.get(match.group(1))
-        return f"the section “{title}”" if title else match.group(0)
-
-    def bare(match: re.Match[str]) -> str:
-        title = titles.get(match.group(1))
-        return f"“{title}”" if title else match.group(0)
-
-    text = re.sub(r"\b(?:the\s+)?section\s+(s\d+|sec_\d+)\b", section_word, text)
-    return re.sub(r"\b(s\d+|sec_\d+)\b", bare, text)
 
 
 SEVERITY_RUBRIC = """Severity rubric — pick the level by what the author would \
@@ -247,7 +144,7 @@ def brief_block(brief: str) -> str:
     scaffold is the general rule and the brief is the specific one, and the
     later, more specific statement is the one a model follows.
 
-    Rendered by all three calls a profile can reach (the criterion call, the
+    Rendered by every call a profile can reach (the review call, the
     probe call and the editor call) so a brief means the same thing in each.
 
     Returns the empty string for an empty brief, and the callers interpolate

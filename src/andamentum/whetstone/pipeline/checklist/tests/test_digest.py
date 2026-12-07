@@ -125,18 +125,3 @@ def test_build_document_model_assembles_the_facets() -> None:
     assert model.source == src
     # Checklist mode does not read citations; the model then has none.
     assert build_document_model(src, [sec], claims).citations is None
-
-
-def test_only_a_citations_facet_criterion_sees_the_citation_line() -> None:
-    from andamentum.whetstone.pipeline.criteria import Criterion
-    from andamentum.whetstone.pipeline.review import _project
-
-    src = "We recover 4x more [1]."
-    summary = CitationSummary(
-        found_list=True, entries=1, style="numeric_brackets", citations=1
-    )
-    model = build_document_model(src, [_section(src)], [], citations=summary)
-    evidence = Criterion(name="Evidence", facets=["claims", "citations"])
-    clarity = Criterion(name="Clarity", facets=["claims"])
-    assert citations_line(summary) in _project(evidence, model)
-    assert "CITATIONS:" not in _project(clarity, model)

@@ -14,11 +14,11 @@ the document rather than of the bank (``extract.build_claims`` spends one call
 per section plus a re-quote call for every claim it cannot anchor), and one
 classifier call when the caller asks for ``document_type="auto"`` — which is
 what the CLI passes unless told otherwise. Review mode cannot promise the
-fixed part at all, and that is the reason this mode exists beside it rather
-than inside it.
+fixed part, and that is the reason this mode exists beside it rather than
+inside it.
 
-**Three things the review graph does are deliberately absent here. Do not add
-them back.**
+**Three things the old review cascade did are deliberately absent here. Do not
+add them back.**
 
 ``consolidate``
     Review mode merges near-duplicate findings with a stochastic LLM call,

@@ -40,7 +40,7 @@ from andamentum.core.text_match import find_span, fold_typography, plain_print_f
 
 from ..schemas import Edit, Finding, Quote, document_quotes
 from .model import Section
-from .prompt_blocks import brief_block, title_from
+from .prompt_blocks import brief_block
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")
 
@@ -281,12 +281,10 @@ def make_edit_validator(
     telling anyone — the finding it was answering came back as "the proposed
     rewrite did not quote the document verbatim", which is true and useless.
 
-    This is :func:`~andamentum.whetstone.pipeline.review.make_anchor_validator`
-    applied to the editor's shape, and it is the same bargain: entries that
+    This is lock-and-refine applied to the editor's shape: entries that
     pass are LOCKED and survive whatever the model does next, so a retry can
-    only add. The review agent adopted lock-and-refine after smoke logs caught
-    the model reintroducing errors into quotes it had already got right; there
-    is no reason to expect the editor to behave differently.
+    only add. Smoke logs caught a model reintroducing errors into quotes it had
+    already got right, which is what locking prevents.
 
     Locked by ``(addresses, original_text)`` rather than by finding number, so
     a finding answered in two separate sentences keeps both entries.
@@ -684,13 +682,16 @@ async def _run_editor_on_section(
 # ── Orchestrator (semaphore-bounded fanout) ─────────────────────────────────
 
 
-def _title_from(rationale: str) -> str:
+def _title_from(rationale: str, *, words: int = 8) -> str:
     """A label for an edit the model left untitled: the rationale's first words.
 
     The title is only a label, so a model that leaves it out (some do, every
     time and after every retry) must not cost the section its edits.
     """
-    return title_from(rationale) or "(untitled edit)"
+    parts = rationale.split()
+    if not parts:
+        return "(untitled edit)"
+    return " ".join(parts[:words]) + (" …" if len(parts) > words else "")
 
 
 async def run_editor(

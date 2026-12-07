@@ -30,8 +30,9 @@ class Task:
     """One question measured against one public dataset.
 
     ``costly_label`` is the true answer that must not be answered otherwise:
-    for ``claim-supported`` a real finding (label True) judged not borne out,
-    for ``sentence-role`` an "interpretation" labelled as something else.
+    for the ``sentence-role`` tasks an "interpretation" labelled as something
+    else; for a yes/no question the label (True or False) that must not be
+    answered the other way.
     """
 
     name: str
@@ -72,27 +73,6 @@ class Task:
 _SENTENCES = "andamentum.compose.harness.draft.claim_kind_question.section_sentences"
 
 TASKS: dict[str, Task] = {
-    "claim-supported": Task(
-        name="claim-supported",
-        question_ref="andamentum.whetstone.pipeline.recheck_question.RECHECK_QUESTION",
-        state_ref="andamentum.whetstone.pipeline.recheck_question.recheck_state",
-        adapter="scifact",
-        urls={
-            "scifact": "https://scifact.s3-us-west-2.amazonaws.com/release/latest/data.tar.gz"
-        },
-        licence=(
-            "SciFact: the Hugging Face card (allenai/scifact) declares cc-by-nc-2.0; "
-            "the GitHub repository states no licence. Non-commercial."
-        ),
-        label_mapping={
-            "SUPPORT": "yes (the text bears out the claim)",
-            "CONTRADICT": "no (the text refutes the claim)",
-            "no evidence entry": "dropped",
-            "mixed labels": "dropped",
-        },
-        costly_label=True,
-        costly_note="a real finding judged not borne out (it would be dropped)",
-    ),
     "sentence-role": Task(
         name="sentence-role",
         question_ref="andamentum.compose.harness.draft.claim_kind_question.CLAIM_KIND_QUESTION",

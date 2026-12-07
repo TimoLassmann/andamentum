@@ -716,7 +716,7 @@ _installed = False
 def install_meter() -> None:
     """Wrap ``pydantic_ai.Agent.run`` once so that every run reports to the meter.
 
-    The old reviewer reports its request count but no tokens; this reads both
+    A reviewer may report a request count but no tokens; this reads both
     from the usage of each run. A run that raises is not counted.
     """
     global _installed
@@ -802,39 +802,6 @@ def arm(name: str) -> Callable[[Arm], Arm]:
         return fn
 
     return register
-
-
-@arm("old")
-async def arm_old(path: Path, sources: dict[str, str], *, model: str) -> dict[str, Any]:
-    """The old reviewer (``whetstone.run_review``, the criterion cascade) with the editor off.
-
-    It takes no sources. The new reviewer makes no edits, so the old one makes none
-    either and the bar compares requests and seconds of the review alone.
-    ``confirm_own_draft`` is set because these are other people's papers, and the
-    reviewer refuses text that looks like review material. ``whetstone.review_document``
-    is the new reviewer since stage 5a; the old one is reached through ``run_review``
-    until it is deleted.
-    """
-    from andamentum.whetstone import open_source, run_review
-
-    document = await open_source(str(path))
-    try:
-        result = await run_review(
-            document.text, model=model, sections=document.sections,
-            confidentiality_text=document.confidentiality_text,
-            confirm_own_draft=True, editor=False,
-        )  # fmt: skip
-    finally:
-        document.cleanup()
-    seen: dict[str, Any] = {f.id: f for f in [*result.findings, *result.deterministic_findings]}
-    findings = [
-        {"title": f.title, "severity": f.severity, "source": f.source,
-         "text": f"{f.title}\n{f.rationale}\n{f.fix}", "quotes": [q.text for q in f.quotes]}
-        for f in seen.values()
-    ]  # fmt: skip
-    return {"findings": findings, "llm_calls": result.metrics.llm_calls,
-            "failed_criteria": len(result.failed_criteria), "degraded": result.degraded,
-            "edits": len(result.edits)}  # fmt: skip
 
 
 def _new_arm(depth: str) -> Arm:
@@ -1438,7 +1405,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="examples:\n"
         "  bench.py fetch\n"
         "  bench.py plant --tier smoke --seed 1 -o benchmarks/unify/results/planted-smoke\n"
-        "  bench.py review --planted benchmarks/unify/results/planted-smoke --arm old "
+        "  bench.py review --planted benchmarks/unify/results/planted-smoke --arm new-standard "
         "--model bedrock:MODEL -o benchmarks/unify/results/review-smoke",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )  # fmt: skip

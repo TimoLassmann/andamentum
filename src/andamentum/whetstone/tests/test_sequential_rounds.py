@@ -27,22 +27,20 @@ import types
 import zipfile
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any, cast
 from unittest.mock import patch
 
 from docx import Document
 from lxml import etree  # type: ignore
 
+from andamentum.core.tests._text_stub import TextStub
 from andamentum.docx_edit.atoms import document_atoms, projection
 from andamentum.whetstone.docx.reading import read_docx
 from andamentum.whetstone.renderers.docx import render_docx
 from andamentum.whetstone.reviewed_document import ReviewedDocument, open_source
-from andamentum.whetstone.pipeline.consolidate import _Consolidation
 from andamentum.whetstone.pipeline.editor import EditorOutput, EditProposal
-from andamentum.whetstone.pipeline.checklist.extract import _ClaimSpans, _Requote
-from andamentum.whetstone.pipeline.gaps import _DemandList
-from andamentum.whetstone.pipeline.graph import review_document
-from andamentum.whetstone.pipeline.review import _CriterionFindings, _RawFinding
-from andamentum.whetstone.pipeline.synth import StructuredReview
+from andamentum.whetstone import review_document
+from andamentum.whetstone.pipeline.criteria import Criterion
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
@@ -62,85 +60,44 @@ def _source_docx(path: Path) -> Path:
     return path
 
 
-def _stub_agents(*, rewrite: tuple[str, str], quote: str) -> ExitStack:
-    """Every LLM call in the graph, answered without a network.
+def _stub_agents(*, rewrite: tuple[str, str]) -> ExitStack:
+    """The editor agent, answered without a network.
 
-    *rewrite* is the one edit the editor proposes (``(original, replacement)``)
-    and *quote* the passage the criterion review flags.
+    *rewrite* is the one edit the editor proposes (``(original, replacement)``).
+    The reviewer's own calls go to a ``TextStub`` model (see ``_round``).
     """
 
     def _router(defn, _model):
-        name = defn.name
+        assert defn.name == "editor", defn.name
 
         class _Agent:
             def output_validator(self, fn):  # absorbs the lock-and-refine validator
                 return fn
 
             async def run(self, _prompt, **_kwargs):
-                if name == "extract_claims":
-                    out = _ClaimSpans(claims=[quote])
-                elif name == "requote":
-                    out = _Requote(quote="")
-                elif name == "gap_analysis":
-                    out = _DemandList(demands=[])
-                elif name == "consolidate":
-                    out = _Consolidation(groups=[])
-                elif name in ("synthesise", "critique_revise"):
-                    out = StructuredReview(
-                        synopsis="A short methods note.",
-                        strengths=["clear"],
-                        weaknesses=["thin"],
-                    )
-                elif name == "editor":
-                    original, replacement = rewrite
-                    out = EditorOutput(
-                        edits=[
-                            EditProposal(
-                                title="Sharpen the idiom",
-                                rationale="clarity",
-                                original_text=original,
-                                new_text=replacement,
-                            )
-                        ]
-                    )
-                else:
-                    out = _CriterionFindings(findings=[])
+                original, replacement = rewrite
+                out = EditorOutput(
+                    edits=[
+                        EditProposal(
+                            title="Sharpen the idiom",
+                            rationale="clarity",
+                            original_text=original,
+                            new_text=replacement,
+                        )
+                    ]
+                )
                 return types.SimpleNamespace(output=out)
 
         return _Agent()
 
-    def _review_agent(_criterion, _agent_model):
-        class _Agent:
-            def output_validator(self, fn):
-                return fn
-
-            async def run(self, _prompt, **_kwargs):
-                return types.SimpleNamespace(
-                    output=_CriterionFindings(
-                        findings=[
-                            _RawFinding(
-                                issue="sample size is not justified",
-                                quote=quote,
-                                severity="major",
-                            )
-                        ]
-                    )
-                )
-
-        return _Agent()
-
     stack = ExitStack()
-    for module in ("checklist.extract", "gaps", "consolidate", "synth", "editor"):
-        stack.enter_context(
-            patch(
-                f"andamentum.whetstone.pipeline.{module}.build_pydantic_ai_agent", new=_router
-            )
-        )
-        stack.enter_context(
-            patch(f"andamentum.whetstone.pipeline.{module}.resolve_model", new=lambda x: None)
-        )
     stack.enter_context(
-        patch("andamentum.whetstone.pipeline.review._build_agent", new=_review_agent)
+        patch(
+            "andamentum.whetstone.pipeline.editor.build_pydantic_ai_agent", new=_router
+        )
+    )
+    stack.enter_context(
+        patch("andamentum.whetstone.pipeline.editor.resolve_model", new=lambda x: None)
     )
     return stack
 
@@ -153,10 +110,19 @@ async def _round(
     rewrite: tuple[str, str],
     quote: str,
 ) -> Path:
-    """One complete review round: pipeline, then annotated .docx."""
-    with _stub_agents(rewrite=rewrite, quote=quote):
+    """One complete review round: reviewer and editor, then annotated .docx."""
+    finding = (
+        "FINDING\nseverity: major\ntitle: Sample size\ncriterion: Evidence\n"
+        f'quote: "{quote}"\nissue: sample size is not justified\nfix: Justify it\nEND'
+    )
+    stub = TextStub(lambda _instructions, _prompt: finding)
+    with _stub_agents(rewrite=rewrite):
         result = await review_document(
-            document, model="stub", cap=1, document_type="academic", editor=True
+            document,
+            model=cast(Any, stub.model),
+            criteria=[Criterion(name="Evidence", questions=["Is it justified?"])],
+            document_type="academic",
+            editor=True,
         )
     assert result.edits, "the stubbed editor proposed an edit and it must survive"
     render_docx(result, document=document, output_path=out, author=author)

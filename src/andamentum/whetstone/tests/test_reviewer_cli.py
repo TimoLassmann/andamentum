@@ -429,9 +429,8 @@ def test_review_refuses_the_line_editor_without_the_editor(
 ) -> None:
     """The mirror of the checklist refusal, for the mode that has no rows.
 
-    With ``--no-editor`` the line editor makes no criterion call, runs no gap
-    round and proposes no rewrite, but still pays for claim extraction,
-    synthesis and self-critique — a full-price run whose report says nothing.
+    With ``--no-editor`` the line editor makes no criterion call and proposes
+    no rewrite: a run whose report says nothing.
     """
     with pytest.raises(SystemExit) as exc:
         _validate([*BASE, "--reviewer", "editor", "--no-editor"])

@@ -1,10 +1,11 @@
 """Run a probe bank — one agent call per probe, strictly sequential.
 
-This is the checklist-mode analogue of :func:`..review.run_criteria`, and the
-differences from it are the design, not accidents of a port.
+This is the checklist-mode counterpart of the criterion cascade review mode ran
+before the whole-document reviewer, and the differences from it are the design,
+not accidents of a port.
 
-**Probes are independent.** ``run_criteria`` threads each criterion's findings
-into the next one's prompt (the SPECS cascade) so later stages can connect to
+**Probes are independent.** The cascade threaded each criterion's findings
+into the next one's prompt so later stages can connect to
 what earlier ones raised. Nothing of the sort happens here, deliberately: a
 probe's output must depend only on the document and the probe, or the same bank
 run twice on the same draft stops producing the same table — and that
@@ -21,16 +22,16 @@ half-filled findings. Each shape therefore gets its own flat schema and its own
 closing instruction.
 
 **Verification is not done here.** Quotes are not anchored and search terms are
-not checked in this module; :mod:`.verify` owns both gates. The review
-pipeline's lock-and-refine output validator is deliberately *not* attached: it
+not checked in this module; :mod:`.verify` owns both gates. A lock-and-refine output
+validator is deliberately *not* attached: it
 buys quote quality by spending up to two extra model requests per call and
 making the output depend on retry timing, which is precisely the
 nondeterminism this mode trades away. The deterministic gate downstream is the
 floor, and here it is also the ceiling.
 
-What is shared with review mode is everything that was expensive to tune: the
+What was shared with review mode is everything that was expensive to tune: the
 author-actionability bar, the severity rubric, the tool menu and the tool-use
-discipline all come from :mod:`..prompt_blocks`, which both modes import. Only
+discipline all come from :mod:`..prompt_blocks`. Only
 the check-scoped framing and the two shape tails are written here.
 """
 
@@ -294,7 +295,7 @@ def _build_agent(
     ``end_strategy`` are properties of *this pipeline*, not of a shape.
 
     ``end_strategy="early"`` is pinned for the same reason as in
-    :mod:`..review`: pydantic-ai v2 changed the default to ``graceful``, which
+    the criterion cascade did: pydantic-ai v2 changed the default to ``graceful``, which
     would run a still-pending ``read_section`` *after* the model has already
     produced its findings.
 
@@ -479,13 +480,9 @@ async def run_probes(
     probe in the bank — one stance per run, exactly as review mode passes one
     stance to every criterion.
 
-    The three ``except`` arms below mirror ``..review.run_criteria``'s on
-    purpose: both loops face the same three failure modes from the same model
-    layer, and a fix to one (a newly-observed provider error, a better log
-    line) belongs in the other. They are kept as two readable loops rather than
-    one shared runner behind a callback — twenty lines of duplication is the
-    cheaper price than an indirection both call sites would have to be read
-    through.
+    The three ``except`` arms below handle the three failure modes of the model
+    layer: a body the model produced that did not validate, a usage limit, and
+    any other exception. Each is logged and the probe is returned among the failed ones.
     """
     collected: list[ProbeFinding] = []
     failed: list[str] = []
