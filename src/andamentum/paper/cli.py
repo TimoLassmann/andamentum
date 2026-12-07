@@ -36,13 +36,13 @@ def build_parser() -> argparse.ArgumentParser:
         prog="andamentum-paper",
         description="Write a paper from a project folder: brief.md (a description "
         "of the work), an optional sources/ folder of notes and an optional "
-        "results/ folder of tables. One model writes the whole paper, then "
-        "reviews and revises it, and keeps a revision only when a comparison "
-        "finds it better. Every version, review and comparison is kept in the "
-        "folder. Nothing is searched or sent.",
+        "results/ folder of tables. One model writes the whole paper; the revise "
+        "loop of andamentum-whetstone then reviews it against your inputs and "
+        "rewrites it, keeping a revision only when its checks and a judge "
+        "pass. Every round is kept in the folder. Nothing is searched or sent.",
         epilog="examples:\n"
         "  andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b\n"
-        "  andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b --json\n"
+        "  andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b --depth quick --json\n"
         f"{EXIT_EPILOG}",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -62,6 +62,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--model", required=True, help="model id; it does every job of the run"
     )
     parser.add_argument(
+        "--depth",
+        choices=("quick", "standard", "deep"),
+        default="standard",
+        help="how thoroughly each round reviews the paper (default: standard)",
+    )
+    parser.add_argument(
         "--json", action="store_true", help="print the result as JSON instead of text"
     )
     return parser
@@ -74,6 +80,7 @@ async def _run(args: argparse.Namespace) -> int:
         args.project,
         out=args.out,
         model=args.model,
+        depth=args.depth,
         progress=_progress,
     )
     if args.json:

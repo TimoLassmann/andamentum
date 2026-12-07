@@ -1,16 +1,14 @@
-"""``write_paper``: draft the whole paper, then review, revise and keep only gains.
+"""``write_paper``: draft the whole paper, then hand it to the one revise loop.
 
 1. One call writes the whole paper from every input of the project.
-2. Each round: one call reviews the paper against the project data; one call
-   revises the whole paper with the findings; ``llm_judge.judge_compare``
-   compares the two versions in both orders. The revision is kept only when the judge prefers it and it has
-   no more numbers that the inputs do not hold (a check in code). Otherwise the
-   run stops: the review found nothing the reviser could improve.
-3. The run also stops when a review has no major or moderate finding, or after
-   ``max_rounds``.
+2. ``whetstone.revise_document`` reviews it against the inputs, revises the
+   whole paper, and keeps a revision only when the gate passes (the code
+   checks, then a judge that reads both versions in both orders). It stops when
+   the review has no major or moderate finding, when a revision is not kept, or
+   after ``max_rounds``.
 
-Every version, review and comparison is written into *out*, and every step to
-``log.jsonl``, so a run can be read and measured afterwards. One model does
+The draft is written to ``draft.md``, each round to ``rounds/round-NN/``, the
+final paper to ``paper.md`` and the run to ``result.json``. One model does
 every job. Calls are sequential.
 """
 
@@ -19,48 +17,41 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
 from andamentum.core.agents import run_text
 from andamentum.whetstone import unmatched_numbers
 
-from ._log import RunLog
-from .project import PaperError, Project, read_project
-from .prompts import (
-    CRITERIA,
-    REVIEW_INSTRUCTIONS,
-    REVISE_INSTRUCTIONS,
-    WRITE_INSTRUCTIONS,
-)
+from .project import PaperError, read_project
+from .prompts import RULES, WRITE_INSTRUCTIONS
 
 DEFAULT_MAX_ROUNDS = 4
 
-StopReason = Literal["review_clean", "no_gain", "cap_reached"]
+Depth = Literal["quick", "standard", "deep"]
 
 
 class RoundRecord(BaseModel):
     round: int
-    findings: int  # major and moderate findings of the review
-    winner: Literal["a", "b", "tie"] | None  # a = the paper before, b = the revision
-    confidence: float | None
-    unmatched_before: int
-    unmatched_after: int | None
-    kept: bool
+    findings: int  # findings of the round's review
+    condition_holds: bool  # no major or moderate finding remained
+    kept: bool | None  # None when no revision was made
+    gate: dict[str, Any] | None  # the gate's record of the revision, as written
 
 
 class PaperResult(BaseModel):
     out: Path
     paper: Path  # the final version
-    stop_reason: StopReason
+    stop_reason: str  # condition_met, no_gain, cap_reached or unresolvable
+    reason: str
     rounds: list[RoundRecord]
-    open_findings: list[str]  # the last review's major and moderate findings
+    open_findings: list[str]  # the last review's findings, when it was not clean
     unmatched_numbers: list[str]  # numbers of the final paper not in the inputs
     seconds: float
 
     def summary_lines(self) -> list[str]:
-        kept = sum(r.kept for r in self.rounds)
+        kept = sum(bool(r.kept) for r in self.rounds)
         return [
             f"paper: {self.paper}",
             f"stop: {self.stop_reason} after {len(self.rounds)} round(s), "
@@ -69,79 +60,6 @@ class PaperResult(BaseModel):
             f"numbers not in the inputs: {len(self.unmatched_numbers)}",
             f"time: {self.seconds:.0f} s",
         ]
-
-
-async def _text(
-    prompt: str, *, model: str, instructions: str, step: str, log: RunLog
-) -> str:
-    """One plain-text model call (``core.agents.run_text``), logged.
-
-    Plain text and not a schema: a paper is long free text, and wrapping it in
-    a tool call or a JSON object only adds a way to fail. Errors raise, and so
-    does an answer cut at the output limit.
-    """
-    result = await run_text(prompt, model=model, instructions=instructions)
-    log.write(
-        step=step,
-        model=model,
-        seconds=result.seconds,
-        input_tokens=result.input_tokens,
-        output_tokens=result.output_tokens,
-        requests=result.requests,
-        chars=len(result.text),
-    )
-    return result.text.strip()
-
-
-async def _review(
-    paper: str, *, project: Project, model: str, log: RunLog, path: Path
-) -> list[str]:
-    """One call over the paper and the project data; findings are lines that
-    start with their severity, read by code (no schema)."""
-    text = await _text(
-        f"{project.as_prompt()}\n\n# PAPER\n\n{paper}",
-        model=model,
-        instructions=REVIEW_INSTRUCTIONS,
-        step="review",
-        log=log,
-    )
-    path.write_text(text, encoding="utf-8")
-    lines = [
-        line.strip().lstrip("-* ").strip()
-        for line in text.splitlines()
-        if line.strip().lstrip("-* ").lower().startswith(("[major]", "[moderate]"))
-    ]
-    log.write(step="review_findings", actionable=len(lines))
-    return lines
-
-
-async def _compare(
-    before: str, after: str, *, brief: str, model: str, log: RunLog, path: Path
-) -> tuple[Literal["a", "b", "tie"], float]:
-    from andamentum.llm_judge import judge_compare
-
-    start = time.monotonic()
-    result = await judge_compare(
-        before, after, criteria=CRITERIA, context=brief, model=model
-    )
-    path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
-    log.write(
-        step="compare",
-        model=model,
-        seconds=round(time.monotonic() - start, 1),
-        winner=result.winner,
-        confidence=result.confidence,
-        order_consistent=result.order_consistent,
-    )
-    return result.winner, result.confidence
-
-
-def _revise_prompt(project: Project, paper: str, findings: list[str]) -> str:
-    listed = "\n".join(f"- {line}" for line in findings)
-    return (
-        f"{project.as_prompt()}\n\n# CURRENT PAPER\n\n{paper}\n\n"
-        f"# REVIEWER FINDINGS\n\n{listed}"
-    )
 
 
 def _prepare(out: Path) -> None:
@@ -155,118 +73,71 @@ async def write_paper(
     *,
     out: str | Path,
     model: str,
+    depth: Depth = "standard",
     max_rounds: int = DEFAULT_MAX_ROUNDS,
     progress: Callable[[str], None] | None = None,
 ) -> PaperResult:
-    """Write a paper from *project* into the new folder *out* with *model*."""
+    """Write a paper from *project* into the new folder *out* with *model*.
+
+    *depth* is the review depth of the loop: ``quick``, ``standard`` or ``deep``.
+    """
+    from andamentum.whetstone import ReviewedDocument, RevisionSpec, revise_document
+
     say = progress or (lambda line: None)
     folder = Path(out)
     inputs = await read_project(project)
     _prepare(folder)
-    log = RunLog(folder / "log.jsonl")
     started = time.monotonic()
     sources = inputs.sources()
 
     say("draft: writing the whole paper")
-    paper = await _text(
-        inputs.as_prompt(),
-        model=model,
-        instructions=WRITE_INSTRUCTIONS,
-        step="draft",
-        log=log,
+    drafted = await run_text(
+        inputs.as_prompt(), model=model, instructions=WRITE_INSTRUCTIONS
     )
-    (folder / "paper-00.md").write_text(paper, encoding="utf-8")
+    draft = drafted.text.strip()
+    (folder / "draft.md").write_text(draft, encoding="utf-8")
 
-    rounds: list[RoundRecord] = []
-    open_findings: list[str] = []
-    stop: StopReason = "cap_reached"
-    for n in range(1, max_rounds + 1):
-        say(f"round {n}: review")
-        open_findings = await _review(
-            paper,
-            project=inputs,
+    # Text, never a path: a whole paper is far longer than a file name.
+    document = ReviewedDocument.from_markdown(draft)
+    try:
+        revision = await revise_document(
+            document,
             model=model,
-            log=log,
-            path=folder / f"review-{n:02d}.md",
+            sources=sources,
+            spec=RevisionSpec(check="structure", max_rounds=max_rounds),
+            instructions=RULES,
+            depth=depth,
+            confirm_own_draft=True,  # the authors' own draft
+            out=folder / "rounds",
+            progress=say,
         )
-        before = len(unmatched_numbers(paper, sources))
-        if not open_findings:
-            rounds.append(
-                RoundRecord(
-                    round=n,
-                    findings=0,
-                    winner=None,
-                    confidence=None,
-                    unmatched_before=before,
-                    unmatched_after=None,
-                    kept=False,
-                )
-            )
-            stop = "review_clean"
-            break
-        say(f"round {n}: revise ({len(open_findings)} findings)")
-        revised = await _text(
-            _revise_prompt(inputs, paper, open_findings),
-            model=model,
-            instructions=REVISE_INSTRUCTIONS,
-            step="revise",
-            log=log,
-        )
-        (folder / f"paper-{n:02d}.md").write_text(revised, encoding="utf-8")
-        after = len(unmatched_numbers(revised, sources))
-        say(f"round {n}: compare")
-        winner, confidence = await _compare(
-            paper,
-            revised,
-            brief=inputs.brief,
-            model=model,
-            log=log,
-            path=folder / f"compare-{n:02d}.json",
-        )
-        kept = winner == "b" and after <= before
-        rounds.append(
-            RoundRecord(
-                round=n,
-                findings=len(open_findings),
-                winner=winner,
-                confidence=confidence,
-                unmatched_before=before,
-                unmatched_after=after,
-                kept=kept,
-            )
-        )
-        log.write(
-            step="decision",
-            round=n,
-            kept=kept,
-            winner=winner,
-            unmatched_before=before,
-            unmatched_after=after,
-        )
-        say(
-            f"round {n}: {'kept' if kept else 'not kept'} "
-            f"(judge: {winner}, numbers not in inputs {before} -> {after})"
-        )
-        if not kept:
-            stop = "no_gain"
-            break
-        paper = revised
+    finally:
+        document.cleanup()
 
     final = folder / "paper.md"
-    final.write_text(paper, encoding="utf-8")
+    final.write_text(revision.text, encoding="utf-8")
     result = PaperResult(
         out=folder,
         paper=final,
-        stop_reason=stop,
-        rounds=rounds,
-        open_findings=open_findings,
-        unmatched_numbers=unmatched_numbers(paper, sources),
+        stop_reason=revision.stop,
+        reason=revision.reason,
+        rounds=[
+            RoundRecord(
+                round=r.round,
+                findings=len(r.review.findings),
+                condition_holds=r.condition_holds,
+                kept=None if r.gate is None else r.gate.kept,
+                gate=None if r.gate is None else r.gate.model_dump(mode="json"),
+            )
+            for r in revision.rounds
+        ],
+        open_findings=[f.title for f in revision.open_findings],
+        unmatched_numbers=unmatched_numbers(revision.text, sources),
         seconds=round(time.monotonic() - started, 1),
     )
     (folder / "result.json").write_text(
         result.model_dump_json(indent=2), encoding="utf-8"
     )
-    log.write(step="stop", reason=stop, rounds=len(rounds))
     return result
 
 

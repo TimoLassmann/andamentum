@@ -1,4 +1,4 @@
-"""andamentum.paper: the project read and the keep-only-gains loop."""
+"""andamentum.paper: the project read, the draft call and the hand-off to the revise loop."""
 
 from __future__ import annotations
 
@@ -10,6 +10,9 @@ import pytest
 
 import andamentum.paper as paper_package
 from andamentum.core.agents import TextResult
+from andamentum.whetstone import RevisionResult, RevisionSpec
+from andamentum.whetstone.revise import GateResult, RoundRecord, StoppedReason
+from andamentum.whetstone.schemas import ReviewResult
 from andamentum.paper import api, cli
 from andamentum.paper.project import ProjectError, read_project
 
@@ -65,127 +68,115 @@ def _answer(text: str) -> TextResult:
     )
 
 
-class Script:
-    """Stands in for the three model steps and records what they got."""
-
-    def __init__(self, *, reviews, winners, revisions):
-        self.reviews = list(reviews)
-        self.winners = list(winners)
-        self.revisions = list(revisions)
-        self.steps: list[str] = []
-
-    async def run_text(self, prompt, *, model, instructions):
-        if instructions == api.WRITE_INSTRUCTIONS:
-            self.steps.append("draft")
-            return _answer("# Apollo\n\nThe ratio was 2.63.\n")
-        if instructions == api.REVIEW_INSTRUCTIONS:
-            self.steps.append("review")
-            assert "# TABLE results/yield.csv" in prompt and "# PAPER" in prompt
-            return _answer("\n".join(self.reviews.pop(0)))
-        assert instructions == api.REVISE_INSTRUCTIONS
-        self.steps.append("revise")
-        assert "# REVIEWER FINDINGS" in prompt and "# CURRENT PAPER" in prompt
-        return _answer(self.revisions.pop(0))
-
-    async def compare(self, before, after, *, brief, model, log, path):
-        self.steps.append("compare")
-        path.write_text("{}")
-        return self.winners.pop(0), 0.8
-
-
-async def test_the_single_review_reads_severity_lines_and_sees_the_data(
-    tmp_path, monkeypatch
-):
-    seen: dict[str, str] = {}
-
-    async def fake(prompt, *, model, instructions):
-        seen["prompt"] = prompt
-        assert instructions == api.REVIEW_INSTRUCTIONS
-        return _answer(
-            "[major] The ratio 2.71 is not in the table, 'ratio was 2.71', use 2.63\n"
-            "- [moderate] Methods omit the sites\n[minor] Title is long\nnoise"
-        )
-
-    monkeypatch.setattr(api, "run_text", fake)
-    project = await read_project(_project(tmp_path))
-    out = tmp_path / "r.md"
-    lines = await api._review(
-        "# A", project=project, model="m", log=api.RunLog(tmp_path / "l"), path=out
+def _gate(kept: bool) -> GateResult:
+    return GateResult(
+        kept=kept,
+        reason="kept" if kept else "judge",
+        counts_before={"numbers": 0},
+        counts_after={"numbers": 0},
+        words_before=5,
+        words_after=9,
+        judge_winner="b" if kept else "a",
     )
-    logged = json.loads((tmp_path / "l").read_text().splitlines()[0])
-    assert logged["step"] == "review" and logged["model"] == "m"
-    assert (logged["input_tokens"], logged["output_tokens"]) == (120, 40)
-    assert (logged["requests"], logged["seconds"]) == (1, 0.5)
-    assert [line[:10] for line in lines] == ["[major] Th", "[moderate]"]
-    assert "# TABLE results/yield.csv" in seen["prompt"] and "# PAPER" in seen["prompt"]
-    assert out.read_text().startswith("[major]")
+
+
+def _revision(
+    *,
+    stop: StoppedReason = "condition_met",
+    text="# Apollo\n\nNorth ratio 2.63.",
+    rounds=(),
+):
+    return RevisionResult(
+        spec=RevisionSpec(check="structure"),
+        first_text="# Apollo",
+        text=text,
+        stop=stop,
+        reason="no major or moderate problems remain",
+        rounds=list(rounds),
+        edits=[],
+        unhandled=[],
+        open_findings=[],
+        left_for_authors=[],
+    )
+
+
+def _round(n, *, gate=None, holds=False):
+    return RoundRecord(
+        round=n,
+        review=ReviewResult(),
+        quotes_dropped=0,
+        condition_holds=holds,
+        condition_reason="",
+        gate=gate,
+    )
 
 
 @pytest.fixture
-def script(monkeypatch):
-    def install(**kw):
-        s = Script(**kw)
-        monkeypatch.setattr(api, "run_text", s.run_text)
-        monkeypatch.setattr(api, "_compare", s.compare)
-        return s
+def stubbed(monkeypatch):
+    """The draft call and the loop, stubbed; records what each got."""
+    seen: dict = {}
 
-    return install
+    async def fake_text(prompt, *, model, instructions):
+        seen["draft_prompt"] = prompt
+        seen["draft_instructions"] = instructions
+        return _answer("# Apollo\n\nThe ratio was 2.63.\n")
 
+    async def fake_loop(document, **kwargs):
+        seen["document"] = document
+        seen["kwargs"] = kwargs
+        return seen["result"]
 
-async def test_a_better_revision_is_kept_and_a_clean_review_stops(tmp_path, script):
-    s = script(
-        reviews=[["[major] Vague: say which sites"], []],
-        winners=["b"],
-        revisions=["# Apollo\n\nAt the north site the ratio was 2.63."],
-    )
-    result = await api.write_paper(_project(tmp_path), out=tmp_path / "out", model="m")
-    assert s.steps == ["draft", "review", "revise", "compare", "review"]
-    assert result.stop_reason == "review_clean"
-    assert [r.kept for r in result.rounds] == [True, False]
-    assert "north site" in result.paper.read_text()
-    assert (tmp_path / "out" / "paper-00.md").is_file()
-    steps = [
-        json.loads(line)["step"] for line in (tmp_path / "out" / "log.jsonl").open()
-    ]
-    assert steps[-1] == "stop" and "decision" in steps
+    monkeypatch.setattr(api, "run_text", fake_text)
+    monkeypatch.setattr("andamentum.whetstone.revise_document", fake_loop)
+    return seen
 
 
-async def test_a_revision_the_judge_does_not_prefer_is_dropped(tmp_path, script):
-    script(reviews=[["[moderate] x"]], winners=["a"], revisions=["# Apollo\n\nWorse."])
-    result = await api.write_paper(_project(tmp_path), out=tmp_path / "out", model="m")
-    assert result.stop_reason == "no_gain"
-    assert result.paper.read_text() == "# Apollo\n\nThe ratio was 2.63."
-
-
-async def test_a_revision_with_more_invented_numbers_is_dropped(tmp_path, script):
-    script(
-        reviews=[["[major] add effect sizes"]],
-        winners=["b"],
-        revisions=["# Apollo\n\nThe ratio was 2.63, up 41.7% on 3.88."],
-    )
-    result = await api.write_paper(_project(tmp_path), out=tmp_path / "out", model="m")
-    assert result.rounds[0].unmatched_after == 2 and not result.rounds[0].kept
-    assert result.stop_reason == "no_gain"
-
-
-async def test_the_cap_ends_a_run_that_keeps_improving(tmp_path, script):
-    script(
-        reviews=[["[major] a"], ["[major] b"]],
-        winners=["b", "b"],
-        revisions=["# A\n\nOne.", "# A\n\nTwo."],
+async def test_the_draft_holds_every_source_and_goes_to_the_loop(tmp_path, stubbed):
+    stubbed["result"] = _revision(
+        rounds=[_round(1, gate=_gate(True)), _round(2, holds=True)]
     )
     result = await api.write_paper(
-        _project(tmp_path),
-        out=tmp_path / "out",
-        model="m",
-        max_rounds=2,
+        _project(tmp_path), out=tmp_path / "out", model="m", depth="quick"
     )
-    assert result.stop_reason == "cap_reached" and len(result.rounds) == 2
+    prompt = stubbed["draft_prompt"]
+    assert "Does SaltLog predict yield?" in prompt
+    assert "Jane Doe sampled 14 rivers." in prompt and "north,2.6312" in prompt
+    assert stubbed["draft_instructions"] == api.WRITE_INSTRUCTIONS
+    assert stubbed["document"].text.startswith("Apollo")
+    assert "The ratio was 2.63." in stubbed["document"].text
+    kw = stubbed["kwargs"]
+    assert kw["depth"] == "quick" and kw["model"] == "m"
+    assert [s.name for s in kw["sources"]] == [
+        "brief.md",
+        "sources/notes.md",
+        "results/yield.csv",
+    ]
+    assert "[CITE:" in kw["instructions"] and "[TO FILL:" in kw["instructions"]
+    assert kw["spec"].check == "structure" and kw["spec"].max_rounds == 4
+    assert kw["out"] == tmp_path / "out" / "rounds"
+    assert (tmp_path / "out" / "draft.md").is_file()
+    assert result.paper.read_text() == "# Apollo\n\nNorth ratio 2.63."
+    assert result.stop_reason == "condition_met"
+    assert [r.kept for r in result.rounds] == [True, None]
 
 
-async def test_a_cut_draft_stops_the_run_and_no_paper_is_written(
-    tmp_path, monkeypatch
-):
+async def test_result_json_lists_rounds_and_gate_records(tmp_path, stubbed):
+    stubbed["result"] = _revision(
+        stop="no_gain",
+        text="# Apollo\n\nThe ratio was 2.63, up 41.7%.",
+        rounds=[_round(1, gate=_gate(False))],
+    )
+    result = await api.write_paper(_project(tmp_path), out=tmp_path / "out", model="m")
+    saved = json.loads((tmp_path / "out" / "result.json").read_text())
+    assert saved["stop_reason"] == "no_gain"
+    assert saved["rounds"][0]["gate"]["reason"] == "judge"
+    assert saved["rounds"][0]["kept"] is False
+    assert result.unmatched_numbers == ["41.7"] or "41.7" in " ".join(
+        result.unmatched_numbers
+    )
+
+
+async def test_a_cut_draft_stops_the_run_and_no_paper_is_written(tmp_path, monkeypatch):
     from andamentum.core.agents import TextCutError
 
     async def cut(prompt, *, model, instructions):
@@ -195,24 +186,7 @@ async def test_a_cut_draft_stops_the_run_and_no_paper_is_written(
     out = tmp_path / "out"
     with pytest.raises(TextCutError):
         await api.write_paper(_project(tmp_path), out=out, model="m")
-    assert not list(out.glob("paper*.md"))
-
-
-async def test_a_cut_revision_stops_the_run_and_is_not_kept(tmp_path, monkeypatch):
-    from andamentum.core.agents import TextCutError
-
-    async def fake(prompt, *, model, instructions):
-        if instructions == api.WRITE_INSTRUCTIONS:
-            return _answer("# Apollo\n\nThe ratio was 2.63.\n")
-        if instructions == api.REVIEW_INSTRUCTIONS:
-            return _answer("[major] Vague: say which sites")
-        raise TextCutError("the model stopped at 50 tokens")
-
-    monkeypatch.setattr(api, "run_text", fake)
-    out = tmp_path / "out"
-    with pytest.raises(TextCutError):
-        await api.write_paper(_project(tmp_path), out=out, model="m")
-    assert [p.name for p in out.glob("paper*.md")] == ["paper-00.md"]
+    assert not list(out.glob("*.md"))
 
 
 def test_a_cut_answer_exits_4(tmp_path, monkeypatch, capsys):
@@ -243,12 +217,20 @@ def test_a_missing_project_exits_3(tmp_path, capsys):
     assert code == 3 and "does not exist" in capsys.readouterr().err
 
 
+def test_depth_is_a_flag_with_three_values_and_there_is_no_review_flag():
+    parser = cli.build_parser()
+    assert parser.parse_args(["p", "-o", "o", "--model", "m"]).depth == "standard"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["p", "-o", "o", "--model", "m", "--depth", "x"])
+    with pytest.raises(SystemExit):
+        parser.parse_args(["p", "-o", "o", "--model", "m", "--review", "single"])
+
+
 # ── layering ─────────────────────────────────────────────────────────────
 
 ALLOWED = {
     "andamentum.core",
     "andamentum.whetstone",
-    "andamentum.llm_judge",
     "andamentum.harvest",
     "andamentum",
 }
@@ -261,5 +243,5 @@ def test_paper_uses_only_the_public_names_of_its_neighbours():
                 if node.module.startswith("andamentum"):
                     top = ".".join(node.module.split(".")[:2])
                     assert top in ALLOWED, (path.name, node.module)
-                    if top in {"andamentum.whetstone", "andamentum.llm_judge"}:
+                    if top in {"andamentum.whetstone"}:
                         assert node.module == top, (path.name, node.module)

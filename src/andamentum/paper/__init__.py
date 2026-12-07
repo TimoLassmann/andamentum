@@ -3,10 +3,9 @@
 ``await write_paper("apollo-study", out="apollo-paper", model=M)`` reads
 ``apollo-study/brief.md`` (the description of the work), the notes in
 ``sources/`` and the result tables in ``results/``. One call writes the whole
-paper from all of them; then each round one call reviews the paper against
-the project data, one call revises the whole paper, and a judge compares the
-two versions: the revision is kept only when it is better. The command line is
-``andamentum-paper``.
+paper from all of them; then the one revise loop of ``whetstone`` reviews it
+against the project data and rewrites it, keeping a revision only when its
+gate passes. The command line is ``andamentum-paper``.
 
 Public names resolve lazily so that importing the package stays cheap.
 """
