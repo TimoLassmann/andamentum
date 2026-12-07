@@ -801,14 +801,18 @@ def arm(name: str) -> Callable[[Arm], Arm]:
 
 @arm("old")
 async def arm_old(path: Path, sources: dict[str, str], *, model: str) -> dict[str, Any]:
-    """Today's ``whetstone.review_document`` at its defaults. It takes no sources.
+    """Today's ``whetstone.review_document`` with the editor off. It takes no sources.
 
-    ``confirm_own_draft`` is the one argument set: these are other people's
-    papers, and the reviewer refuses text that looks like review material.
+    The new reviewer makes no edits, so the old one makes none either and the
+    bar compares requests and seconds of the review alone. ``confirm_own_draft``
+    is set because these are other people's papers, and the reviewer refuses
+    text that looks like review material.
     """
     from andamentum.whetstone import review_document
 
-    result = await review_document(str(path), model=model, confirm_own_draft=True)
+    result = await review_document(
+        str(path), model=model, confirm_own_draft=True, editor=False
+    )
     seen: dict[str, Any] = {f.id: f for f in [*result.findings, *result.deterministic_findings]}
     findings = [
         {"title": f.title, "severity": f.severity, "source": f.source,
@@ -818,6 +822,40 @@ async def arm_old(path: Path, sources: dict[str, str], *, model: str) -> dict[st
     return {"findings": findings, "llm_calls": result.metrics.llm_calls,
             "failed_criteria": len(result.failed_criteria), "degraded": result.degraded,
             "edits": len(result.edits)}  # fmt: skip
+
+
+def _new_arm(depth: str) -> Arm:
+    async def run(path: Path, sources: dict[str, str], *, model: str) -> dict[str, Any]:
+        """The new reviewer at one depth, with the sources of the document when it has any."""
+        from andamentum.whetstone import Source, open_source
+        from andamentum.whetstone.pipeline.criteria import criterion_set_for
+        from andamentum.whetstone.review import review_text
+
+        document = await open_source(str(path))
+        try:
+            result = await review_text(
+                document, model=model, sources=[Source(n, t) for n, t in sources.items()],
+                criteria=criterion_set_for("academic"), depth=depth,  # type: ignore[arg-type]
+            )  # fmt: skip
+        finally:
+            document.cleanup()
+        findings = [
+            {"title": f.title, "severity": f.severity, "source": f.source,
+             "text": f"{f.title}\n{f.rationale}\n{f.fix}",
+             "quotes": [q.text for q in f.quotes if not q.source]}
+            for f in result.findings
+        ]  # fmt: skip
+        m = result.metrics
+        return {"findings": findings, "llm_calls": m.llm_calls,
+                "failed_criteria": len(result.failed_criteria), "degraded": result.degraded,
+                "quotes_unanchored": m.quotes_unanchored, "quotes_repaired": m.quotes_repaired,
+                "quotes_dropped": m.quotes_dropped}  # fmt: skip
+
+    return run
+
+
+for _depth in ("quick", "standard", "deep"):
+    ARMS[f"new-{_depth}"] = _new_arm(_depth)
 
 
 def locate_quotes(findings: list[dict[str, Any]], text: str) -> None:

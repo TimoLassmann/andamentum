@@ -221,11 +221,11 @@ def test_review_score_report_and_resume(data: Path, tmp_path: Path, monkeypatch:
 
 def test_unknown_arm_or_system_is_a_usage_error_and_missing_data_is_exit_3(data: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     plant(data, tmp_path / "p")
-    for name in ("new-standard", "nonsense"):
+    for name in ("new-turbo", "nonsense"):
         assert bench.main(["review", "--planted", str(tmp_path / "p"), "--arm", name, "--model", "m", "-o", str(tmp_path / "r")]) == 2
     assert bench.main(["write", "--tier", "smoke", "--system", "loop", "--model", "m", "--data", str(data), "-o", str(tmp_path / "w")]) == 2
     assert "unknown system 'loop'; registered: single" in capsys.readouterr().err
-    assert set(bench.ARMS) == {"old"} and set(bench.SYSTEMS) == {"single"}
+    assert set(bench.ARMS) == {"old", "new-quick", "new-standard", "new-deep"} and set(bench.SYSTEMS) == {"single"}
     assert bench.main(["plant", "--tier", "smoke", "--seed", "1", "--data", str(tmp_path / "none"), "-o", str(tmp_path / "x")]) == 3
     assert bench.main(["score", str(tmp_path / "none")]) == 3
     assert bench.main(["report", str(tmp_path)]) == 3

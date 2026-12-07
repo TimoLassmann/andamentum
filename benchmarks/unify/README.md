@@ -51,11 +51,11 @@ Two registries in `bench.py`. Add one with the decorator; nothing else changes.
 
 | Name | What |
 |---|---|
-| arm `old` | `andamentum.whetstone.review_document` at its defaults (the editor included), with `confirm_own_draft=True` because these are other people's papers. It takes no sources. |
+| arm `old` | `andamentum.whetstone.review_document` with the editor off, with `confirm_own_draft=True` because these are other people's papers. It takes no sources. |
 | system `single` | one plain call with the paper writer's instructions over the idea, the experimental log and the figure captions |
 
-The arms `new-quick`, `new-standard`, `new-deep` and the system `loop` are registered
-when the code they call exists. Round-against-round comparison and the loop bar come
+The arms `new-quick`, `new-standard` and `new-deep` call `andamentum.whetstone.review.review_text` at that depth with the document's sources. The system `loop` is registered
+when the code it calls exists. Round-against-round comparison and the loop bar come
 with `loop`.
 
 ## Documents
