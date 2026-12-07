@@ -1677,6 +1677,7 @@ async def _review_and_write(
                 document_type=args.document_type,
                 confirm_own_draft=args.confirm_own_draft,
                 decision_model=decision_model,
+                word_output=any(o.suffix.lower() == ".docx" for o in args.out),
                 progress=(lambda line: console.print(f"[dim]{line}[/dim]"))
                 if args.verbose
                 else None,

@@ -344,16 +344,56 @@ async def test_sources_and_findings_reach_the_reviser(tmp_path: Path) -> None:
     assert mock.await_args_list[-1].kwargs["context"].count('<source name="table.csv">') == 1
 
 
+async def test_the_loop_passes_length_slack_to_the_gate_and_the_prompt(
+    tmp_path: Path,
+) -> None:
+    path = _docx(tmp_path / "draft.docx")
+    stub = reviser(("earns its place", "earns its place " + "and more " * 8))
+    result = await run(path, stub, Script([_finding()]), judge("b"), length_slack=0.1)
+    assert result.rounds[0].gate.reason == "length"  # type: ignore[union-attr]
+    match = re.search(
+        r"is (\d+) words now\. The revision must be between (\d+) and (\d+)",
+        stub.calls[0][0],
+    )
+    assert match
+    now, low, high = map(int, match.groups())
+    assert (low, high) == (round(now * 0.9), round(now * 1.1))
+
+
+async def test_a_judge_win_in_one_order_only_stops_with_its_own_reason(
+    tmp_path: Path,
+) -> None:
+    path = _docx(tmp_path / "draft.docx")
+    mock = AsyncMock(
+        return_value=SimpleNamespace(winner="b", confidence=0.5, order_consistent=False)
+    )
+    stub = reviser(("earns its place", "improves the fit of the model"))
+    result = await run(path, stub, Script([_finding()]), mock)
+    assert result.stop == "no_gain" and result.text == result.first_text
+    assert result.rounds[0].gate.reason == "judge_order"  # type: ignore[union-attr]
+    assert "judge_order" in result.reason
+
+
+async def test_a_word_output_forbids_new_headings_for_a_markdown_input() -> None:
+    text = f"# Methods\n\n{ORIGINAL}\n\n{SECOND}\n"
+    plain = reviser(("earns", "earned"))
+    await run(text, plain, Script([_finding()], []), judge())
+    assert "is for a Word file" not in plain.calls[0][0]
+    word = reviser(("earns", "earned"))
+    await run(text, word, Script([_finding()], []), judge(), word_output=True)
+    assert "is for a Word file" in word.calls[0][0]
+
+
 async def test_a_word_input_forbids_new_headings_and_a_markdown_input_does_not(
     tmp_path: Path,
 ) -> None:
     word = reviser(("earns its place", "improves the fit of the model"))
     await run(_docx(tmp_path / "w.docx"), word, Script([_finding()], []), judge())
-    assert "came from a Word file" in word.calls[0][0]
+    assert "is for a Word file" in word.calls[0][0]
     markdown = reviser(("earns", "earned"))
     text = f"# Methods\n\n{ORIGINAL}\n\n{SECOND}\n"
     await run(text, markdown, Script([_finding()], []), judge())
-    assert "came from a Word file" not in markdown.calls[0][0]
+    assert "is for a Word file" not in markdown.calls[0][0]
 
 
 async def test_extra_findings_reach_the_review_and_the_reviser(tmp_path: Path) -> None:

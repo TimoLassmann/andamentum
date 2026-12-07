@@ -39,7 +39,7 @@ from ..sources import Source
 from .checks import CHECKS, Check
 from .conditions import extra_criteria, holds, read_condition
 from .diff import diff_word_text
-from .gate import GateResult, gate
+from .gate import LENGTH_SLACK, GateResult, gate
 from .reviser import revise_text
 from .spec import RevisionSpec
 from .word_text import read_word_text
@@ -133,6 +133,8 @@ async def revise_document(
     instructions: str = "",
     target_words: tuple[int, int] | None = None,
     judge_model: str | None = None,
+    length_slack: float = LENGTH_SLACK,
+    word_output: bool = False,
     extra_findings: Callable[[str], Awaitable[list[Finding]]] | None = None,
     extra_checks: Sequence[Check] = (),
     decision_model: DecisionModel | None = None,
@@ -148,8 +150,11 @@ async def revise_document(
     the draft was written from: the reviewer, the reviser and the judge read them.
     *instructions* are the writer's own rules, which the reviser keeps.
     *target_words* is the length the revision must have; without it a revision
-    may be 25% longer or shorter than the text before. *judge_model* is the
-    model of the gate's judge (``None``: *model*). *extra_findings* is called
+    may be 50% longer or shorter than the text before. *judge_model* is the
+    model of the gate's judge (``None``: *model*). *length_slack* is the share a
+    revision may differ in length when there is no *target_words*. *word_output* says a
+    ``.docx`` will be written from the result, so the reviser is held to what a Word
+    file can carry (as it is for a Word input). *extra_findings* is called
     with each round's text and adds findings to its review; *extra_checks* are
     counters that a revision must not raise, beside the numbers, intervals and
     placeholders. *out* is a folder that gets one sub-folder per round (the
@@ -168,7 +173,8 @@ async def revise_document(
             depth=depth, reviewer=reviewer, document_type=document_type,
             guidelines_text=guidelines_text, confirm_own_draft=confirm_own_draft,
             instructions=instructions, target_words=target_words,
-            judge_model=judge_model or model, extra_findings=extra_findings,
+            judge_model=judge_model or model, length_slack=length_slack,
+            word_output=word_output, extra_findings=extra_findings,
             extra_checks=extra_checks, decision_model=decision_model,
             max_output_tokens=max_output_tokens, out=out, progress=progress,
         )  # fmt: skip
@@ -192,6 +198,8 @@ async def _revise(
     instructions: str,
     target_words: tuple[int, int] | None,
     judge_model: str,
+    length_slack: float,
+    word_output: bool,
     extra_findings: Callable[[str], Awaitable[list[Finding]]] | None,
     extra_checks: Sequence[Check],
     decision_model: DecisionModel | None,
@@ -211,7 +219,7 @@ async def _revise(
     word_text = read_word_text(opened.docx_path)
     first_text = word_text.text
     text = first_text
-    word_input = not opened.docx_is_temp
+    word_input = word_output or not opened.docx_is_temp
     rounds: list[RoundRecord] = []
     last_review = ReviewResult()
     stop: StoppedReason
@@ -273,13 +281,14 @@ async def _revise(
             say(f"round {number}: revise ({len(review.findings)} findings)")
             revision = await revise_text(
                 text, review.findings, model=model, sources=sources,
-                word_input=word_input, rules=instructions,
+                word_input=word_input, length_slack=length_slack, rules=instructions,
                 target_words=target_words, max_output_tokens=max_output_tokens,
             )  # fmt: skip
             say(f"round {number}: gate")
             verdict = await gate(
                 text, revision.text, sources=sources, judge_model=judge_model,
                 target_words=target_words, extra_checks=extra_checks,
+                length_slack=length_slack,
             )  # fmt: skip
             record = record.model_copy(
                 update={

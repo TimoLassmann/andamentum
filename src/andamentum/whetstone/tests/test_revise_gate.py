@@ -108,15 +108,27 @@ async def test_two_checks_with_one_name_are_refused() -> None:
         await gate(BEFORE, GOOD, sources=SOURCES, judge_model="j", extra_checks=[twin])
 
 
-async def test_refused_for_length_without_a_target_beyond_25_percent() -> None:
+async def test_refused_for_length_without_a_target_beyond_the_slack() -> None:
+    from andamentum.whetstone.revise import LENGTH_SLACK
+
+    assert LENGTH_SLACK == 0.5
     mock = judge("b")
     short = "The Apollo service logged salt readings in the north mine."
     result = await run(short, mock)
     assert not result.kept and result.reason == "length"
     assert (result.words_before, result.words_after) == (28, 10)
     mock.assert_not_called()
-    # 25% shorter is inside
-    assert (await run(" ".join(BEFORE.split()[:22]), judge("b"))).reason != "length"
+    # 40% longer is inside the default; 60% longer is not
+    inside = BEFORE + " " + " ".join(["more"] * 11)
+    assert (await run(inside, judge("b"))).reason == "kept"
+    outside = BEFORE + " " + " ".join(["more"] * 17)
+    assert (await run(outside, judge("b"))).reason == "length"
+
+
+async def test_length_slack_is_an_argument_of_the_gate() -> None:
+    longer = GOOD + " " + " ".join(["more"] * 8)  # 14 words more
+    assert (await run(longer, judge("b"), length_slack=0.25)).reason == "length"
+    assert (await run(longer, judge("b"), length_slack=0.5)).kept
 
 
 async def test_a_target_replaces_the_share_of_the_text_before() -> None:
@@ -138,6 +150,13 @@ async def test_a_tie_is_not_kept() -> None:
     result = await run(GOOD, judge("tie", consistent=False))
     assert not result.kept and result.reason == "judge"
     assert (result.judge_winner, result.order_consistent) == ("tie", False)
+
+
+async def test_a_win_in_one_order_only_counts_as_a_tie() -> None:
+    result = await run(GOOD, judge("b", consistent=False))
+    assert not result.kept and result.reason == "judge_order"
+    assert "one order only" in result.detail
+    assert (result.judge_winner, result.order_consistent) == ("b", False)
 
 
 async def test_the_same_text_is_refused_without_the_judge() -> None:

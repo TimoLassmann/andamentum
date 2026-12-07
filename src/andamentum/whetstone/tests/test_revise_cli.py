@@ -403,6 +403,31 @@ async def _clean() -> ReviewResult:
     return ReviewResult()
 
 
+@pytest.mark.parametrize(
+    ("outputs", "word_output"),
+    [(["r.md"], False), (["r.md", "r.HTML"], False), (["r.md", "r.docx"], True)],
+)
+async def test_the_cli_says_whether_a_docx_is_among_the_outputs(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, outputs: list[str], word_output: bool
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake_revise(_document: Any, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr("andamentum.whetstone.revise.revise_document", fake_revise)
+    source = tmp_path / "draft.md"
+    source.write_text("# T\n\nSome text.\n")
+    argv = ["revise", str(source), "--model", "stub:none", "--until-clean", "structure",
+            "--no-references"]  # fmt: skip
+    for name in outputs:
+        argv += ["-o", str(tmp_path / name)]
+    with pytest.raises(SystemExit):
+        await _run(argv)
+    assert seen["word_output"] is word_output
+
+
 async def test_until_text_becomes_a_criterion_of_the_review(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

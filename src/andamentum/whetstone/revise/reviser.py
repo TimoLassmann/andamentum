@@ -39,7 +39,7 @@ neither gives.
 """
 
 _WORD_RULES = """\
-- The text came from a Word file. Do not add a heading, change a heading's level, turn a \
+- The text is for a Word file. Do not add a heading, change a heading's level, turn a \
 heading into a paragraph or the other way round, and do not add, remove or reshape a \
 table (the same rows and the same cells in each). A table cell may change its words. \
 Changes of these kinds cannot be carried into the file.\
@@ -72,14 +72,15 @@ def instructions(
     *,
     word_input: bool,
     words_now: int,
+    length_slack: float = LENGTH_SLACK,
     rules: str = "",
     target_words: tuple[int, int] | None = None,
 ) -> str:
     parts = [_RULES + ("\n" + _WORD_RULES if word_input else "")]
     # The gate refuses a length outside this range, so the reviser is told it.
     low, high = target_words or (
-        round(words_now * (1 - LENGTH_SLACK)),
-        round(words_now * (1 + LENGTH_SLACK)),
+        round(words_now * (1 - length_slack)),
+        round(words_now * (1 + length_slack)),
     )
     parts.append(
         f"The document is {words_now} words now. The revision must be between {low} "
@@ -107,6 +108,7 @@ async def revise_text(
     model: Any,
     sources: Sequence[Source],
     word_input: bool,
+    length_slack: float = LENGTH_SLACK,
     rules: str = "",
     target_words: tuple[int, int] | None = None,
     max_output_tokens: int = 32_000,
@@ -118,6 +120,7 @@ async def revise_text(
         instructions=instructions(
             word_input=word_input,
             words_now=words(text),
+            length_slack=length_slack,
             rules=rules,
             target_words=target_words,
         ),

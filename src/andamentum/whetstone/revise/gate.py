@@ -4,14 +4,14 @@ Code first, cheapest first, and no model is called for what code can refuse:
 
 1. the text is not the same text;
 2. the length is inside ``target_words``, or, with no target, within a share
-   (:data:`LENGTH_SLACK`) of the text before;
+   (:data:`LENGTH_SLACK`) of the text before (``target_words`` alone decides when given);
 3. every counter of :data:`~andamentum.whetstone.revise.checks.CHECKS` and of the
    caller's own checks is no higher than it was (a revision may leave a problem
    in place; it may not add one).
 
 Only then ``llm_judge.judge_compare(before, after, ...)`` reads both texts, in
 both orders, with the sources as its context. The revision is kept only when
-the judge prefers it; a tie is not kept.
+the judge prefers it in both orders; a tie, or a win in one order only, is not kept.
 """
 
 from __future__ import annotations
@@ -28,7 +28,8 @@ if TYPE_CHECKING:
     from andamentum.llm_judge import Criterion as JudgeCriterion
 
 #: With no ``target_words``, the revision may be this share longer or shorter.
-LENGTH_SLACK = 0.25
+#: A first rewrite that answers findings grows, so the share is wide.
+LENGTH_SLACK = 0.5
 
 _JUDGE_CONTEXT = "The task was to write the document from these inputs:"
 
@@ -41,6 +42,7 @@ GateReason = Literal[
     "placeholders",
     "extra",
     "judge",
+    "judge_order",
 ]
 
 
@@ -153,6 +155,14 @@ async def gate(
         "judge_confidence": verdict.confidence,
         "order_consistent": verdict.order_consistent,
     }
+    if verdict.winner == "b" and not verdict.order_consistent:
+        return GateResult(
+            kept=False,
+            reason="judge_order",
+            detail="the judge preferred the revision in one order only; counted as a tie",
+            **base,
+            **judged,
+        )
     if verdict.winner == "b":
         return GateResult(kept=True, reason="kept", **base, **judged)
     return GateResult(
