@@ -39,7 +39,7 @@ HERE = Path(__file__).resolve().parent
 MANIFEST = HERE / "manifest.json"
 SETS = ("ai_scientist", "paperaudit", "paperwritingbench")
 TIERS = ("smoke", "dev", "holdout")
-DOCS_AT_ONCE = 2  # documents reviewed or written at the same time
+DOCS_AT_ONCE = 3  # documents reviewed or written at the same time
 JUDGE_CALLS_AT_ONCE = 4
 QUOTE_LIMIT = 400  # a longer quote does not count for recall
 PLANTS_PER_DOC = 5
@@ -864,23 +864,33 @@ for _depth in ("quick", "standard", "deep"):
     ARMS[f"new-{_depth}"] = _new_arm(_depth)
 
 
+# The reviewer reads a projection of the file (blank lines collapse), so its
+# offsets drift from the file's by up to a few hundred characters.
+OFFSET_DRIFT = 2000
+
+
 def locate_quotes(findings: list[dict[str, Any]], text: str) -> None:
     """Replace each quote by ``{"text", "chars", "start", "end"}`` in *text*.
 
-    A quote that comes as a dict with offsets (the reviewer's own) keeps them; a
-    quote that is a plain string (an arm that gives none) is looked up, and its
-    offsets are ``None`` when it is not found.
+    A quote that comes as a dict carries the reviewer's offsets in its own
+    text. Those are not the file's, so the quote is looked up in the file near
+    them (then anywhere); a plain-string quote is looked up anywhere. Offsets
+    are ``None`` when the quote is not found.
     """
     from andamentum.core.text_match import find_span
 
     for finding in findings:
         spans = []
         for quote in finding.pop("quotes"):
+            hint = None
             if isinstance(quote, dict):
-                spans.append({"text": quote["text"], "chars": len(quote["text"]),
-                              "start": quote["start"], "end": quote["end"]})  # fmt: skip
-                continue
-            match = find_span(quote, text) if quote.strip() else None
+                hint, quote = quote["start"], quote["text"]
+            match = None
+            if quote.strip():
+                if hint is not None:
+                    window = (max(0, hint - OFFSET_DRIFT), min(len(text), hint + OFFSET_DRIFT))
+                    match = find_span(quote, text, within=window)
+                match = match or find_span(quote, text)
             spans.append({"text": quote, "chars": len(quote),
                           "start": match.start if match else None,
                           "end": match.end if match else None})  # fmt: skip

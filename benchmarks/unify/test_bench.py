@@ -345,11 +345,13 @@ def test_control_characters_of_a_parsed_paper_become_spaces() -> None:
     assert bench._CONTROL.sub(" ", text) == "a b c\td\ne"
 
 
-def test_a_quote_with_offsets_keeps_them_and_a_plain_quote_is_looked_up() -> None:
-    text = "Alpha beta gamma delta."
-    findings = [{"quotes": [{"text": "gamma", "start": 0, "end": 5}, "beta gamma", "not there"]}]
+def test_a_quote_with_offsets_is_looked_up_near_them_and_a_plain_quote_anywhere() -> None:
+    text = "gamma one.\n" + "x" * 5000 + "\nAlpha beta gamma delta."
+    at = text.rindex("gamma")
+    # the reviewer's offsets are off by 40: the repeated word is found near them
+    findings = [{"quotes": [{"text": "gamma", "start": at - 40, "end": at - 35}, "beta gamma", "not there"]}]
     bench.locate_quotes(findings, text)
     first, second, third = findings[0]["quotes"]
-    assert first == {"text": "gamma", "chars": 5, "start": 0, "end": 5}  # the reviewer's offsets, not relocated
-    assert (second["text"], second["start"], second["end"]) == ("beta gamma", 6, 16)
+    assert first == {"text": "gamma", "chars": 5, "start": at, "end": at + 5}
+    assert (second["text"], second["start"]) == ("beta gamma", text.index("beta"))
     assert (third["text"], third["start"]) == ("not there", None)
