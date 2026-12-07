@@ -1,4 +1,4 @@
-"""andamentum.paper: the project read, the number check, the keep-only-gains loop."""
+"""andamentum.paper: the project read and the keep-only-gains loop."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import pytest
 import andamentum.paper as paper_package
 from andamentum.core.agents import TextResult
 from andamentum.paper import api, cli
-from andamentum.paper.numbers import unmatched_numbers
 from andamentum.paper.project import ProjectError, read_project
 
 PACKAGE = Path(paper_package.__file__).parent
@@ -40,46 +39,21 @@ async def test_every_file_is_read_and_labelled(tmp_path):
     assert "# TABLE results/yield.csv" in prompt and "north,2.6312" in prompt
 
 
+async def test_every_input_is_a_named_source(tmp_path):
+    project = await read_project(_project(tmp_path))
+    sources = project.sources()
+    assert [s.name for s in sources] == [
+        "brief.md",
+        "sources/notes.md",
+        "results/yield.csv",
+    ]
+    assert "SaltLog" in sources[0].text and "north,2.6312" in sources[2].text
+
+
 async def test_a_missing_brief_is_a_project_error(tmp_path):
     (tmp_path / "empty").mkdir()
     with pytest.raises(ProjectError, match="brief is required"):
         await read_project(tmp_path / "empty")
-
-
-# ── the number check ─────────────────────────────────────────────────────
-
-
-def test_numbers_match_after_rounding_percent_and_scientific_forms():
-    inputs = "rr 2.6312, share 0.143, p 1.2e-05, genes 20097"
-    draft = (
-        "The ratio was 2.63 and 14.3% of sites; P = 1.2 × 10^-5 over 20,097 genes. "
-        "Phase 2 began in 2024. A new value of 3.57 appears."
-    )
-    assert unmatched_numbers(draft, inputs=inputs) == ["3.57"]
-
-
-def test_small_integers_and_years_are_not_checked():
-    assert unmatched_numbers("In 2019 we ran 3 phases.", inputs="") == []
-
-
-def test_csv_cells_are_separate_numbers():
-    row = "phase,x_yes,n_yes,p\n1,783,1031,5.920611344606371e-08\n"
-    draft = "In all, 783 of 1,031 pairs advanced (P = 5.9 × 10⁻⁸)."
-    assert unmatched_numbers(draft, inputs=row) == []
-
-
-def test_forms_scales_and_rounding_are_forgiven():
-    inputs = 'share,"count"\n0.2449,"2236441"\nrate 14%\np 1e-300\nrr 2.625\n'
-    draft = (
-        "24.5% of 2.24 million pairs; a rate of 0.14; P < 10^-300; "
-        "RR 2.63 or 2.62 or 2.6."
-    )
-    assert unmatched_numbers(draft, inputs=inputs) == []
-
-
-def test_labels_are_not_checked_and_new_values_are_reported():
-    draft = "Table 12 and Figure 31 in Section 4.2 (version 11) show 3.57 and 412."
-    assert unmatched_numbers(draft, inputs="rr 2.63") == ["3.57", "412"]
 
 
 # ── the loop ─────────────────────────────────────────────────────────────

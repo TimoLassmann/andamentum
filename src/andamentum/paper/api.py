@@ -24,9 +24,9 @@ from typing import Literal
 from pydantic import BaseModel
 
 from andamentum.core.agents import run_text
+from andamentum.whetstone import unmatched_numbers
 
 from ._log import RunLog
-from .numbers import unmatched_numbers
 from .project import PaperError, Project, read_project
 from .prompts import (
     CRITERIA,
@@ -165,7 +165,7 @@ async def write_paper(
     _prepare(folder)
     log = RunLog(folder / "log.jsonl")
     started = time.monotonic()
-    source = inputs.input_text()
+    sources = inputs.sources()
 
     say("draft: writing the whole paper")
     paper = await _text(
@@ -189,7 +189,7 @@ async def write_paper(
             log=log,
             path=folder / f"review-{n:02d}.md",
         )
-        before = len(unmatched_numbers(paper, inputs=source))
+        before = len(unmatched_numbers(paper, sources))
         if not open_findings:
             rounds.append(
                 RoundRecord(
@@ -213,7 +213,7 @@ async def write_paper(
             log=log,
         )
         (folder / f"paper-{n:02d}.md").write_text(revised, encoding="utf-8")
-        after = len(unmatched_numbers(revised, inputs=source))
+        after = len(unmatched_numbers(revised, sources))
         say(f"round {n}: compare")
         winner, confidence = await _compare(
             paper,
@@ -260,7 +260,7 @@ async def write_paper(
         stop_reason=stop,
         rounds=rounds,
         open_findings=open_findings,
-        unmatched_numbers=unmatched_numbers(paper, inputs=source),
+        unmatched_numbers=unmatched_numbers(paper, sources),
         seconds=round(time.monotonic() - started, 1),
     )
     (folder / "result.json").write_text(

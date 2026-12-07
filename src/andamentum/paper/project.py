@@ -10,6 +10,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from andamentum.whetstone import Source
 
 BRIEF = "brief.md"
 FOLDERS = ("sources", "results")
@@ -51,9 +55,14 @@ class Project:
                 parts.append(f"# NOTES {f.name}\n\n{f.text.strip()}")
         return "\n\n".join(parts)
 
-    def input_text(self) -> str:
-        """All text of the inputs, for the number check."""
-        return "\n".join([self.brief, *(f.text for f in self.files)])
+    def sources(self) -> list[Source]:
+        """Every input as a named source: the brief first, then each file."""
+        from andamentum.whetstone import Source
+
+        return [
+            Source(name=BRIEF, text=self.brief),
+            *(Source(name=f.name, text=f.text) for f in self.files),
+        ]
 
 
 def _files(root: Path) -> list[Path]:
