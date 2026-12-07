@@ -49,6 +49,9 @@ class Quote(BaseModel):
     char_start: int  # offset in the whole reviewed document
     char_end: int
     text: str  # what was quoted; see the note above
+    # "" is the reviewed document; otherwise the name of the ``Source`` the
+    # offsets index (the offsets are then in that source's text).
+    source: str = ""
 
 
 class Finding(BaseModel):
@@ -184,6 +187,11 @@ class ReviewMetrics(BaseModel):
     edits_count: int = 0
     sections_processed: int = 0
     reflection_rounds_used: int = 0  # how many of reflection_round_cap got consumed
+    # The new reviewer's quote check: findings with no quote found in the first
+    # pass, how many the repair call anchored, how many were dropped for good.
+    quotes_unanchored: int = 0
+    quotes_repaired: int = 0
+    quotes_dropped: int = 0
 
 
 # ── Panel-mode types ────────────────────────────────────────────────────

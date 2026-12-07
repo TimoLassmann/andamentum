@@ -1,0 +1,101 @@
+"""What every pass of one review shares: the input, the pieces, the counters."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from ...chunker import chunk
+from ...core.agents import run_text
+from ..errors import InputTooLongError
+from ..pipeline.criteria import Criterion
+from ..reviewed_document import ReviewedDocument
+from ..sources import Source, sources_block
+
+
+# The server's own limit (4096 tokens on Bedrock) cut a long list of findings; a cut
+# answer raises, so the limit is set high instead of reading half a review.
+MAX_OUTPUT_TOKENS = 16_000
+
+
+@dataclass(frozen=True)
+class Piece:
+    """The part of the document one call reads, and where it starts."""
+
+    text: str
+    start: int
+
+
+@dataclass
+class ReviewInput:
+    model: Any
+    document: ReviewedDocument
+    pieces: list[Piece]
+    sources: list[Source]
+    sources_text: str
+    criteria: list[Criterion]
+    progress: Callable[[str], None] | None = None
+    requests: int = 0
+    failed: list[str] = field(default_factory=list)  # criteria whose call failed
+    piece_of: dict[str, int] = field(default_factory=dict)  # finding id -> piece index
+    log: list[str] = field(default_factory=list)  # what was dropped, and why
+    unanchored: int = 0
+    repaired: int = 0
+    dropped: int = 0
+
+    async def ask(self, prompt: str, *, instructions: str) -> str:
+        """One plain-text call, counted."""
+        result = await run_text(
+            prompt,
+            model=self.model,
+            instructions=instructions,
+            max_tokens=MAX_OUTPUT_TOKENS,
+        )
+        self.requests += result.requests
+        return result.text
+
+    def note(self, line: str) -> None:
+        self.log.append(line)
+        if self.progress:
+            self.progress(line)
+
+
+def split_input(
+    text: str, sources: Sequence[Source], *, max_input_chars: int
+) -> tuple[list[Piece], str]:
+    """The pieces of *text* and the sources block every piece goes with.
+
+    One piece (the whole text) when text and sources fit in *max_input_chars*;
+    otherwise the text is cut at headings, paragraphs and sentences.
+    """
+    block = sources_block(sources)
+    room = max_input_chars - len(block)
+    if room < 1:
+        raise InputTooLongError(
+            f"the sources hold {len(block)} characters; the limit of one call is {max_input_chars}"
+        )
+    if len(text) <= room:
+        return [Piece(text, 0)], block
+    return [Piece(c.text, c.start) for c in chunk(text, max_chars=room)], block
+
+
+def make_input(
+    document: ReviewedDocument,
+    *,
+    model: Any,
+    sources: Sequence[Source],
+    criteria: Sequence[Criterion],
+    max_input_chars: int,
+    progress: Callable[[str], None] | None,
+) -> ReviewInput:
+    pieces, block = split_input(document.text, sources, max_input_chars=max_input_chars)
+    return ReviewInput(
+        model=model,
+        document=document,
+        pieces=pieces,
+        sources=list(sources),
+        sources_text=block,
+        criteria=list(criteria),
+        progress=progress,
+    )
