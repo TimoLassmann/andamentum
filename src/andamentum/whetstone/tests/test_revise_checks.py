@@ -220,6 +220,11 @@ def test_an_open_marker_does_not_swallow_the_next_one_or_the_next_paragraph():
     ]
 
 
+def test_windows_line_ends_bound_a_marker_like_plain_ones():
+    text = "Open [CITE: this\r\n\r\nNext 1] and [TO FILL: the\r\nyear] and [CITE\r\n"
+    assert placeholders(text) == ["[CITE: this", "[TO FILL: the\r\nyear]", "[CITE"]
+
+
 def test_other_brackets_are_not_placeholders():
     text = "See [1], [CITED work](https://example.org), [to do] and [[f3]]."
     assert placeholders(text) == []

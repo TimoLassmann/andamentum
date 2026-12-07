@@ -209,7 +209,7 @@ def unsupported_intervals(text: str, sources: Sequence[Source]) -> list[str]:
 # to the end of its line. Neither holds a "[", so a marker never swallows the
 # next one.
 _PLACEHOLDER_RE = re.compile(
-    r"\[(?:TO FILL|CITE)\b(?:(?:(?!\n[ \t]*\n)[^\[\]]){0,300}?\]|[^\[\]\n]*)"
+    r"\[(?:TO FILL|CITE)\b(?:(?:(?!\r?\n[ \t]*\r?\n)[^\[\]]){0,300}?\]|[^\[\]\r\n]*)"
 )
 
 
