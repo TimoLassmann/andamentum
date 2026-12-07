@@ -14,11 +14,6 @@ from ..reviewed_document import ReviewedDocument
 from ..sources import Source, sources_block
 
 
-# The server's own limit (4096 tokens on Bedrock) cut a long list of findings; a cut
-# answer raises, so the limit is set high instead of reading half a review.
-MAX_OUTPUT_TOKENS = 16_000
-
-
 @dataclass(frozen=True)
 class Piece:
     """The part of the document one call reads, and where it starts."""
@@ -35,9 +30,11 @@ class ReviewInput:
     sources: list[Source]
     sources_text: str
     criteria: list[Criterion]
+    max_output_tokens: int
     progress: Callable[[str], None] | None = None
     requests: int = 0
     failed: list[str] = field(default_factory=list)  # criteria whose call failed
+    failed_steps: list[str] = field(default_factory=list)  # "repair" / "refute" cut
     piece_of: dict[str, int] = field(default_factory=dict)  # finding id -> piece index
     log: list[str] = field(default_factory=list)  # what was dropped, and why
     unanchored: int = 0
@@ -50,7 +47,7 @@ class ReviewInput:
             prompt,
             model=self.model,
             instructions=instructions,
-            max_tokens=MAX_OUTPUT_TOKENS,
+            max_tokens=self.max_output_tokens,
         )
         self.requests += result.requests
         return result.text
@@ -87,6 +84,7 @@ def make_input(
     sources: Sequence[Source],
     criteria: Sequence[Criterion],
     max_input_chars: int,
+    max_output_tokens: int,
     progress: Callable[[str], None] | None,
 ) -> ReviewInput:
     pieces, block = split_input(document.text, sources, max_input_chars=max_input_chars)
@@ -97,5 +95,6 @@ def make_input(
         sources=list(sources),
         sources_text=block,
         criteria=list(criteria),
+        max_output_tokens=max_output_tokens,
         progress=progress,
     )

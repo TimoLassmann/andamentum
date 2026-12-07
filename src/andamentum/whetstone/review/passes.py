@@ -88,14 +88,20 @@ async def gap_pass(ctx: ReviewInput, found: list[Finding]) -> list[Finding]:
 async def refute_pass(ctx: ReviewInput, found: list[Finding]) -> list[Finding]:
     """One call per finding. A refuted finding is dropped; one that holds gets high confidence.
 
-    A finding with no answer line is kept.
+    A finding with no answer line, or whose call is cut, is kept.
     """
 
     async def one(f: Finding) -> bool:
         piece = ctx.piece_of.get(f.id, 0)
-        answer = await ctx.ask(
-            refute_prompt(ctx, piece, f), instructions=REFUTE_INSTRUCTIONS
-        )
+        try:
+            answer = await ctx.ask(
+                refute_prompt(ctx, piece, f), instructions=REFUTE_INSTRUCTIONS
+            )
+        except TextCutError as exc:
+            if "refute" not in ctx.failed_steps:
+                ctx.failed_steps.append("refute")
+            ctx.note(f"refute call cut, finding kept: [{f.severity}] {f.title}: {exc}")
+            return True
         line = " ".join(parse_numbered(answer).get(1, [])).strip()
         if line.upper().startswith("REFUTED"):
             ctx.note(

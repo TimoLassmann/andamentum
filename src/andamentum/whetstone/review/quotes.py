@@ -7,6 +7,9 @@ that does not anchor it either. The model never writes a section id or an offset
 
 from __future__ import annotations
 
+import re
+
+from ...core.agents import TextCutError
 from ...core.text_match import find_span
 from ..schemas import Finding, Quote
 from .context import ReviewInput
@@ -77,19 +80,25 @@ def anchor(ctx: ReviewInput, drafts: list[Draft], *, piece: int) -> list[Finding
     return findings
 
 
-def _has_quote(finding: Finding) -> bool:
+def has_quote(finding: Finding) -> bool:
     return any(q.char_start < q.char_end for q in finding.quotes)
 
 
 async def repair(ctx: ReviewInput, findings: list[Finding]) -> list[Finding]:
     """One repair call per piece holding unanchored findings; drop what still fails."""
-    lost = [f for f in findings if not _has_quote(f)]
+    lost = [f for f in findings if not has_quote(f)]
     ctx.unanchored = len(lost)
     for piece in sorted({ctx.piece_of.get(f.id, 0) for f in lost}):
         group = [f for f in lost if ctx.piece_of.get(f.id, 0) == piece]
-        answer = await ctx.ask(
-            repair_prompt(ctx, piece, group), instructions=REPAIR_INSTRUCTIONS
-        )
+        try:
+            answer = await ctx.ask(
+                repair_prompt(ctx, piece, group), instructions=REPAIR_INSTRUCTIONS
+            )
+        except TextCutError as exc:
+            if "repair" not in ctx.failed_steps:
+                ctx.failed_steps.append("repair")
+            ctx.note(f"repair call cut, its findings dropped: {exc}")
+            continue
         said = parse_numbered(answer)
         for number, f in enumerate(group, 1):
             for line in said.get(number, []):
@@ -101,14 +110,14 @@ async def repair(ctx: ReviewInput, findings: list[Finding]) -> list[Finding]:
                 )
                 if q:
                     f.quotes.append(q)
-            if _has_quote(f):
+            if has_quote(f):
                 ctx.repaired += 1
                 f.sections_involved = sorted(
                     {q.section_id for q in f.quotes if q.section_id}
                 )
-    kept = [f for f in findings if _has_quote(f)]
+    kept = [f for f in findings if has_quote(f)]
     for f in findings:
-        if not _has_quote(f):
+        if not has_quote(f):
             ctx.dropped += 1
             ctx.note(f"dropped, no quote found: [{f.severity}] {f.title}")
     return kept
@@ -123,10 +132,21 @@ def _span_overlap(a: Quote, b: Quote) -> bool:
     )
 
 
-def merge_in_code(findings: list[Finding]) -> list[Finding]:
-    """Merge findings whose quotes overlap by more than half; keep the more severe.
+def _same_words(f: Finding) -> tuple[str, str]:
+    """Title and issue, lower case, punctuation and spacing aside; the criterion is not in it."""
 
-    The other finding's criterion goes into ``corroborated_by``.
+    def norm(text: str) -> str:
+        return " ".join(re.findall(r"\w+", text.lower()))
+
+    return norm(f.title), norm(f.rationale)
+
+
+def merge_in_code(findings: list[Finding]) -> list[Finding]:
+    """Merge duplicate findings; keep the more severe.
+
+    Duplicates are findings whose quotes overlap by more than half, and findings
+    with no found quote that give the same title and issue. The other finding's
+    criterion goes into ``corroborated_by``.
     """
     kept: list[Finding] = []
     for f in sorted(findings, key=lambda x: -_SEVERITY_RANK[x.severity]):
@@ -135,6 +155,11 @@ def merge_in_code(findings: list[Finding]) -> list[Finding]:
                 k
                 for k in kept
                 if any(_span_overlap(a, b) for a in k.quotes for b in f.quotes)
+                or (
+                    not has_quote(k)
+                    and not has_quote(f)
+                    and _same_words(k) == _same_words(f)
+                )
             ),
             None,
         )

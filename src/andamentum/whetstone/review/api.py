@@ -15,7 +15,7 @@ from ..schemas import Finding, ReviewMetrics, ReviewResult, SectionCard
 from ..sources import Source
 from .context import ReviewInput, make_input
 from .passes import criteria_pass, gap_pass, quick_pass, refute_pass
-from .quotes import merge_in_code, repair
+from .quotes import has_quote, merge_in_code, repair
 
 Depth = Literal["quick", "standard", "deep"]
 
@@ -27,8 +27,8 @@ async def _find(ctx: ReviewInput, depth: Depth, max_gap_rounds: int) -> list[Fin
     if depth == "deep":
         for _ in range(max_gap_rounds):
             more = merge_in_code(await gap_pass(ctx, found))
-            if len(more) <= len(found):
-                break  # the round added nothing
+            if sum(map(has_quote, more)) <= sum(map(has_quote, found)):
+                break  # the round added no finding with a found quote
             found = more
         found = await refute_pass(ctx, found)
     return found
@@ -57,6 +57,7 @@ async def review_text(
     depth: Depth = "standard",
     max_gap_rounds: int = 3,
     max_input_chars: int = 400_000,
+    max_output_tokens: int = 32_000,
     progress: Callable[[str], None] | None = None,
 ) -> ReviewResult:
     """Review *document* against *criteria*, with every call seeing the whole text and sources.
@@ -67,12 +68,16 @@ async def review_text(
     findings that have none; what still has none is dropped, counted in the
     metrics and written to *progress*. A call whose answer is cut or unreadable
     marks its criterion in ``failed_criteria`` and the result ``degraded``.
-    Text longer than *max_input_chars* (with the sources) is read in pieces.
+    A repair call that is cut drops its findings; a refute call that is cut keeps
+    its finding; either marks the result ``degraded``. Every call may write at most
+    *max_output_tokens* tokens. Text longer than *max_input_chars* (with the
+    sources) is read in pieces.
     """
     start = time.monotonic()
     ctx = make_input(
         document, model=model, sources=sources, criteria=criteria,
-        max_input_chars=max_input_chars, progress=progress,
+        max_input_chars=max_input_chars, max_output_tokens=max_output_tokens,
+        progress=progress,
     )  # fmt: skip
     found = await _find(ctx, depth, max_gap_rounds)
     findings = await repair(ctx, found)
@@ -80,9 +85,9 @@ async def review_text(
         summary=_summary(findings),
         findings=findings,
         failed_criteria=ctx.failed,
-        degraded=bool(ctx.failed),
-        degraded_reason=f"no usable answer for: {', '.join(ctx.failed)}"
-        if ctx.failed
+        degraded=bool(ctx.failed or ctx.failed_steps),
+        degraded_reason=f"no usable answer for: {', '.join(ctx.failed + ctx.failed_steps)}"
+        if ctx.failed or ctx.failed_steps
         else "",
         document_map=[
             SectionCard(section_id=s.id, title=s.title) for s in document.sections

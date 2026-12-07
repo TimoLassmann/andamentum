@@ -343,3 +343,13 @@ def test_write_judge_and_selfcheck_with_stubs(data: Path, tmp_path: Path, monkey
 def test_control_characters_of_a_parsed_paper_become_spaces() -> None:
     text = "a\x03b\x02c\td\ne"
     assert bench._CONTROL.sub(" ", text) == "a b c\td\ne"
+
+
+def test_a_quote_with_offsets_keeps_them_and_a_plain_quote_is_looked_up() -> None:
+    text = "Alpha beta gamma delta."
+    findings = [{"quotes": [{"text": "gamma", "start": 0, "end": 5}, "beta gamma", "not there"]}]
+    bench.locate_quotes(findings, text)
+    first, second, third = findings[0]["quotes"]
+    assert first == {"text": "gamma", "chars": 5, "start": 0, "end": 5}  # the reviewer's offsets, not relocated
+    assert (second["text"], second["start"], second["end"]) == ("beta gamma", 6, 16)
+    assert (third["text"], third["start"]) == ("not there", None)

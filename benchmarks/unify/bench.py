@@ -847,7 +847,8 @@ def _new_arm(depth: str) -> Arm:
         findings = [
             {"title": f.title, "severity": f.severity, "source": f.source,
              "text": f"{f.title}\n{f.rationale}\n{f.fix}",
-             "quotes": [q.text for q in f.quotes if not q.source]}
+             "quotes": [{"text": q.text, "start": q.char_start, "end": q.char_end}
+                        for q in f.quotes if not q.source]}
             for f in result.findings
         ]  # fmt: skip
         m = result.metrics
@@ -864,14 +865,24 @@ for _depth in ("quick", "standard", "deep"):
 
 
 def locate_quotes(findings: list[dict[str, Any]], text: str) -> None:
-    """Replace each quote string by its span in *text* (``None`` when not found)."""
+    """Replace each quote by ``{"text", "chars", "start", "end"}`` in *text*.
+
+    A quote that comes as a dict with offsets (the reviewer's own) keeps them; a
+    quote that is a plain string (an arm that gives none) is looked up, and its
+    offsets are ``None`` when it is not found.
+    """
     from andamentum.core.text_match import find_span
 
     for finding in findings:
         spans = []
         for quote in finding.pop("quotes"):
+            if isinstance(quote, dict):
+                spans.append({"text": quote["text"], "chars": len(quote["text"]),
+                              "start": quote["start"], "end": quote["end"]})  # fmt: skip
+                continue
             match = find_span(quote, text) if quote.strip() else None
-            spans.append({"chars": len(quote), "start": match.start if match else None,
+            spans.append({"text": quote, "chars": len(quote),
+                          "start": match.start if match else None,
                           "end": match.end if match else None})  # fmt: skip
         finding["quotes"] = spans
 

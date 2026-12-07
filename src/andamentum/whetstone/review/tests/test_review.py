@@ -315,4 +315,79 @@ async def test_the_prompts_hold_no_section_ids_and_the_criterion_in_the_prompt_d
 
 async def test_every_call_sets_an_output_limit_so_a_long_review_is_not_cut(doc):
     _, stub = await run(lambda i, p: "NONE", doc)
-    assert all(s and s.get("max_tokens") == 16_000 for s in stub.settings)
+    assert all(s and s.get("max_tokens") == 32_000 for s in stub.settings)
+
+
+async def test_the_output_limit_is_an_argument(doc):
+    _, stub = await run(lambda i, p: "NONE", doc, max_output_tokens=1234)
+    assert all(s and s.get("max_tokens") == 1234 for s in stub.settings)
+
+
+def test_unquoted_findings_with_the_same_title_and_issue_merge_whatever_the_criterion():
+    def bare(title, issue, severity, category):
+        return Finding(title=title, severity=severity, confidence="medium",
+                       rationale=issue, category=category)  # fmt: skip
+
+    a = bare("Sample size  is small", "Only 8 runs.", "minor", "Clarity")
+    b = bare("sample size is small!", "only 8 runs", "major", "Evidence")
+    c = bare("Sample size is small", "A different issue.", "minor", "Clarity")
+    kept = merge_in_code([a, b, c])
+    assert len(kept) == 2
+    assert b in kept and a not in kept and b.corroborated_by == ["Clarity"]
+
+
+async def test_the_merge_comes_before_the_repair_call(doc):
+    def respond(i, p):
+        if kind(i, p) == "repair":
+            return '1: quote: "Jane Doe checked every entry"'
+        return block(title="Same", issue="Same issue", quote="not in the text")
+
+    result, _ = await run(respond, doc)
+    assert len(result.findings) == 1 and result.metrics.quotes_unanchored == 1
+
+
+async def test_a_gap_round_that_adds_only_unquoted_findings_added_nothing(doc):
+    rounds = []
+
+    def respond(i, p):
+        k = kind(i, p)
+        if k == "gap":
+            rounds.append(1)
+            return block(title=f"G{len(rounds)}", issue=f"i{len(rounds)}", quote="not in the text")
+        return "1: HOLDS" if k == "refute" else "NONE"
+
+    _, stub = await run(respond, doc, depth="deep", max_gap_rounds=3)
+    assert [kind(*c) for c in stub.calls].count("gap") == 1
+
+
+async def test_a_cut_repair_call_drops_its_findings_and_degrades_the_result(doc):
+    box = {}
+
+    def respond(i, p):
+        if kind(i, p) == "repair":
+            box["stub"].finish_reason = "length"
+            return "1: quote"
+        return block(title="Lost", quote="not in the text")
+
+    stub = TextStub(respond)
+    box["stub"] = stub
+    result = await review_text(doc, model=stub.model, criteria=CRITERIA, depth="quick")
+    assert result.findings == [] and result.metrics.quotes_dropped == 1
+    assert result.degraded and "repair" in result.degraded_reason
+
+
+async def test_a_cut_refute_call_keeps_the_finding_and_degrades_the_result(doc):
+    box = {}
+
+    def respond(i, p):
+        k = kind(i, p)
+        if k == "refute":
+            box["stub"].finish_reason = "length"
+            return "1: REFUTED"
+        return block(title="Keep", quote="steady rate") if k != "gap" else "NONE"
+
+    stub = TextStub(respond)
+    box["stub"] = stub
+    result = await review_text(doc, model=stub.model, criteria=CRITERIA, depth="deep")
+    assert [f.title for f in result.findings] == ["Keep"]
+    assert result.degraded and "refute" in result.degraded_reason
