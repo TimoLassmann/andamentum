@@ -1,7 +1,6 @@
 """The criterion registry — the review *content*, kept out of the reviewer.
 
-A `Criterion` is just a name + a list of atomic, checkable questions + which
-document-model facets it reads. SPECS is the default set for academic
+A `Criterion` is just a name + a list of atomic, checkable questions. SPECS is the default set for academic
 documents; other document types (or the user) select a different set. The reviewer
 never names "Story" or "Evaluations" — it runs the one generic review call over
 whichever set is active.
@@ -20,21 +19,11 @@ selects rather than carries its questions.
 
 from __future__ import annotations
 
-from typing import Literal
-
 from pydantic import BaseModel, Field
-
-# ``facets`` is inert. The whole-document reviewer reads the whole text and no
-# criterion's facets, and checklist mode builds its prompts from probes, not
-# criteria. The field is kept because shipped criteria declare it; new criteria
-# omit it rather than imply a gate that does not exist.
-Facet = Literal["claims", "gists", "citations"]
-
 
 class Criterion(BaseModel):
     name: str
     questions: list[str] = Field(default_factory=list)
-    facets: list[Facet] = Field(default_factory=lambda: ["claims", "gists"])
 
     # Frozen so that a registry constant cannot be edited in place by whoever
     # happens to hold a reference. Without this, "this profile's criterion *is*
@@ -93,7 +82,6 @@ ACADEMIC_SIGNIFICANCE = Criterion(
         "Are there obvious missing comparisons or related work the document "
         "should address?",
     ],
-    facets=["claims", "gists", "citations"],
 )
 
 SPECS: list[Criterion] = [
@@ -135,7 +123,6 @@ EXTERNAL_COMMS_EVIDENCE = Criterion(
         "Where the piece quotes or paraphrases others, is the source "
         "identifiable and the framing fair?",
     ],
-    facets=["claims", "gists", "citations"],
 )
 
 EXTERNAL_COMMS_VOICE = Criterion(
@@ -420,11 +407,8 @@ CREATIVE: list[Criterion] = [
 # shipped criterion asks its question — the alternatives (reuse, merge) were
 # checked question by question and rejected.
 #
-# ``facets`` is stated explicitly on every one of them, and ``gists`` is
-# omitted throughout: it gates nothing (see the note beside ``Facet``), so
-# declaring it would imply a projection rule that does not exist. A criterion
-# that needs the document in reading order carries the walk instruction as its
-# first question instead.
+# A criterion that needs the document in reading order carries the walk
+# instruction as its first question.
 
 EVIDENCE_SUPPORT = Criterion(
     name="Evidence support",
@@ -448,7 +432,6 @@ EVIDENCE_SUPPORT = Criterion(
         "strongest instance once and name the other locations in the issue "
         "text. Do not report claims already hedged to their evidence.",
     ],
-    facets=["claims"],
 )
 
 SCOPE_OF_CLAIMS = Criterion(
@@ -464,7 +447,6 @@ SCOPE_OF_CLAIMS = Criterion(
         "Where does a limitation stated in one place fail to constrain a "
         "claim made elsewhere?",
     ],
-    facets=["claims"],
 )
 
 INTERNAL_CONSISTENCY = Criterion(
@@ -484,7 +466,6 @@ INTERNAL_CONSISTENCY = Criterion(
         "places? Name both passages and say which the surrounding text "
         "supports.",
     ],
-    facets=["claims"],
 )
 
 REPRODUCIBILITY = Criterion(
@@ -502,7 +483,6 @@ REPRODUCIBILITY = Criterion(
         'than one procedure: "normalised", "filtered", "cleaned", "standard", '
         '"as previously described" with no pointer to where?',
     ],
-    facets=[],
 )
 
 MOTIVATED_CHOICES = Criterion(
@@ -518,7 +498,6 @@ MOTIVATED_CHOICES = Criterion(
         "alternatives, or only justify making some choice? Name the nearest "
         "alternative it does not rule out.",
     ],
-    facets=[],
 )
 
 EVALUATION_ADEQUACY = Criterion(
@@ -539,7 +518,6 @@ EVALUATION_ADEQUACY = Criterion(
         "justified? Where it is not, does the strength of the claim depend "
         "on it?",
     ],
-    facets=["claims"],
 )
 
 PROMISE_AND_DELIVERY = Criterion(
@@ -557,7 +535,6 @@ PROMISE_AND_DELIVERY = Criterion(
         "what they already expected? If not, which sentence in the opening "
         "was supposed to do that job, and what does it say instead?",
     ],
-    facets=["claims"],
 )
 
 CONTRIBUTION = Criterion(
@@ -573,7 +550,6 @@ CONTRIBUTION = Criterion(
         "Where does the document assume the reader already agrees that the "
         "subject matters, rather than establishing it?",
     ],
-    facets=["claims", "citations"],
 )
 
 READER_PATH = Criterion(
@@ -590,7 +566,6 @@ READER_PATH = Criterion(
         "motivation, a forward reference, a reordering?",
         "Report stops in document order.",
     ],
-    facets=[],
 )
 
 ASSUMED_KNOWLEDGE = Criterion(
@@ -603,7 +578,6 @@ ASSUMED_KNOWLEDGE = Criterion(
         "such a reader would need spelled out?",
         "Which abbreviations or symbols are used before they are expanded or defined?",
     ],
-    facets=[],
 )
 
 STRONGEST_OBJECTION = Criterion(
@@ -622,7 +596,6 @@ STRONGEST_OBJECTION = Criterion(
         "would remove if it held. Report the top few, in that order.",
         "For each, name what in the draft would defeat it, if anything does.",
     ],
-    facets=["claims"],
 )
 
 MISSING_COMPARISON = Criterion(
@@ -639,7 +612,6 @@ MISSING_COMPARISON = Criterion(
         "conditions, same effort at tuning, same metric?",
         "For each, say what including it would show or rule out.",
     ],
-    facets=["claims", "citations"],
 )
 
 

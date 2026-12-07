@@ -230,17 +230,3 @@ def test_reading_order_is_stable_for_quote_less_findings() -> None:
 def test_synopsis_of_takes_the_first_part_only() -> None:
     assert synopsis_of("## Summary\n\nOne.\n\n## Strengths\n\n- s") == "One."
     assert synopsis_of("Plain text.") == "Plain text."
-
-
-def test_a_fix_written_into_the_issue_is_cut_out_of_it() -> None:
-    """gpt-5.4-nano on a real manuscript ended issues with "Fix: …" and then
-    filled the fix field too, so the comment gave the fix twice."""
-    from andamentum.whetstone.pipeline.prompt_blocks import split_fix
-
-    assert split_fix("The metric is unclear. Fix: State it.", "State the metric.") == (
-        "The metric is unclear.",
-        "State the metric.",
-    )
-    # An empty fix field takes the text after the marker.
-    assert split_fix("Unclear. fix: State it.", "") == ("Unclear.", "State it.")
-    assert split_fix("No marker.", "x") == ("No marker.", "x")

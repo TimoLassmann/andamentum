@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from andamentum.whetstone.pipeline.checklist.probes import Probe, ProbeFinding
 from andamentum.whetstone.pipeline.checklist.summary import coverage_table
+from andamentum.whetstone.schemas import Quote
 
 
 def _probe(probe_id: str, title: str, *, quota: int | None = None) -> Probe:
@@ -26,7 +27,14 @@ def _finding(
     return ProbeFinding(
         probe_id=probe_id,
         issue="an issue",
-        quote=f"quote-{probe_id}-{severity}",
+        quotes=(
+            Quote(
+                section_id="s1",
+                char_start=0,
+                char_end=5,
+                text=f"quote-{probe_id}-{severity}",
+            ),
+        ),
         severity=severity,  # type: ignore[arg-type]
         corroborated_by=corroborated_by,
     )

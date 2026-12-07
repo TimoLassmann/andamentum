@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ..pipeline.criteria import Criterion
-from ..pipeline.prompt_blocks import brief_block
+from ..brief import brief_block
 from ..schemas import Finding
 from .lines import format_findings
 
@@ -59,7 +59,7 @@ REFUTE_INSTRUCTIONS = (
 )
 
 
-def _material(ctx: ReviewInput, piece: int) -> str:
+def material(ctx: ReviewInput, piece: int) -> str:
     parts = [f"<document>\n{ctx.pieces[piece].text.strip()}\n</document>"]
     if ctx.sources_text:
         parts.append(ctx.sources_text)
@@ -80,7 +80,7 @@ def _criterion_text(c: Criterion) -> str:
 def criterion_prompt(ctx: ReviewInput, piece: int, criterion: Criterion) -> str:
     note = f"\n\n{_SOURCE_NOTE}" if ctx.sources_text else ""
     return (
-        f"{brief_block(ctx.brief)}{_material(ctx, piece)}\n\nReview the document against this criterion.{note}\n\n"
+        f"{brief_block(ctx.brief)}{material(ctx, piece)}\n\nReview the document against this criterion.{note}\n\n"
         f"Criterion: {_criterion_text(criterion)}\n\nWrite findings for this criterion only."
     )
 
@@ -89,7 +89,7 @@ def quick_prompt(ctx: ReviewInput, piece: int) -> str:
     note = f"\n\n{_SOURCE_NOTE}" if ctx.sources_text else ""
     listed = "\n\n".join(f"Criterion: {_criterion_text(c)}" for c in ctx.criteria)
     return (
-        f"{brief_block(ctx.brief)}{_material(ctx, piece)}\n\nReview the document against each of these criteria.{note}\n\n"
+        f"{brief_block(ctx.brief)}{material(ctx, piece)}\n\nReview the document against each of these criteria.{note}\n\n"
         f"{listed}\n\nEvery finding names its criterion on the criterion line."
     )
 
@@ -97,7 +97,7 @@ def quick_prompt(ctx: ReviewInput, piece: int) -> str:
 def gap_prompt(ctx: ReviewInput, piece: int, found: list[Finding]) -> str:
     names = ", ".join(c.name for c in ctx.criteria)
     return (
-        f"{brief_block(ctx.brief)}{_material(ctx, piece)}\n\nThese findings were already reported:\n\n"
+        f"{brief_block(ctx.brief)}{material(ctx, piece)}\n\nThese findings were already reported:\n\n"
         f"{format_findings(found)}\n\nLook again for real problems that none of them covers, "
         f"under any of these criteria: {names}. Do not repeat a reported finding. "
         "If nothing is missing, answer NONE."
@@ -106,7 +106,7 @@ def gap_prompt(ctx: ReviewInput, piece: int, found: list[Finding]) -> str:
 
 def refute_prompt(ctx: ReviewInput, piece: int, finding: Finding) -> str:
     return (
-        f"{_material(ctx, piece)}\n\nFinding:\n\n{format_findings([finding], numbered=True)}\n\n"
+        f"{material(ctx, piece)}\n\nFinding:\n\n{format_findings([finding], numbered=True)}\n\n"
         "Does the finding hold against the text?"
     )
 
@@ -116,4 +116,4 @@ def repair_prompt(ctx: ReviewInput, piece: int, findings: list[Finding]) -> str:
         f"{n}: [{f.severity}] {f.title}\n{f.rationale}"
         for n, f in enumerate(findings, 1)
     )
-    return f"{_material(ctx, piece)}\n\nFindings with no quote found:\n\n{items}"
+    return f"{material(ctx, piece)}\n\nFindings with no quote found:\n\n{items}"

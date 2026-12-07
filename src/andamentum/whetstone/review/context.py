@@ -10,6 +10,7 @@ from ...chunker import chunk
 from ...core.agents import run_text
 from ..errors import InputTooLongError
 from ..pipeline.criteria import Criterion
+from ..pipeline.model import Section
 from ..reviewed_document import ReviewedDocument
 from ..sources import Source, sources_block
 
@@ -25,7 +26,7 @@ class Piece:
 @dataclass
 class ReviewInput:
     model: Any
-    document: ReviewedDocument
+    sections: list[Section]
     pieces: list[Piece]
     sources: list[Source]
     sources_text: str
@@ -92,7 +93,7 @@ def make_input(
     pieces, block = split_input(document.text, sources, max_input_chars=max_input_chars)
     return ReviewInput(
         model=model,
-        document=document,
+        sections=document.sections,
         pieces=pieces,
         sources=list(sources),
         sources_text=block,

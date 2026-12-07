@@ -171,7 +171,7 @@ andamentum-whetstone review draft.md --model anthropic:claude-haiku-4-5 \
 - `--depth quick|standard|deep` sets how hard the review looks (default `standard`). `quick` is one call for all criteria; `standard` is one call per criterion, each reading the whole draft; `deep` adds gap rounds and one call per finding that checks it against the text.
 - `--source FILE_OR_URL` (repeatable) names a file the draft was written from, for example a results table. Every call reads all sources, and a finding may quote one: it is listed in the report with the source's name, and in the `.docx` it is in the report body, not a comment. An unreadable source exits 3; a web address is refused with `--offline`.
 - `--decision-model NAME` lets a local decision model answer the document-type question instead of `--model`.
-- Other commands: `checklist` (a fixed set of checks and a coverage table that you can compare between versions), `panel` (several simulated experts), `verify-provenance` (no model).
+- Other commands: `checklist` (a fixed set of checks, one call per check, and a coverage table that you can compare between versions; `--source` works as on `review`, and there is no `--depth`), `panel` (several simulated experts), `verify-provenance` (no model).
 
 Full guide: [whetstone.html](./whetstone.html).
 

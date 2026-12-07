@@ -40,7 +40,7 @@ from andamentum.core.text_match import find_span, fold_typography, plain_print_f
 
 from ..schemas import Edit, Finding, Quote, document_quotes
 from .model import Section
-from .prompt_blocks import brief_block
+from ..brief import brief_block
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")
 
@@ -456,7 +456,7 @@ async def _run_editor_on_section(
     cannot be anchored.
 
     *brief* is the active reviewer profile's stance, rendered at the top of the
-    user prompt by :func:`~.prompt_blocks.brief_block`. Empty by default and
+    user prompt by :func:`~..brief.brief_block`. Empty by default and
     then rendered as nothing, so the default reviewer's editor prompt is
     byte-identical to the one this function built before profiles existed.
     """

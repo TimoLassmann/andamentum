@@ -16,12 +16,16 @@ from ..schemas import Finding
 _SEVERITIES = ("major", "moderate", "minor")
 _KEYS = ("severity", "criterion", "title", "quote", "source", "issue", "fix")
 _DECORATION = re.compile(r"^[\s#*>\-`]+")
-_KEY_LINE = re.compile(rf"^({'|'.join(_KEYS)})[*`]*\s*:[*`]*\s*(.*)$", re.IGNORECASE)
 _BLOCK_START = re.compile(r"^finding\**\s*\d*\s*:?\**\s*$", re.IGNORECASE)
 _BLOCK_END = re.compile(r"^end\**$", re.IGNORECASE)
 _NONE = re.compile(r"^none\**\.?$", re.IGNORECASE)
 _NUMBERED = re.compile(r"^[\s#*>\-`]*(\d+)[*`]*\s*[:.)][*`]*\s*(.*)$")
 _QUOTE_MARKS = "\"'“”‘’"
+
+
+def _key_line(extra_keys: tuple[str, ...]) -> re.Pattern[str]:
+    keys = "|".join((*_KEYS, *extra_keys))
+    return re.compile(rf"^({keys})[*`]*\s*:[*`]*\s*(.*)$", re.IGNORECASE)
 
 
 @dataclass
@@ -35,6 +39,7 @@ class Draft:
     fix: str
     quotes: list[str] = field(default_factory=list)  # words of the document
     source_quotes: list[tuple[str, str]] = field(default_factory=list)  # (name, words)
+    extra: dict[str, str] = field(default_factory=dict)  # the caller's extra keys
 
 
 @dataclass
@@ -56,7 +61,11 @@ def _severity(value: str) -> str | None:
     return word if word in _SEVERITIES else None
 
 
-def _draft(fields: list[tuple[str, str]], default_criterion: str) -> Draft | None:
+def _draft(
+    fields: list[tuple[str, str]],
+    default_criterion: str,
+    extra_keys: tuple[str, ...],
+) -> Draft | None:
     one: dict[str, str] = {}
     quotes: list[str] = []
     sources: list[tuple[str, str]] = []
@@ -83,15 +92,21 @@ def _draft(fields: list[tuple[str, str]], default_criterion: str) -> Draft | Non
         fix=one.get("fix", ""),
         quotes=[q for q in quotes if q],
         source_quotes=[(n, w) for n, w in sources if w],
+        extra={k: one[k] for k in extra_keys if k in one},
     )
 
 
-def parse_findings(text: str, *, criterion: str = "") -> Parsed:
+def parse_findings(
+    text: str, *, criterion: str = "", extra_keys: tuple[str, ...] = ()
+) -> Parsed:
     """Read the blocks of *text*.
 
-    *criterion* names the criterion of a block that writes none. Raises
-    ``ReviewOutputError`` when *text* holds neither a block nor ``NONE``.
+    *criterion* names the criterion of a block that writes none. *extra_keys*
+    are further ``key: value`` lines a caller's format has; their values come
+    back in ``Draft.extra``. Raises ``ReviewOutputError`` when *text* holds
+    neither a block nor ``NONE``.
     """
+    key_line = _key_line(extra_keys)
     lines = [ln for ln in text.splitlines() if not ln.strip().startswith("```")]
     blocks: list[list[str]] = []
     current: list[str] | None = None
@@ -114,13 +129,13 @@ def parse_findings(text: str, *, criterion: str = "") -> Parsed:
     for body in blocks:
         fields: list[tuple[str, str]] = []
         for line in body:
-            match = _KEY_LINE.match(_DECORATION.sub("", line).strip())
+            match = key_line.match(_DECORATION.sub("", line).strip())
             if match:
                 fields.append((match.group(1).lower(), match.group(2)))
             elif line.strip() and fields:
                 key, value = fields[-1]
                 fields[-1] = (key, f"{value} {line.strip()}")
-        draft = _draft(fields, criterion)
+        draft = _draft(fields, criterion, extra_keys)
         if draft is None:
             invalid.append("\n".join(body).strip())
         else:

@@ -20,7 +20,6 @@ break:
 from __future__ import annotations
 
 import types
-from collections.abc import Callable
 from contextlib import ExitStack
 from typing import Any, cast
 from unittest.mock import patch
@@ -28,9 +27,7 @@ from unittest.mock import patch
 from andamentum.core.tests._text_stub import TextStub
 from andamentum.whetstone import review_document
 from andamentum.whetstone.pipeline.checklist.bank import probe_for
-from andamentum.whetstone.pipeline.checklist.graph import run_checklist
-from andamentum.whetstone.pipeline.checklist.run_probes import _PresenceFindings
-from andamentum.whetstone.pipeline.checklist.extract import _ClaimSpans, _Requote
+from andamentum.whetstone.pipeline.checklist.run import run_checklist
 from andamentum.whetstone.pipeline.extract_criteria import (
     _ExtractedCriterion,
     _ExtractionResult,
@@ -47,7 +44,7 @@ SRC = (
 
 
 def _router(defn: Any, _model: Any) -> Any:
-    """The agents of the checklist extraction and of the guidelines extractor."""
+    """The guidelines extractor, the only agent a review run builds."""
     name = defn.name
 
     class _Agent:
@@ -55,12 +52,8 @@ def _router(defn: Any, _model: Any) -> Any:
             return fn
 
         async def run(self, _prompt: str, **_kwargs: Any) -> Any:
-            if name == "extract_claims":
-                out: Any = _ClaimSpans(claims=["We propose a fast method."])
-            elif name == "requote":
-                out = _Requote(quote="")
-            elif name == "extract_criteria":
-                out = _ExtractionResult(
+            if name == "extract_criteria":
+                out: Any = _ExtractionResult(
                     criteria=[
                         _ExtractedCriterion(
                             name="House rule", questions=["Is the house rule kept?"]
@@ -72,18 +65,6 @@ def _router(defn: Any, _model: Any) -> Any:
             return types.SimpleNamespace(output=out)
 
     return _Agent()
-
-
-def _probe_recorder(prompts: list[str]) -> Callable[..., Any]:
-    def factory(*, output_type: type, instructions: str, agent_model: str) -> Any:
-        class _Agent:
-            async def run(self, prompt: str, **_kwargs: Any) -> Any:
-                prompts.append(prompt)
-                return types.SimpleNamespace(output=_PresenceFindings(findings=[]))
-
-        return _Agent()
-
-    return factory
 
 
 async def _review(*, prompts: list[str], **kwargs: Any) -> Any:
@@ -114,23 +95,11 @@ async def _review(*, prompts: list[str], **kwargs: Any) -> Any:
 
 
 async def _checklist(*, prompts: list[str], **kwargs: Any) -> Any:
-    with ExitStack() as stack:
-        stack.enter_context(
-            patch(
-                "andamentum.whetstone.pipeline.checklist.extract.build_pydantic_ai_agent",
-                new=_router,
-            )
-        )
-        stack.enter_context(
-            patch("andamentum.whetstone.pipeline.checklist.extract.resolve_model", new=lambda _x: None)
-        )
-        stack.enter_context(
-            patch(
-                "andamentum.whetstone.pipeline.checklist.run_probes._build_agent",
-                new=_probe_recorder(prompts),
-            )
-        )
-        return await run_checklist(SRC, model="stub", **kwargs)
+    """One checklist run of ``SRC`` over a stub model that finds nothing."""
+    stub = TextStub(lambda _instructions, _prompt: "NONE")
+    result = await run_checklist(SRC, model=cast(Any, stub.model), **kwargs)
+    prompts.extend(prompt for _instructions, prompt in stub.calls)
+    return result
 
 
 # ── 1. no reviewer means no change ──────────────────────────────────────────

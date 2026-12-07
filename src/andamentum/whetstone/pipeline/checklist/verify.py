@@ -1,28 +1,21 @@
-"""The two verification routes — deterministic, no model, no I/O but logging.
+"""The absence rule — deterministic, no model, no I/O but logging.
 
-Review mode has one gate: a finding carries a verbatim quote, and a quote that
-is not in the source is a hallucination. Checklist mode needs two, because a
-probe can report a defect in two directions (see :mod:`.probes`), and only one
-of them has an anchor to check.
-
-The asymmetry is the point:
-
-``presence``
-    The defect is *in* the text. Verified by FINDING the quote — the same
-    hallucination gate the review applies to its quotes, and a miss is a drop. The survivor is a copy carrying the located
-    :attr:`ProbeFinding.span`.
+A probe can report a defect in two directions (see :mod:`.probes`), and only
+one of them has an anchor to check. A ``presence`` finding quotes the document
+and the run's quote check (the reviewer's, with its one repair call) finds the
+words or drops the finding. This module is the other direction.
 
 ``absence``
     The defect is that something is *missing*. There is nothing to anchor, so
     the finding instead ships the search terms that would appear if the item
-    were present. Verified by FAILING to find any of them — a hit means the
-    thing is right there and the finding is refuted. ``span`` stays ``None``:
-    an absence has no location in the document, and inventing one to satisfy
-    the renderer would be a lie about where to look.
+    were present. Verified by FAILING to find any of them in the document — a
+    hit means the thing is right there and the finding is refuted. An absence
+    has no location in the document, and inventing one to satisfy the renderer
+    would be a lie about where to look.
 
-Both shapes are checkable against the source. They are checkable in opposite
-directions, which is what makes an absence claim trustworthy at all rather
-than an unfalsifiable assertion the model gets to make for free.
+Both shapes are checkable against the text, in opposite directions, which is
+what makes an absence claim trustworthy at all rather than an unfalsifiable
+assertion the model gets to make for free.
 
 **Why ANY term refutes, not ALL of them.** Requiring every term to be absent
 before dropping would keep findings whose subject is demonstrably present and
@@ -37,6 +30,9 @@ is the conservative one: one hit and the finding goes.
 The corollary is that a probe's ``search_terms`` should be the terms that
 would appear if the item were present, NOT synonyms for the defect. Terms that
 over-match simply make the probe quiet, which is the safe failure.
+
+The terms are searched in the document only, never in a source: a number the
+sources give and the draft never states is still missing from the draft.
 """
 
 from __future__ import annotations
@@ -44,15 +40,15 @@ from __future__ import annotations
 import logging
 from collections import Counter
 
-from .locate import is_present, locate
-from .model import DocumentModel, Span
+from andamentum.core.text_match import find_span
+
 from .probes import ProbeFinding
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")
 
 
-def _refuting_term(finding: ProbeFinding, *, source: str) -> str | None:
-    """The first search term present in *source*, or ``None`` if none are.
+def _refuting_term(finding: ProbeFinding, *, text: str) -> str | None:
+    """The first search term present in *text*, or ``None`` if none are.
 
     Blank terms are skipped rather than searched: an empty needle matches
     everywhere, so leaving one in would silently refute every absence finding
@@ -63,123 +59,65 @@ def _refuting_term(finding: ProbeFinding, *, source: str) -> str | None:
         needle = term.strip()
         if not needle:
             logger.warning(
-                "[verify_probe_findings] %s: blank search term ignored "
+                "[verify_absences] %s: blank search term ignored "
                 "(missing_item=%r) — an empty term matches everything and "
                 "would refute the finding spuriously",
                 finding.probe_id,
                 finding.missing_item[:60],
             )
             continue
-        if is_present(needle, source):
+        if find_span(needle, text, fuzzy="off") is not None:
             return needle
     return None
 
 
-def _has_searchable_terms(finding: ProbeFinding) -> bool:
-    """True when at least one search term is non-blank."""
-    return any(term.strip() for term in finding.search_terms)
-
-
-def verify_probe_findings(
-    findings: list[ProbeFinding], model: DocumentModel
+def verify_absences(
+    findings: list[ProbeFinding], *, text: str
 ) -> tuple[list[ProbeFinding], dict[str, int]]:
-    """Verify every finding by the route its shape demands; drop the failures.
+    """Drop every absence finding whose search terms turn up in *text*.
 
     Returns ``(kept, dropped_per_probe)``: the survivors, plus how many
     findings each probe lost here, keyed by probe id (a probe that lost none is
-    absent from the mapping). The losses travel onward with the survivors
-    because the coverage table cannot tell the truth without them — a probe
-    whose findings were ALL discarded here would otherwise render as ``0``, the
-    cell that means "this defect was looked for and is not there", when what
-    actually happened is that the probe reported instances nobody could check.
-    The shape mirrors the ``(findings, failed_probe_ids)`` pair
-    :func:`~.run_probes.run_probes` returns one stage earlier, and for the same
-    reason: what a stage lost is as much its result as what it kept.
+    absent from the mapping). The losses travel onward because the coverage
+    table cannot tell the truth without them — a probe whose findings were ALL
+    discarded would otherwise render as ``0``, the cell that means "this defect
+    was looked for and is not there".
 
-    Deterministic and pure (logging aside): nothing the caller passed in is
-    mutated — a surviving presence finding is a ``model_copy`` carrying its
-    located span — so the mode's headline property, that the same findings
-    produce the same table, survives this stage regardless of what the probe
-    agents did upstream.
-
-    Presence findings are matched against the WHOLE source rather than the
-    section the probe was looking at, because a probe reports what it read via
-    ``read_section`` / ``search_paper`` and does not reliably track which
-    section id that came from; the section is recovered from the located
-    offset instead, exactly as review mode does.
-
-    Absence findings are dropped on the first search term that turns up (see
-    the module docstring for why one hit is enough) and keep ``span=None`` on
-    the way through.
+    Presence findings pass through unchanged. Nothing the caller passed in is
+    mutated, and the order is kept.
     """
     kept: list[ProbeFinding] = []
-    dropped_per_probe: Counter[str] = Counter()
-    presence_kept = 0
-    presence_dropped = 0
-    absence_kept = 0
-    absence_dropped = 0
-
+    dropped: Counter[str] = Counter()
     for finding in findings:
-        if finding.shape == "absence":
-            if not _has_searchable_terms(finding):
-                # Every term was blank. The claim is now unfalsifiable, and an
-                # unverifiable absence is indistinguishable from a guess — the
-                # exact thing the search-term requirement exists to prevent.
-                logger.warning(
-                    "[verify_probe_findings] %s: dropped absence finding with "
-                    "no usable search terms (missing_item=%r) — nothing to check "
-                    "it against",
-                    finding.probe_id,
-                    finding.missing_item[:60],
-                )
-                absence_dropped += 1
-                dropped_per_probe[finding.probe_id] += 1
-                continue
-            refuted_by = _refuting_term(finding, source=model.source)
-            if refuted_by is not None:
-                logger.info(
-                    "[verify_probe_findings] %s: dropped (refuted, %r is in "
-                    "the source): %r",
-                    finding.probe_id,
-                    refuted_by,
-                    finding.missing_item[:60],
-                )
-                absence_dropped += 1
-                dropped_per_probe[finding.probe_id] += 1
-                continue
-            absence_kept += 1
+        if finding.shape == "presence":
             kept.append(finding)
             continue
-
-        location = locate(finding.quote, model.source)
-        if location is None:
-            logger.info(
-                "[verify_probe_findings] %s: dropped (not in source): %r",
+        if not any(term.strip() for term in finding.search_terms):
+            # Every term was blank: the claim is unfalsifiable, and an
+            # unverifiable absence is indistinguishable from a guess.
+            logger.warning(
+                "[verify_absences] %s: dropped absence finding with no usable "
+                "search terms (missing_item=%r)",
                 finding.probe_id,
-                finding.quote[:60],
+                finding.missing_item[:60],
             )
-            presence_dropped += 1
-            dropped_per_probe[finding.probe_id] += 1
+            dropped[finding.probe_id] += 1
             continue
-        section = next(
-            (s for s in model.sections if s.start <= location[0] < s.end), None
-        )
-        span = Span(
-            section_id=section.id if section else "?",
-            start=location[0],
-            end=location[1],
-        )
-        presence_kept += 1
-        kept.append(finding.model_copy(update={"span": span}))
-
+        refuted_by = _refuting_term(finding, text=text)
+        if refuted_by is not None:
+            logger.info(
+                "[verify_absences] %s: dropped (refuted, %r is in the document): %r",
+                finding.probe_id,
+                refuted_by,
+                finding.missing_item[:60],
+            )
+            dropped[finding.probe_id] += 1
+            continue
+        kept.append(finding)
+    absences = sum(f.shape == "absence" for f in findings)
     logger.info(
-        "[verify_probe_findings] %d/%d kept — presence %d kept / %d dropped, "
-        "absence %d kept / %d dropped",
-        len(kept),
-        len(findings),
-        presence_kept,
-        presence_dropped,
-        absence_kept,
-        absence_dropped,
+        "[verify_absences] absence %d kept / %d dropped",
+        absences - sum(dropped.values()),
+        sum(dropped.values()),
     )
-    return kept, dict(dropped_per_probe)
+    return kept, dict(dropped)

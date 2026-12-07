@@ -27,10 +27,10 @@ overreaches along other axes. Where the failure modes of a defect class are
 genuinely known the tag set buys precision in the coverage table, and where
 they are not, an untagged probe returns quote plus issue and works everywhere.
 
-**No probe names a section.** Nothing in the document model knows which section
-is Methods, and a blog post has none. Probes describe the defect and let the
-agent find it with ``read_section`` / ``search_paper``; a probe that says "in
-the methods section" silently no-ops on most documents.
+**No probe names a section.** Nothing here knows which section is Methods, and
+a blog post has none. Probes describe the defect and let the model find it in
+the whole text; a probe that says "in the methods section" silently no-ops on
+most documents.
 
 The defect classes are all relations *inside* the text — claim against
 evidence, aim against content, statement against statement, instruction against

@@ -117,3 +117,16 @@ def test_numbered_lines_accept_bold_numbers():
         4: ['source: n | "c"'],
         5: ["DROP"],
     }
+
+
+def test_extra_keys_are_read_only_when_the_caller_names_them():
+    block = (
+        "FINDING\nseverity: minor\nmissing: a sample size\n"
+        "terms: n = | participants\nissue: Not stated.\nEND\n"
+    )
+    (d,) = parse_findings(block, extra_keys=("missing", "terms")).drafts
+    assert d.extra == {"missing": "a sample size", "terms": "n = | participants"}
+    assert d.quotes == []
+    # Without the keys the review's own format is read, and nothing extra comes back.
+    (plain,) = parse_findings(block).drafts
+    assert plain.extra == {}

@@ -150,7 +150,7 @@ def coverage_table(
     reason.
 
     *unverifiable_counts* maps probe id → how many of that probe's findings
-    :func:`~.verify.verify_probe_findings` discarded; a probe that lost none is
+    :func:`~.verify.verify_absences` and the run's quote check discarded; a probe that lost none is
     simply absent from it.
     """
     bank_ids = [p.id for p in probes]

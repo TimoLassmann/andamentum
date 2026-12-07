@@ -131,22 +131,6 @@ def test_profile_criteria_are_in_the_registry_and_in_no_type_set() -> None:
         )
 
 
-def test_profile_criteria_do_not_declare_the_inert_gists_facet() -> None:
-    """``gists`` gates nothing — section gists reach every criterion prompt
-    unconditionally. New criteria omit it rather than imply a projection rule
-    that does not exist. Shipped criteria keep theirs; changing them would
-    change shipped data for no gain."""
-    constants = _registry_constants()
-    shipped = {id(c) for shipped_set in TYPE_SETS.values() for c in shipped_set}
-    for object_id, name in constants.items():
-        if object_id in shipped:
-            continue
-        criterion = getattr(registry, name)
-        assert "gists" not in criterion.facets, (
-            f"{name} declares the inert 'gists' facet"
-        )
-
-
 # ── the document-type sets ──────────────────────────────────────────────────
 
 

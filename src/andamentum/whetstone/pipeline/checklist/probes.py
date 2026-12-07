@@ -11,8 +11,9 @@ Two shapes, because a document can fail in two directions:
 
 ``presence``
     The defect is *in* the text. The probe returns a verbatim quote, and
-    :mod:`.verify` drops any finding whose quote is not in the source. This is
-    the hallucination gate the review pipeline already relies on.
+    the run looks the quote up in the document (or in a source) and, after one
+    repair call, drops any finding whose quote is not found. This is the
+    hallucination gate the reviewer relies on.
 
 ``absence``
     The defect is something *missing*. There is no quote to anchor, so the
@@ -32,9 +33,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from .model import Severity, Span
+from ...schemas import Quote
 
 ProbeShape = Literal["presence", "absence"]
+Severity = Literal["minor", "moderate", "major"]
 
 
 class Probe(BaseModel):
@@ -109,16 +111,14 @@ class ProbeFinding(BaseModel):
     fix: str = ""  # one action for the author, starting with a verb
     tag: str = ""
 
-    # presence findings only — the verbatim span the defect sits in.
-    quote: str = ""
+    # presence findings only — the words the defect sits in, found in the
+    # document (``source == ""``) or in a source, with their offsets.
+    quotes: tuple[Quote, ...] = ()
 
     # absence findings only — what is missing, and the terms whose absence
     # from the source is the evidence for it.
     missing_item: str = ""
     search_terms: tuple[str, ...] = ()
-
-    # Filled by .verify — the located span (presence findings only).
-    span: Span | None = None
 
     # Filled by .corroborate — ids of OTHER probes that landed on the same
     # passage. A passage more than one check reached is worth reading first, so
@@ -133,6 +133,11 @@ class ProbeFinding(BaseModel):
         """Which verification route produced (or must produce) this finding."""
         return "absence" if self.missing_item else "presence"
 
+    @property
+    def document_quotes(self) -> tuple[Quote, ...]:
+        """The quotes that address the reviewed document (not a source)."""
+        return tuple(q for q in self.quotes if not q.source)
+
     @model_validator(mode="after")
     def _check_shape_invariant(self) -> ProbeFinding:
         """A finding must be exactly one shape, fully populated.
@@ -142,13 +147,13 @@ class ProbeFinding(BaseModel):
         far downstream, in verification or rendering, where the cause is no
         longer visible.
         """
-        if self.quote and self.missing_item:
+        if self.quotes and self.missing_item:
             raise ValueError(
                 f"ProbeFinding[{self.probe_id}]: has both a quote and a "
                 "missing_item. A finding is either presence-shaped (quote) or "
                 "absence-shaped (missing_item), never both."
             )
-        if not self.quote and not self.missing_item:
+        if not self.quotes and not self.missing_item:
             raise ValueError(
                 f"ProbeFinding[{self.probe_id}]: has neither a quote nor a "
                 "missing_item. Presence findings need a verbatim quote to "

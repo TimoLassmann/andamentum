@@ -102,10 +102,11 @@ first argument is a file):
               (--until-clean). A rewrite is kept only if it adds no
               number, interval or placeholder the sources do not give,
               keeps its length, and a judge prefers it.
-  checklist   "run the standard check" — fixed probe bank, same shape
-              every run, deterministic coverage table. Pre-submission,
-              draft-vs-draft, CI. The output centres on that table;
-              findings hang off it rather than off synthesised prose.
+  checklist   "run the standard check" — fixed probe bank, one call per
+              probe, same shape every run, deterministic coverage table.
+              Pre-submission, draft-vs-draft, CI. The output centres on that
+              table; findings hang off it rather than off synthesised prose.
+              --source adds the files the draft was written from.
   panel       simulated multi-expert peer review of your own draft
   reviewers   list the named reviewers you can pass to --reviewer
 
@@ -181,6 +182,10 @@ EXAMPLES
     # Checklist: one quota-driven probe per defect class + coverage table
     andamentum-whetstone checklist draft.md --model anthropic:claude-haiku-4-5 \\
         -o checklist.md
+
+    # The same, with the table the draft was written from
+    andamentum-whetstone checklist draft.md --model anthropic:claude-haiku-4-5 \\
+        --source results.csv -o checklist.md
 
     # Checklist against the non-academic bank, straight into Word
     andamentum-whetstone checklist memo.docx --model anthropic:claude-haiku-4-5 \\
@@ -261,6 +266,10 @@ EXAMPLES
     # The standard check, with its coverage table
     andamentum-whetstone checklist draft.md --model anthropic:claude-haiku-4-5 \\
         -o checklist.md
+
+    # Against the results table the draft was written from
+    andamentum-whetstone checklist draft.md --model anthropic:claude-haiku-4-5 \\
+        --source results.csv -o checklist.md
 
     # The non-academic probe bank, straight into Word
     andamentum-whetstone checklist memo.docx --model anthropic:claude-haiku-4-5 \\
@@ -507,11 +516,8 @@ def _add_depth_and_source_flags(parser: argparse.ArgumentParser) -> None:
         "draft and every --source. 'deep': also gap rounds (until one finds "
         "nothing new) and one call per finding that checks it against the text.",
     )
-    checks.add_argument(
-        "--source",
-        action="append",
-        default=[],
-        metavar="FILE_OR_URL",
+    _add_source_flag(
+        parser,
         help="A file or web address the draft was written from: a results table, "
         "notes, a brief. Repeat for several. Every call reads all of them, and a "
         "finding may quote one; a finding about a source appears in the report "
@@ -519,6 +525,17 @@ def _add_depth_and_source_flags(parser: argparse.ArgumentParser) -> None:
         "too, and a rewrite that adds a number, interval or placeholder they do "
         "not give is not kept. An unreadable one exits 3; a web address is "
         "refused with --offline.",
+    )
+
+
+def _add_source_flag(parser: argparse.ArgumentParser, *, help: str) -> None:
+    """``--source``: review, revise and checklist."""
+    _group(parser, "what to check").add_argument(
+        "--source",
+        action="append",
+        default=[],
+        metavar="FILE_OR_URL",
+        help=help,
     )
 
 
@@ -694,11 +711,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     # ── checklist ──────────────────────────────────────────────────────
     #
-    # Checklist mode has no flags of its own. It is configured by
-    # --document-type (which bank) and --model, both shared with review, and it
-    # writes the same -o formats. That is not an oversight: the mode's whole
-    # proposition is that the machinery is fixed and only the probe bank
-    # varies, so a knob here would be a knob that makes two runs less
+    # Checklist mode has one flag of its own, --source. Otherwise it is
+    # configured by --document-type (which bank) and --model, both shared with
+    # review, and it writes the same -o formats. There is no --depth: one call
+    # per probe is the cost the mode promises. That is not an oversight: the
+    # mode's whole proposition is that the machinery is fixed and only the probe
+    # bank varies, so a knob here would be a knob that makes two runs less
     # comparable. A caller who wants a different bank passes ``probes=[...]``
     # to ``run_checklist`` in Python rather than assembling one from flags.
     checklist = add(
@@ -710,6 +728,13 @@ def build_parser() -> argparse.ArgumentParser:
     checklist.set_defaults(mode="checklist")
     _add_run_flags(checklist)
     _add_typed_flags(checklist)
+    _add_source_flag(
+        checklist,
+        help="A file or web address the draft was written from: a results table, "
+        "notes, a brief. Repeat for several. Every probe call reads all of them, "
+        "and a finding may quote one; a finding about a source appears in the "
+        "report with the source's name. An unreadable one exits 3.",
+    )
 
     # ── panel ──────────────────────────────────────────────────────────
     panel = add(
@@ -1501,7 +1526,7 @@ async def _run(args: argparse.Namespace, console: Console) -> int:
     # function's to remove — including when the review crashes, which is when
     # the file is least likely to be noticed.
     sources = []
-    if args.mode in ("review", "revise"):
+    if args.mode in ("review", "revise", "checklist"):
         try:
             sources = await _read_sources(args.source)
         except Exception as exc:
@@ -1625,9 +1650,9 @@ async def _review_and_write(
                 confirm_own_draft=True,
             )
         elif args.mode == "checklist":
-            # Checklist mode runs its own graph (one quota-driven probe per
-            # defect class + a deterministic coverage table); the
-            # the review's criteria and depth do not apply. The confidentiality
+            # Checklist mode runs one quota-driven probe per defect class and
+            # builds a deterministic coverage table; the review's criteria
+            # and depth do not apply. The confidentiality
             # tripwire does — --confirm-own-draft is threaded through exactly
             # as it is for review, and unlike panel there is no mandatory
             # authorship affirmation, because checklist output is a defect
@@ -1635,6 +1660,7 @@ async def _review_and_write(
             result = await checklist_document(
                 document,
                 model=args.model,
+                sources=sources or (),
                 document_type=args.document_type,
                 confirm_own_draft=args.confirm_own_draft,
                 reviewer=PROFILES[

@@ -130,6 +130,11 @@ def test_checklist_defaults_are_the_library_defaults() -> None:
     for function in (checklist_document, run_checklist):
         sig = inspect.signature(function).parameters
         assert sig["document_type"].default == _default(parser, "document_type")
+        assert "sources" in sig and "depth" not in sig
+    # One call per probe is the cost the mode promises: no --depth.
+    assert "--depth" not in {
+        o for a in parser._actions for o in a.option_strings
+    } and "--source" in {o for a in parser._actions for o in a.option_strings}
 
 
 # ── verify-provenance ──────────────────────────────────────────────────────

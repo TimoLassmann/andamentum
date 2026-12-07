@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from andamentum.whetstone.pipeline.checklist.corroborate import corroborate
 from andamentum.whetstone.pipeline.checklist.probes import ProbeFinding
-from andamentum.whetstone.pipeline.checklist.model import Span
+from andamentum.whetstone.schemas import Quote
 
 
 def _presence(
@@ -23,14 +23,21 @@ def _presence(
     *,
     start: int,
     end: int,
-    section_id: str = "s1",
+    source: str = "",
     issue: str = "an issue",
 ) -> ProbeFinding:
     return ProbeFinding(
         probe_id=probe_id,
         issue=issue,
-        quote=f"quote-{probe_id}-{start}",
-        span=Span(section_id=section_id, start=start, end=end),
+        quotes=(
+            Quote(
+                section_id="s1",
+                char_start=start,
+                char_end=end,
+                text=f"quote-{probe_id}-{start}",
+                source=source,
+            ),
+        ),
     )
 
 
@@ -131,14 +138,33 @@ def test_abutting_spans_do_not_count_as_overlap() -> None:
     assert _links(out) == {"claim_outruns_evidence": (), "reach_beyond_scope": ()}
 
 
-def test_identical_offsets_in_different_sections_do_not_link() -> None:
+def test_a_quote_of_a_source_never_links() -> None:
+    """Source offsets address another text; equal numbers mean nothing."""
     findings = [
-        _presence("claim_outruns_evidence", start=10, end=40, section_id="s1"),
-        _presence("reach_beyond_scope", start=10, end=40, section_id="s2"),
+        _presence("claim_outruns_evidence", start=10, end=40, source="results.csv"),
+        _presence("reach_beyond_scope", start=10, end=40),
     ]
     out = corroborate(findings)
 
     assert _links(out) == {"claim_outruns_evidence": (), "reach_beyond_scope": ()}
+
+
+def test_a_finding_with_a_second_quote_links_through_either_quote() -> None:
+    first = _presence("claim_outruns_evidence", start=10, end=40)
+    first = first.model_copy(
+        update={
+            "quotes": (
+                *first.quotes,
+                Quote(section_id="s2", char_start=200, char_end=230, text="later"),
+            )
+        }
+    )
+    out = corroborate([first, _presence("term_drift", start=205, end=225)])
+
+    assert _links(out) == {
+        "claim_outruns_evidence": ("term_drift",),
+        "term_drift": ("claim_outruns_evidence",),
+    }
 
 
 # ── absence: never corroborates ─────────────────────────────────────────────

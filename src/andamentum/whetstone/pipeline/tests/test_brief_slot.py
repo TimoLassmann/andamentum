@@ -27,11 +27,11 @@ from unittest.mock import patch
 import pytest
 
 from andamentum.whetstone.pipeline.checklist.bank import probe_bank_for
-from andamentum.whetstone.pipeline.checklist.run_probes import _build_prompt
-from andamentum.whetstone.pipeline.checklist.digest import build_document_model
+from andamentum.whetstone.pipeline.checklist.prompts import probe_prompt
 from andamentum.whetstone.pipeline.editor import EditorOutput, _run_editor_on_section
 from andamentum.whetstone.pipeline.model import Section
-from andamentum.whetstone.pipeline.prompt_blocks import brief_block
+from andamentum.whetstone.brief import brief_block
+from andamentum.whetstone.review.context import Piece, ReviewInput
 from andamentum.whetstone.pipeline.reviewers import DEFAULT_PROFILE_NAME, PROFILES
 
 BRIEF = PROFILES["methods"].brief
@@ -55,8 +55,17 @@ SECTIONS = [
 ]
 
 
-def _model():
-    return build_document_model(SOURCE, SECTIONS, [])
+def _ctx(brief: str = "") -> ReviewInput:
+    return ReviewInput(
+        model="stub",
+        sections=SECTIONS,
+        pieces=[Piece(SOURCE, 0)],
+        sources=[],
+        sources_text="",
+        criteria=[],
+        max_output_tokens=1000,
+        brief=brief,
+    )
 
 
 # ── the block itself ────────────────────────────────────────────────────────
@@ -84,14 +93,12 @@ def test_a_brief_renders_one_block_carrying_its_own_words() -> None:
 
 def test_the_probe_prompt_is_unchanged_by_an_empty_brief() -> None:
     probe = probe_bank_for("academic")[0]
-    model = _model()
 
-    plain = _build_prompt(probe, model)
-    assert plain.startswith("CHECK: ")
+    plain = probe_prompt(_ctx(), 0, probe)
+    assert plain.startswith("<document>")
     assert "REVIEWER BRIEF" not in plain
-    assert _build_prompt(probe, model, brief="") == plain
 
-    briefed = _build_prompt(probe, model, brief=BRIEF)
+    briefed = probe_prompt(_ctx(BRIEF), 0, probe)
     assert briefed == brief_block(BRIEF) + plain
 
 
@@ -99,10 +106,7 @@ def test_two_probe_prompts_with_the_same_brief_are_identical() -> None:
     """Checklist mode sells comparability run to run; a stance must not make
     the prompt depend on anything but the probe, the document and itself."""
     probe = probe_bank_for("academic")[0]
-    model = _model()
-    assert _build_prompt(probe, model, brief=BRIEF) == _build_prompt(
-        probe, model, brief=BRIEF
-    )
+    assert probe_prompt(_ctx(BRIEF), 0, probe) == probe_prompt(_ctx(BRIEF), 0, probe)
 
 
 # ── the editor prompt ───────────────────────────────────────────────────────

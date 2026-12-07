@@ -20,7 +20,7 @@ _SEVERITY_RANK = {"major": 3, "moderate": 2, "minor": 1}
 
 
 def _section_of(ctx: ReviewInput, offset: int) -> str:
-    for s in ctx.document.sections:
+    for s in ctx.sections:
         if s.start <= offset < s.end:
             return s.id
     return "?"
