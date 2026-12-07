@@ -6,6 +6,12 @@ Provides:
 - run_agent_with_fallback: one-shot agent execution with fallback
 - run_agent_with_usage: the same, returning (output, token usage)
 
+How a structured answer is asked for (:func:`structured_output`, one rule for
+every helper here): a self-hosted Ollama server enforces the JSON schema while
+it generates (``NativeOutput``), so the answer is valid in one request whatever
+the model; any other model is asked for a tool call, which depends on the
+model obeying it. The rule depends on the server, never on the model name.
+
 The PromptedOutput fallback catches both UnexpectedModelBehavior (model
 ignores tool definitions) and ModelHTTPError (model returns invalid
 responses that cause HTTP errors on retry, e.g. Ollama/Gemma4 sending
@@ -54,6 +60,22 @@ def is_local_model(model: Any) -> bool:
     # Resolved-object form: check the class name to avoid hard-importing
     # pydantic-ai's optional Ollama provider.
     return type(model).__name__.lower().startswith("ollama")
+
+
+def structured_output(model: Any, output_type: Any) -> Any:
+    """The ``output_type`` to give pydantic-ai for *model*.
+
+    A self-hosted Ollama server constrains generation to the JSON schema, so
+    the answer is valid in one request and no model has to obey a tool call;
+    with thinking off, one model wrote its answer as text and needed a second
+    request. Ollama Cloud does not enforce a schema, and other providers are
+    asked for a tool call as before.
+    """
+    from pydantic_ai.output import NativeOutput
+
+    from .models import is_self_hosted_ollama
+
+    return NativeOutput(output_type) if is_self_hosted_ollama(model) else output_type
 
 
 def llm_concurrency(model: Any) -> int:
@@ -187,7 +209,7 @@ class AgentRunner:
             agent = Agent(
                 self.model,
                 instructions=defn.prompt,
-                output_type=defn.output_model,
+                output_type=structured_output(self.model, defn.output_model),
                 retries={"tools": defn.retries, "output": defn.output_retries},
             )
             if validators:
@@ -278,7 +300,11 @@ def build_pydantic_ai_agent(defn: AgentDefinition, model: Any, *, prompted: bool
     return Agent(
         model,
         instructions=defn.prompt,
-        output_type=PromptedOutput(defn.output_model) if prompted else defn.output_model,
+        output_type=(
+            PromptedOutput(defn.output_model)
+            if prompted
+            else structured_output(model, defn.output_model)
+        ),
         retries={"tools": defn.retries, "output": defn.output_retries},
     )
 
@@ -330,7 +356,7 @@ async def run_agent_with_usage(
     agent = Agent(
         resolved,
         instructions=instructions,
-        output_type=output_type,
+        output_type=structured_output(resolved, output_type),
         retries={"tools": retries, "output": output_retries},
     )
     if validators:

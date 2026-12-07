@@ -61,9 +61,12 @@ def sentences(body: str) -> list[tuple[str, list[str]]]:
     """Every sentence of *body* with the fact ids it cites (none for an unmarked one).
 
     A marker belongs to the sentence before it: ``Sales rose. [[f3]]`` and
-    ``Sales rose [[f3]].`` both attach f3 to "Sales rose".
+    ``Sales rose [[f3]].`` both attach f3 to "Sales rose". A full stop followed
+    by a lower-case word does not end a sentence, so "e.g. the" stays whole.
     """
-    pieces = [p for p in re.split(r"(?<=[.!?])\s+|\n{2,}", body) if p and p.strip()]
+    pieces = [
+        p for p in re.split(r"(?<=[.!?])\s+(?![a-z])|\n{2,}", body) if p and p.strip()
+    ]
     merged: list[str] = []
     for piece in pieces:
         lead = re.match(r"\s*((?:\[\[f\d+\]\]\s*)+)", piece)

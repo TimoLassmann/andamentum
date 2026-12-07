@@ -6,8 +6,16 @@ Handles model string prefixes:
   (model_id is a Bedrock model ID, optionally aliased via BEDROCK_MODEL_MAP)
 - anything else -> passthrough (pydantic-ai resolves via infer_model)
 
+A self-hosted Ollama model (not one routed to Ollama Cloud) is called with no
+read timeout. The libraries' default (wait 10 minutes, then send the same
+request again two times) suits a cloud API, where a long wait means a hung
+server; on a local machine a long answer is normal work, and a repeat throws
+the finished part away and starts it again. The connection timeout stays, so
+a server that is not running still fails at once.
+
 Environment variables:
 - OLLAMA_BASE_URL: Ollama API endpoint (default http://localhost:11434/v1)
+- OLLAMA_API_KEY: sent to Ollama when set (a credential, not configuration)
 - AWS_PROFILE: boto3 session profile for Bedrock
 - AWS_DEFAULT_REGION / AWS_REGION: Bedrock region
 """
@@ -43,6 +51,36 @@ REGION_PREFIX_MAP: dict[str, str] = {
 }
 
 
+# Seconds to wait for a connection to a self-hosted Ollama server. There is no
+# read timeout: see the module docstring.
+OLLAMA_CONNECT_TIMEOUT = 5.0
+
+
+def is_ollama_cloud(model_name: str, *, base_url: str) -> bool:
+    """True when an Ollama model runs on Ollama Cloud, not on the server itself.
+
+    A local daemon forwards a ``-cloud`` or ``:cloud`` model to the cloud, and a
+    ``base_url`` on ollama.com goes there directly.
+    """
+    return model_name.endswith(("-cloud", ":cloud")) or "ollama.com" in base_url
+
+
+def is_self_hosted_ollama(model: Any) -> bool:
+    """True for an Ollama model that the Ollama server itself runs.
+
+    Accepts an ``ollama:`` id or a model that :func:`resolve_model` made.
+    """
+    if isinstance(model, str):
+        if not model.startswith("ollama:"):
+            return False
+        name = model.split(":", 1)[1]
+        base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+        return not is_ollama_cloud(name, base_url=base_url)
+    if type(model).__name__ != "OllamaModel":
+        return False
+    return not is_ollama_cloud(model.model_name, base_url=str(model.base_url))
+
+
 def resolve_model(model: str) -> Any:
     """Resolve a model string to a pydantic-ai model object.
 
@@ -58,9 +96,22 @@ def resolve_model(model: str) -> Any:
 
         model_name = model.split(":", 1)[1]
         base_url = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+        if is_ollama_cloud(model_name, base_url=base_url):
+            return OllamaModel(
+                model_name=model_name,
+                provider=OllamaProvider(base_url=base_url),
+            )
+        import httpx
+        from openai import AsyncOpenAI
+
+        client = AsyncOpenAI(
+            base_url=base_url,
+            api_key=os.environ.get("OLLAMA_API_KEY") or "api-key-not-set",
+            timeout=httpx.Timeout(None, connect=OLLAMA_CONNECT_TIMEOUT),
+        )
         return OllamaModel(
             model_name=model_name,
-            provider=OllamaProvider(base_url=base_url),
+            provider=OllamaProvider(openai_client=client),
         )
 
     if model.startswith("bedrock:"):

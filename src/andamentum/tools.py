@@ -161,6 +161,13 @@ TOOLS: tuple[Tool, ...] = (
         "andamentum.serve.create_app",
         "some",
     ),
+    Tool(
+        "model-check",
+        "Check in a minute how a model behaves with andamentum: time, requests, tokens, thinking and a known answer.",
+        "andamentum.model_check",
+        "andamentum.model_check.check_model",
+        "yes",
+    ),
 )
 
 

@@ -38,6 +38,7 @@ ALLOWED_ENV = {
     "OPENALEX_EMAIL",
     "SEMANTIC_SCHOLAR_API_KEY",
     "OLLAMA_BASE_URL",
+    "OLLAMA_API_KEY",  # a credential; pydantic-ai read it before core.models built the client
     "AWS_PROFILE",
     "AWS_REGION",
     "AWS_DEFAULT_REGION",

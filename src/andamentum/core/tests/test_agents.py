@@ -103,3 +103,73 @@ async def test_run_agent_with_usage_returns_output_and_real_usage():
         user_message="Question?",
     )
     assert isinstance(plain, SimpleOutput)
+
+
+def _ollama_model(name: str, *, answer: str, sent: list[dict]):
+    """An OllamaModel whose server is a stub that records each request body."""
+    import json
+
+    import httpx
+    from openai import AsyncOpenAI
+    from pydantic_ai.models.ollama import OllamaModel
+    from pydantic_ai.providers.ollama import OllamaProvider
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "id": "c1",
+                "object": "chat.completion",
+                "created": 0,
+                "model": name,
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": answer},
+                    }
+                ],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 7, "total_tokens": 12},
+            },
+        )
+
+    client = AsyncOpenAI(
+        base_url="http://localhost:11434/v1",
+        api_key="x",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(reply)),
+    )
+    return OllamaModel(model_name=name, provider=OllamaProvider(openai_client=client))
+
+
+class TestStructuredOutput:
+    async def test_self_hosted_ollama_gets_a_server_enforced_schema_in_one_request(
+        self, monkeypatch
+    ):
+        from andamentum.core.agents import run_agent_with_usage
+
+        monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+        sent: list[dict] = []
+        model = _ollama_model(
+            "apollo", answer='{"answer": "eight", "confidence": 0.9}', sent=sent
+        )
+        output, usage = await run_agent_with_usage(
+            model,
+            instructions="Answer.",
+            output_type=SimpleOutput,
+            user_message="How many legs does a spider have?",
+        )
+        assert output == SimpleOutput(answer="eight", confidence=0.9)
+        assert len(sent) == 1 and usage.requests == 1
+        assert sent[0]["response_format"]["type"] == "json_schema"
+        assert "tools" not in sent[0]
+
+    def test_other_models_keep_the_tool_call(self, monkeypatch):
+        from andamentum.core.agents import structured_output
+
+        monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+        assert structured_output("openai:gpt-5.4-nano", SimpleOutput) is SimpleOutput
+        assert structured_output("ollama:gemma4:31b-cloud", SimpleOutput) is SimpleOutput
+        assert structured_output("ollama:apollo:cloud", SimpleOutput) is SimpleOutput
+        native = structured_output("ollama:apollo", SimpleOutput)
+        assert type(native).__name__ == "NativeOutput"

@@ -265,3 +265,12 @@ def test_the_grounding_prompt_carries_the_claim_kind_labels_verbatim():
     # The labelling tie-break would let a result inside a judgement pass.
     assert "pick interpretation" not in grounding.UNMARKED_INSTRUCTIONS
     assert "in any part needs a marker" in grounding.UNMARKED_INSTRUCTIONS
+
+
+def test_a_full_stop_before_a_lower_case_word_does_not_end_the_sentence():
+    body = "SaltLog runs per site, e.g. in Apollo and Jane. It rose by 4% [[f1]]. Then it fell."
+    assert [s for s, _ in grounding.sentences(body)] == [
+        "SaltLog runs per site, e.g. in Apollo and Jane.",
+        "It rose by 4%.",
+        "Then it fell.",
+    ]

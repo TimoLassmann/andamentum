@@ -27,6 +27,7 @@ andamentum list
 | write a new document (email, memo, report, article, proposal, grant) from a task | [`andamentum-compose`](#compose-write-a-new-document) |
 | work on a Word file I already have: check it, answer reviewers, refresh numbers, add citations | [`andamentum-word`](#word-work-on-an-existing-word-file) |
 | write a paper from my claims, sources and result tables | [`andamentum-paper`](#paper-write-a-paper-from-a-project-folder) |
+| check a new model before a long run | [`andamentum-model-check`](#model-check-check-a-model-before-a-long-run) |
 | score a text, or compare two texts, against criteria | [`andamentum-llm-judge`](#llm-judge-score-or-compare-texts) |
 | draw a chart from a table | [`andamentum-figures`](#figures-charts-from-a-table) |
 | check a chart image for layout problems | [`andamentum-vision-critique`](#vision-critique-check-a-chart-image) |
@@ -233,6 +234,15 @@ andamentum-paper apollo-study -o apollo-paper --model anthropic:claude-haiku-4-5
 ```
 
 To work on a Word file you already have, use `andamentum-word draft`; both build on the same checks.
+
+### model-check: check a model before a long run
+
+Sends one small job with a known answer to the model, the way every andamentum command sends its calls: once at the model's default thinking and once with thinking off. It prints the seconds, the number of requests, the output tokens, the length of the thinking text and whether the answer was right, and lists each problem (more than one request for one answer, a wrong answer, thinking text with thinking off). It takes about a minute. Run it before you start a long run on a model you have not used before.
+
+```bash
+andamentum-model-check --model ollama:gemma4:26b
+andamentum-model-check --model ollama:gpt-oss:20b --json -o check.json
+```
 
 ### llm-judge: score or compare texts
 

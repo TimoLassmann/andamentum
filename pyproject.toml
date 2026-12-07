@@ -110,6 +110,7 @@ andamentum-docstore     = "andamentum.document_store.cli:main"
 andamentum-references   = "andamentum.references.cli:main"
 andamentum-word         = "andamentum.word.cli:main"
 andamentum-paper        = "andamentum.paper.cli:main"
+andamentum-model-check  = "andamentum.model_check.cli:main"
 andamentum-serve        = "andamentum.serve.cli:main"
 
 [project.optional-dependencies]
