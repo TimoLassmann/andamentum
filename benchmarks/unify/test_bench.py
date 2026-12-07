@@ -223,9 +223,9 @@ def test_unknown_arm_or_system_is_a_usage_error_and_missing_data_is_exit_3(data:
     plant(data, tmp_path / "p")
     for name in ("new-turbo", "nonsense"):
         assert bench.main(["review", "--planted", str(tmp_path / "p"), "--arm", name, "--model", "m", "-o", str(tmp_path / "r")]) == 2
-    assert bench.main(["write", "--tier", "smoke", "--system", "loop", "--model", "m", "--data", str(data), "-o", str(tmp_path / "w")]) == 2
-    assert "unknown system 'loop'; registered: single" in capsys.readouterr().err
-    assert set(bench.ARMS) == {"new-quick", "new-standard", "new-deep"} and set(bench.SYSTEMS) == {"single"}
+    assert bench.main(["write", "--tier", "smoke", "--system", "nonsense", "--model", "m", "--data", str(data), "-o", str(tmp_path / "w")]) == 2
+    assert "unknown system 'nonsense'; registered: single, loop" in capsys.readouterr().err
+    assert set(bench.ARMS) == {"new-quick", "new-standard", "new-deep"} and set(bench.SYSTEMS) == {"single", "loop"}
     assert bench.main(["plant", "--tier", "smoke", "--seed", "1", "--data", str(tmp_path / "none"), "-o", str(tmp_path / "x")]) == 3
     assert bench.main(["score", str(tmp_path / "none")]) == 3
     assert bench.main(["report", str(tmp_path)]) == 3
@@ -355,3 +355,44 @@ def test_a_quote_with_offsets_is_looked_up_near_them_and_a_plain_quote_anywhere(
     assert first == {"text": "gamma", "chars": 5, "start": at, "end": at + 5}
     assert (second["text"], second["start"]) == ("beta gamma", text.index("beta"))
     assert (third["text"], third["start"]) == ("not there", None)
+
+
+def test_loop_system_reuses_the_single_draft_and_the_judge_compares_kept_revisions(data: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    import andamentum.whetstone as whetstone
+    from andamentum.whetstone.revise import GateResult, RevisionResult, RevisionSpec, RoundRecord
+    from andamentum.whetstone.schemas import ReviewResult
+
+    seen: dict[str, Any] = {}
+    revised = DRAFT + "\nOne more sentence.\n"
+
+    async def fake_text(model: Any, *, instructions: str, prompt: str) -> str:
+        return FORM if instructions == bench.FORM_INSTRUCTIONS else DRAFT
+
+    async def fake_compare(a: str, b: str, *, context: str, model: Any) -> dict[str, Any]:
+        return {"winner": "b", "order_consistent": True}
+
+    async def fake_revise(document: str, *, out: Path, **kwargs: Any) -> RevisionResult:
+        seen.update(kwargs, document=document)
+        counts = {"numbers": 1, "intervals": 0, "placeholders": 0}
+        gate = GateResult(kept=True, reason="kept", counts_before=counts, counts_after=counts, words_before=10, words_after=12)
+        (out / "round-01").mkdir(parents=True)
+        (out / "round-01" / "revision.md").write_text(revised, encoding="utf-8")
+        record = RoundRecord(round=1, review=ReviewResult(), quotes_dropped=0, condition_holds=False, condition_reason="x", gate=gate)
+        return RevisionResult(spec=kwargs["spec"], first_text=document, text=revised, stop="no_gain", reason="r", rounds=[record], edits=[], unhandled=[], open_findings=[], left_for_authors=[])  # fmt: skip
+
+    monkeypatch.setattr(bench, "text_call", fake_text)
+    monkeypatch.setattr(bench, "compare", fake_compare)
+    monkeypatch.setattr(whetstone, "revise_document", fake_revise)
+    run = tmp_path / "write"
+    base = ["--tier", "smoke", "--data", str(data), "-o", str(run), "--model", "writer", "--gate-model", "gate"]
+    assert bench.main(["write", "--system", "single", "--system", "loop", *base]) == 0
+    assert seen["document"] == DRAFT and seen["judge_model"] == "gate" and seen["depth"] == "standard"
+    assert seen["spec"] == RevisionSpec(check="structure", max_rounds=2)
+    info = json.loads((run / "loop" / "paperwritingbench__iclr2025_apollo.json").read_text())
+    assert info["gate_model"] == "gate" and info["loop"]["draft_reused_from_single"] and info["loop"]["revisions_kept"] == 1
+    assert bench.main(["judge", str(run), "--judge-model", "judge", "--data", str(data)]) == 0
+    result = json.loads((run / "judge.json").read_text())
+    assert result["projects"][0]["rounds"] == [{"round": 1, "winner": "b", "order_consistent": True}]
+    assert bench.loop_bar(result)["projects"] == 1
+    out = capsys.readouterr().out
+    assert "kept revisions" in out and "loop against single" in out
