@@ -1,10 +1,8 @@
 """Deterministic checks: no model, same input gives the same results.
 
 Each check yields one or more ``CheckResult``. A check named in
-``NOT_GATING`` never counts against the goal. The ``WARNING_CHECKS`` among them
-are advisory only and never drive revision; the critic is not gating either, but
-its findings still go to the reviser (``route.py``). Everything else is an error
-when it fails.
+``WARNING_CHECKS`` is advisory only: it never counts against the goal and never
+becomes a finding for the reviser. Everything else is an error when it fails.
 """
 
 from __future__ import annotations
@@ -19,12 +17,10 @@ from ..genres import Genre
 from ..render import MARKER_RE, plain_text, strip_markers
 from ..schemas import Brief, CheckResult, Fact, Outline
 
-WARNING_CHECKS = frozenset({"section_words", "to_fill", "style"})
-# Reviewer scores move between runs on the same text, so the critic informs the
-# reviser and the report but never decides the stop.
-NOT_GATING = WARNING_CHECKS | {"critic"}
+WARNING_CHECKS = frozenset(
+    {"section_words", "to_fill", "style", "numbers", "intervals"}
+)
 SECTION_WORD_TOLERANCE = 0.5  # plan target +/- 50%
-MIN_WORDS_FOR_GRADE = 30  # readability scores are noise on a handful of words
 
 _HEADING_LINE = re.compile(r"^\s{0,3}#{1,6}\s")
 _TO_FILL = re.compile(r"\[TO FILL[^\]]*\]?")
@@ -35,8 +31,8 @@ def word_count(text: str) -> int:
 
 
 def is_error(result: CheckResult) -> bool:
-    """A failed check that counts against the goal (warnings and the critic do not)."""
-    return not result.passed and result.name not in NOT_GATING
+    """A failed check that counts against the goal (warnings do not)."""
+    return not result.passed and result.name not in WARNING_CHECKS
 
 
 def errors(results: Sequence[CheckResult]) -> list[CheckResult]:
@@ -173,33 +169,6 @@ def _check_to_fill(sections: Sequence[Section]) -> CheckResult:
     return CheckResult(name="to_fill", passed=not found, details=found)
 
 
-def _check_grade_level(
-    sections: Sequence[Section], *, genre: Genre
-) -> list[CheckResult]:
-    ceiling = genre.max_grade_level
-    if ceiling is None:
-        return []
-    out: list[CheckResult] = []
-    for s in sections:
-        text = strip_markers(s.body)
-        if word_count(text) < MIN_WORDS_FOR_GRADE:
-            continue
-        grade = analyze(text).readability.flesch_kincaid_grade
-        if grade > ceiling:
-            out.append(
-                CheckResult(
-                    name="grade_level",
-                    passed=False,
-                    details=[
-                        f"{s.title}: reading grade {grade:.1f}, ceiling {ceiling:g}; "
-                        "use shorter sentences and plainer words"
-                    ],
-                    section_id=s.id,
-                )
-            )
-    return out or [CheckResult(name="grade_level", passed=True, details=[])]
-
-
 def _style_info(sections: Sequence[Section]) -> CheckResult:
     """Style counts for the report only. Style never drives idea revision."""
     text = "\n\n".join(strip_markers(s.body) for s in sections)
@@ -236,7 +205,6 @@ def run_deterministic_checks(
     ]
     results += _check_headings(ordered)
     results += _check_fact_markers(ordered, facts=facts)
-    results += _check_grade_level(ordered, genre=genre)
     results += _check_section_words(ordered, outline=outline)
     results.append(_check_to_fill(ordered))
     results.append(_style_info(ordered))

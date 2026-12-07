@@ -208,7 +208,7 @@ Python: `andamentum.proofread.analyze(text)`.
 
 ### compose: write a new document
 
-Give a task and get a finished document. compose writes a brief, collects the evidence from your sources, plans an outline, drafts each section and revises against independent checks. There is no approval step and nothing is sent anywhere: an email is written as a text file. The result is a folder of markdown sections plus `.docx`, `.md`, `.html` and `.txt` files.
+Give a task and get a finished document. compose writes a brief, collects the evidence from your sources, plans an outline, drafts each section, then reviews and revises the whole document until a review finds nothing major or moderate. There is no approval step and nothing is sent anywhere: an email is written as a text file. The result is a folder of markdown sections plus `.docx`, `.md`, `.html` and `.txt` files.
 
 ```bash
 andamentum-compose write "A memo on the SaltLog pilot" -o memo --model anthropic:claude-haiku-4-5

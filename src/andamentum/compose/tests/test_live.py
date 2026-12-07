@@ -15,10 +15,6 @@ import pytest
 from dotenv import load_dotenv
 
 from andamentum.compose import Roles, write_document
-from andamentum.compose.checks.critic import run_critic
-from andamentum.compose.genres import genre_for
-from andamentum.compose.log import ActionLog
-from andamentum.compose.bundle import Bundle
 from andamentum.compose.harness.bench.fixture_http import scheme_only_url_check
 from andamentum.compose.harness.bindings.bind import BindParams, run_bind
 from andamentum.compose.harness.bindings.refresh import RefreshParams, run_refresh
@@ -63,29 +59,6 @@ async def test_write_document_end_to_end_email(tmp_path):
     assert email.startswith("Subject:")
     assert "[[" not in email
     assert result.stop_reason in ("goal_met", "cap_reached", "no_progress")
-
-
-async def test_real_critic_on_a_small_rendered_bundle(tmp_path):
-    bundle = Bundle.create(tmp_path / "b.compose", title="Apollo pilot memo")
-    bundle.add_section(
-        title="Summary",
-        body="The Apollo Labs pilot starts on 1 March. We recommend going ahead.",
-        status="drafted",
-    )
-    bundle.add_section(
-        title="Recommendation",
-        body="Approve the pilot and name an owner by Friday.",
-        status="drafted",
-    )
-    result = await run_critic(
-        bundle,
-        genre=genre_for("memo"),
-        model=MODEL,
-        round_no=1,
-        log=ActionLog(bundle.path),
-    )
-    assert result.review_path.is_file()
-    assert result.major >= 0 and result.check.name == "critic"
 
 
 def _sha(path) -> str:
@@ -188,40 +161,3 @@ async def test_respond_replies_to_every_open_thread_and_writes_the_letter(
     points = [o for o in run.report.outcomes if o.item.source == "review"]
     assert run.letter_md is not None and run.letter_docx is not None
     assert points and run.letter_md.read_text().count("**Response.**") == len(points)
-
-
-async def test_real_judge_flags_an_unmarked_result_and_passes_an_interpretation(
-    tmp_path,
-):
-    """Under ``require_support`` an unmarked numeric claim fails, an unmarked
-    interpretation passes, and a result inside a judgement fails. The offline tests script the judge; only this one asks it."""
-    from andamentum.compose.checks.grounding import check_grounding
-
-    bundle = Bundle.create(tmp_path / "g.compose", title="Apollo pilot")
-    numeric = bundle.add_section(
-        title="Results",
-        body="The Apollo Labs pilot reduced median wait time by 41% across 12 sites.",
-        status="drafted",
-    )
-    reasoning = bundle.add_section(
-        title="Discussion",
-        body="We think this suggests that shorter queues may build trust in the service.",
-        status="drafted",
-    )
-    mixed = bundle.add_section(
-        title="Summary",
-        body="The pilot cut the median wait time by 41%, which shows the service works.",
-        status="drafted",
-    )
-    results = await check_grounding(
-        bundle.sections(),
-        facts=[],
-        model=MODEL,
-        log=ActionLog(bundle.path),
-        cache={},
-        require_support=True,
-    )
-    passed = {r.section_id: r.passed for r in results}
-    assert passed[numeric.id] is False
-    assert passed[reasoning.id] is True
-    assert passed[mixed.id] is False

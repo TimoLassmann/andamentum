@@ -51,7 +51,7 @@ async def single_call(
 
     *facts* are the same extracted, quote-checked facts the compose arm drafts
     from, listed with the same marker rules, so both arms cite alike and the
-    grounding check judges them on equal terms.
+    review judges them on equal terms.
     """
     skeleton = "\n".join(
         f"- {s.title} ({s.words[0]}-{s.words[1]} words): {s.purpose}"

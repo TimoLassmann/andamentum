@@ -50,7 +50,7 @@ def _version() -> str:
 def _model(
     parser: argparse.ArgumentParser,
     *,
-    jobs: str = "it drafts, reviews, checks the evidence and reads the result",
+    jobs: str = "it drafts, reviews, revises and judges",
 ) -> None:
     parser.add_argument("--model", required=True, help=f"model id; {jobs}")
 
@@ -210,7 +210,7 @@ def build_parser() -> argparse.ArgumentParser:
         "andamentum-compose check memo --model anthropic:claude-haiku-4-5",
     )
     _folder(check)
-    _model(check, jobs="it reviews, checks the evidence and reads the text")
+    _model(check, jobs="it reviews the text")
     _json(check)
 
     render = add(
@@ -460,6 +460,8 @@ async def _check(args: argparse.Namespace, parser: argparse.ArgumentParser) -> i
             if not item.passed:
                 for detail in item.details:
                     print(f"      {detail}")
+        for finding in result.findings:
+            print(f"{finding.severity:<8} {finding.title}: {finding.rationale}")
         print(f"goal met: {'yes' if result.goal_met else 'no'}")
     return EXIT_OK if result.goal_met else EXIT_NOT_MET
 

@@ -1,32 +1,24 @@
 """The real workers wired through the real graph, with only the model boundary
-scripted: ingest, brief, evidence, plan, draft, deterministic checks, grounding,
-reader, routing, revision and rendering all run for real. The critic is the one
-stub, because it needs a whetstone model run; its own tests cover it.
+scripted: ingest, brief, evidence, plan, draft, the join of the sections, the
+split back, the deterministic checks and rendering all run for real. The
+revise loop is the one stub (``improve.revise_document``): it needs the
+reviewer, the reviser and the judge, and has its own tests in whetstone.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
 
-from andamentum.compose import assess as assess_module
-from andamentum.compose import write_document
-from andamentum.compose.checks.critic import CriticResult
-from andamentum.compose.checks.grounding import GroundingVerdict
-from andamentum.compose.checks.reader import ReaderAnswers
-from andamentum.compose.evidence import RawFact, RawFacts
+from andamentum.compose import continue_document, write_document
+from andamentum.compose import improve as improve_module
 from andamentum.compose.brief import BriefDraft
-from andamentum.compose.schemas import (
-    CheckResult,
-    Outline,
-    ReaderQuestion,
-    Roles,
-    SectionPlan,
-    WorkItem,
-)
+from andamentum.compose.evidence import RawFact, RawFacts
+from andamentum.compose.schemas import ReaderQuestion, Roles, SectionPlan, Outline
 from andamentum.compose.write import SectionBody
+from andamentum.whetstone import RevisionResult, RevisionSpec
+from andamentum.whetstone.revise.word_text import read_word_text
 
 from ._stub import USAGE
 
@@ -55,13 +47,11 @@ class Script:
 
     def __init__(self) -> None:
         self.draft_calls = 0
-        self.revise_calls = 0
-        self.grounding_calls = 0
 
     async def __call__(self, model: Any, **kw: Any) -> tuple[BaseModel, Any]:
-        return await self._respond(**kw), USAGE
+        return self._respond(**kw), USAGE
 
-    async def _respond(self, **kw: Any) -> BaseModel:
+    def _respond(self, **kw: Any) -> BaseModel:
         kind = kw["output_type"]
         if kind is BriefDraft:
             return BriefDraft(
@@ -105,71 +95,51 @@ class Script:
                 ]
             )
         if kind is SectionBody:
-            return SectionBody(body=self._body(kw))
-        if kind is GroundingVerdict:
-            self.grounding_calls += 1
-            return GroundingVerdict(unsupported=[])
-        if kind is ReaderAnswers:
-            return ReaderAnswers(answers=["19 March", "10 March"])
+            self.draft_calls += 1
+            return SectionBody(body=FIRST)
         raise AssertionError(f"unscripted call for {kind}")
 
-    def _body(self, kw: dict[str, Any]) -> str:
-        message = kw["user_message"]
-        if "Please confirm the attendees soon." in message:  # a revision call
-            self.revise_calls += 1
-            return SECOND
-        self.draft_calls += 1
-        return FIRST
+
+class Loop:
+    """Stands in for ``revise_document``: reads the document into the loop's text
+    form, replaces one sentence, and records its inputs."""
+
+    def __init__(self, *, rewrite: bool = True, stop: str = "condition_met") -> None:
+        self.rewrite = rewrite
+        self.stop = stop
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def __call__(self, document: Any, **kw: Any) -> RevisionResult:
+        assert not isinstance(document, str)  # a text would be read as a path
+        first = read_word_text(document.docx_path).text
+        self.calls.append((first, kw))
+        final = first.replace("attendees soon.", "attendees by 10 March. [[f2]]")
+        if not self.rewrite:
+            final = first
+        return RevisionResult(
+            spec=RevisionSpec(check="structure"),
+            first_text=first,
+            text=final,
+            stop=self.stop,  # type: ignore[arg-type]
+            reason="done",
+            rounds=[],
+            edits=[],
+            unhandled=[],
+            open_findings=[],
+            left_for_authors=[],
+        )
 
 
-class Scored:
-    overall = "meets"
+def install(monkeypatch: Any, loop: Loop) -> Script:
+    script = Script()
+    monkeypatch.setattr("andamentum.compose._call.run_agent_with_usage", script)
+    monkeypatch.setattr(improve_module, "revise_document", loop)
+    return script
 
 
 async def test_real_workers_through_the_real_graph(tmp_path, monkeypatch):
-    script = Script()
-    monkeypatch.setattr("andamentum.compose._call.run_agent_with_usage", script)
-    monkeypatch.setattr("andamentum.compose.checks.reader.run_agent_with_usage", script)
-    monkeypatch.setattr(
-        "andamentum.compose.checks.grounding.run_agent_with_usage", script
-    )
-
-    async def judge(answer: str, **kw: Any) -> Scored:
-        return Scored()
-
-    monkeypatch.setattr("andamentum.compose.checks.reader.judge_score", judge)
-
-    critic_rounds: list[int] = []
-
-    async def critic(
-        bundle: Any, *, genre: Any, model: str, round_no: int, log: Any, **_: Any
-    ):
-        critic_rounds.append(round_no)
-        # Round 1 raises one major finding about the vague sentence; later rounds are clean.
-        major = 1 if round_no == 1 else 0
-        section = bundle.sections()[0]
-        items = (
-            [
-                WorkItem(
-                    level="section",
-                    section_id=section.id,
-                    reason="[major] The deadline is vague",
-                    source="critic",
-                )
-            ]
-            if major
-            else []
-        )
-        return CriticResult(
-            check=CheckResult(name="critic", passed=not major, details=[]),
-            items=items,
-            major=major,
-            moderate=0,
-            review_path=Path("review.json"),
-        )
-
-    monkeypatch.setattr(assess_module, "run_critic", critic)
-
+    loop = Loop()
+    script = install(monkeypatch, loop)
     source = tmp_path / "notes.md"
     source.write_text(SOURCE, encoding="utf-8")
     result = await write_document(
@@ -182,59 +152,80 @@ async def test_real_workers_through_the_real_graph(tmp_path, monkeypatch):
         formats=["txt", "md"],
     )
 
-    assert result.stop_reason == "goal_met", result.rounds[-1].checks
-    assert script.draft_calls == 1 and script.revise_calls == 1
-    assert critic_rounds == [1]  # one review, on the complete draft
-    # The major critic finding does not gate: round 1 meets the goal, its finding
-    # is still revised, and round 2 confirms without a second review.
-    assert [r.goal_met for r in result.rounds] == [True, True]
-    assert result.rounds[0].changed_sections == ["s01"]
+    assert result.stop_reason == "goal_met"
+    assert script.draft_calls == 1
+    (text, kw) = loop.calls[0]
+    assert text.startswith("## Demo date change\n\n### Body\n\n")
+    assert [s.name for s in kw["sources"]] == ["brief", "facts", "notes.md"]
+    assert "f2: Attendees by 10 March" in kw["sources"][1].text
+    assert kw["target_words"] == result.brief.word_range
+    assert kw["spec"].max_rounds == 5
+    assert {c.name for c in kw["extra_checks"]} == {
+        "missing_sections",
+        "unknown_markers",
+        "missing_must_include",
+    }
+    assert "[[f12]]" in kw["instructions"]
 
     bundle = tmp_path / "demo.compose"
-    for name in ("brief.json", "outline.json", "rounds.json", "log.jsonl", "report.md"):
+    for name in ("brief.json", "outline.json", "improve.json", "log.jsonl", "report.md"):
         assert (bundle / name).is_file(), name
-    assert (bundle / "evidence" / "facts.json").is_file()
+    assert not (bundle / "rounds.json").exists()
     email = (bundle / "out" / "email.txt").read_text(encoding="utf-8")
     assert email.startswith("Subject: Demo moved to 19 March\n\n")
-    assert "[[" not in email
-    assert "10 March" in email
-    assert (bundle / "out" / "document.md").is_file()
+    assert "[[" not in email and "attendees by 10 March" in email
+    assert result.rounds == [] and result.failing_checks == []
     report = (bundle / "report.md").read_text(encoding="utf-8")
     assert "goal_met" in report and "drafter: test:model" in report
-    assert (
-        script.grounding_calls == 2
-    )  # drafted text, then the revised text; the re-check is cached
-
     facts = (bundle / "evidence" / "facts.json").read_text(encoding="utf-8")
-    assert "invented" not in facts  # a fact whose quote is not in the source is dropped
+    assert "invented" not in facts
 
 
-async def test_resuming_a_finished_bundle_makes_no_early_calls(tmp_path, monkeypatch):
-    from andamentum.compose import continue_document
-
-    script = Script()
-    monkeypatch.setattr("andamentum.compose._call.run_agent_with_usage", script)
-    monkeypatch.setattr("andamentum.compose.checks.reader.run_agent_with_usage", script)
-    monkeypatch.setattr(
-        "andamentum.compose.checks.grounding.run_agent_with_usage", script
+async def test_the_section_file_is_written_from_the_final_text(tmp_path, monkeypatch):
+    install(monkeypatch, Loop())
+    source = tmp_path / "notes.md"
+    source.write_text(SOURCE, encoding="utf-8")
+    result = await write_document(
+        "Email Jane Doe that the demo moved",
+        out=tmp_path / "d.compose",
+        roles=Roles.all("test:model"),
+        genre="email",
+        sources=[str(source)],
+        formats=["txt"],
     )
+    from andamentum.compose.bundle import Bundle
 
-    async def judge(answer: str, **kw: Any) -> Scored:
-        return Scored()
+    (section,) = Bundle.open(result.folder).sections()
+    assert section.status == "revised"
+    assert "attendees by 10 March. [[f2]]" in section.body
+    assert "attendees soon" not in section.body
+    assert not section.body.startswith("#")
 
-    async def critic(
-        bundle: Any, *, genre: Any, model: str, round_no: int, log: Any, **_: Any
-    ):
-        return CriticResult(
-            check=CheckResult(name="critic", passed=True, details=[]),
-            items=[],
-            major=0,
-            moderate=0,
-            review_path=Path("review.json"),
-        )
 
-    monkeypatch.setattr("andamentum.compose.checks.reader.judge_score", judge)
-    monkeypatch.setattr(assess_module, "run_critic", critic)
+async def test_a_loop_that_keeps_nothing_leaves_the_sections_as_drafted(
+    tmp_path, monkeypatch
+):
+    install(monkeypatch, Loop(rewrite=False, stop="no_gain"))
+    source = tmp_path / "notes.md"
+    source.write_text(SOURCE, encoding="utf-8")
+    result = await write_document(
+        "Email Jane Doe that the demo moved",
+        out=tmp_path / "d.compose",
+        roles=Roles.all("test:model"),
+        genre="email",
+        sources=[str(source)],
+        formats=["txt"],
+    )
+    from andamentum.compose.bundle import Bundle
+
+    (section,) = Bundle.open(result.folder).sections()
+    assert section.status == "drafted" and section.body == FIRST
+    assert result.stop_reason == "no_progress" and not result.goal_met
+
+
+async def test_resuming_a_finished_bundle_makes_no_calls(tmp_path, monkeypatch):
+    loop = Loop()
+    script = install(monkeypatch, loop)
     source = tmp_path / "notes.md"
     source.write_text(SOURCE, encoding="utf-8")
     roles = Roles.all("test:model")
@@ -246,66 +237,6 @@ async def test_resuming_a_finished_bundle_makes_no_early_calls(tmp_path, monkeyp
         sources=[str(source)],
         formats=["txt"],
     )
-    drafts_before = script.draft_calls
     again = await continue_document(first.folder, roles=roles, formats=["txt"])
     assert again.stop_reason == "goal_met"
-    assert script.draft_calls == drafts_before
-    assert len(again.rounds) == len(first.rounds) + 2
-
-
-class ShortDraftScript(Script):
-    """First draft is too short for the email word range; only a length item fixes it."""
-
-    SHORT = (
-        "The Apollo Labs demo moves to 19 March at 10:00. [[f1]] "
-        "Please confirm the attendees by 10 March. [[f2]]"
-    )
-
-    def _body(self, kw: dict[str, Any]) -> str:
-        if "lengthen this section" in kw["user_message"]:
-            self.revise_calls += 1
-            return SECOND
-        self.draft_calls += 1
-        return self.SHORT
-
-
-async def test_a_too_short_draft_is_lengthened_by_a_section_revision(
-    tmp_path, monkeypatch
-):
-    script = ShortDraftScript()
-    monkeypatch.setattr("andamentum.compose._call.run_agent_with_usage", script)
-    monkeypatch.setattr("andamentum.compose.checks.reader.run_agent_with_usage", script)
-    monkeypatch.setattr(
-        "andamentum.compose.checks.grounding.run_agent_with_usage", script
-    )
-
-    async def judge(answer: str, **kw: Any) -> Scored:
-        return Scored()
-
-    async def critic(
-        bundle: Any, *, genre: Any, model: str, round_no: int, log: Any, **_: Any
-    ):
-        return CriticResult(
-            check=CheckResult(name="critic", passed=True, details=[]),
-            items=[],
-            major=0,
-            moderate=0,
-            review_path=Path("review.json"),
-        )
-
-    monkeypatch.setattr("andamentum.compose.checks.reader.judge_score", judge)
-    monkeypatch.setattr(assess_module, "run_critic", critic)
-    source = tmp_path / "notes.md"
-    source.write_text(SOURCE, encoding="utf-8")
-    result = await write_document(
-        "Email Jane Doe that the Apollo Labs demo moved to 19 March",
-        out=tmp_path / "short.compose",
-        roles=Roles.all("test:model"),
-        genre="email",
-        sources=[str(source)],
-        max_rounds=5,
-        formats=["txt"],
-    )
-    assert script.revise_calls == 1
-    assert result.rounds[0].changed_sections == ["s01"]
-    assert result.stop_reason == "goal_met", result.rounds[-1].checks
+    assert script.draft_calls == 1 and len(loop.calls) == 1

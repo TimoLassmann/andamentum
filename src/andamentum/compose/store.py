@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
 
-from .schemas import Brief, Fact, Outline, RoundRecord, Source
+from .schemas import Brief, Fact, Improvement, Outline, Source
 
 if TYPE_CHECKING:
     from andamentum.deep_research import ResearchResult
@@ -24,12 +24,11 @@ BRIEF = "brief.json"
 OUTLINE = "outline.json"
 SOURCES = "evidence/sources.json"
 FACTS = "evidence/facts.json"
-ROUNDS = "rounds.json"
+IMPROVEMENT = "improve.json"
 RESEARCH = "evidence/research.json"
 
 _SOURCES = TypeAdapter(list[Source])
 _FACTS = TypeAdapter(list[Fact])
-_ROUNDS = TypeAdapter(list[RoundRecord])
 
 
 def _write(path: Path, text: str) -> None:
@@ -84,14 +83,12 @@ def load_facts(bundle_dir: str | Path) -> list[Fact]:
     return _FACTS.validate_json(_read(bundle_dir, FACTS))
 
 
-def save_rounds(bundle_dir: str | Path, rounds: list[RoundRecord]) -> None:
-    _write(Path(bundle_dir) / ROUNDS, _ROUNDS.dump_json(rounds, indent=2).decode())
+def save_improvement(bundle_dir: str | Path, improvement: Improvement) -> None:
+    _write(Path(bundle_dir) / IMPROVEMENT, improvement.model_dump_json(indent=2))
 
 
-def load_rounds(bundle_dir: str | Path) -> list[RoundRecord]:
-    if not has(bundle_dir, ROUNDS):
-        return []
-    return _ROUNDS.validate_json(_read(bundle_dir, ROUNDS))
+def load_improvement(bundle_dir: str | Path) -> Improvement:
+    return Improvement.model_validate_json(_read(bundle_dir, IMPROVEMENT))
 
 
 def save_research(bundle_dir: str | Path, result: ResearchResult) -> None:

@@ -9,12 +9,12 @@ from andamentum.compose.schemas import (
     CheckResult,
     ComposeResult,
     ForAuthors,
+    Improvement,
     Outline,
     ReaderQuestion,
     RoundRecord,
     Roles,
     SectionPlan,
-    WorkItem,
 )
 
 
@@ -35,7 +35,8 @@ def _brief() -> Brief:
 
 def test_roles_all_and_frozen():
     r = Roles.all("test:m")
-    assert r.drafter == r.critic == r.judge == r.reader == "test:m"
+    assert r.drafter == r.critic == r.judge == "test:m"
+    assert set(Roles.model_fields) == {"drafter", "critic", "judge"}
     with pytest.raises(ValidationError):
         r.drafter = "x"  # type: ignore[misc]
 
@@ -50,11 +51,7 @@ def test_brief_frozen_and_roundtrip():
 
 def test_result_roundtrip(tmp_path):
     rr = RoundRecord(
-        round=1,
-        checks=[CheckResult(name="length", passed=True, details=[])],
-        work=[WorkItem(level="section", section_id="s01", reason="r", source="length")],
-        changed_sections=["s01"],
-        goal_met=False,
+        round=1, findings=3, blocking=1, goal_met=False, reason="1 major", gate="judge"
     )
     res = ComposeResult(
         folder=tmp_path,
@@ -62,10 +59,11 @@ def test_result_roundtrip(tmp_path):
         goal_met=False,
         stop_reason="cap_reached",
         rounds=[rr],
+        failing_checks=["must_include"],
         open_questions=[],
         for_authors=ForAuthors(
             to_fill=["Intro: [TO FILL: date]"],
-            weak_statements=["s"],
+            open_findings=["s"],
             partly_read=["a.md"],
         ),
         brief=_brief(),
@@ -127,59 +125,59 @@ def test_log_records_and_usage(tmp_path):
     assert log.usage() == {"drafter": 12}
 
 
-def test_failing_checks_are_computed_from_the_last_round(tmp_path):
-    def result(rounds):
-        return ComposeResult(
-            folder=tmp_path,
-            outputs=[],
-            goal_met=False,
-            stop_reason="cap_reached",
-            rounds=rounds,
-            open_questions=[],
-            for_authors=ForAuthors(),
-            brief=_brief(),
-            usage={},
-        )
-
-    def record(n, *checks):
-        return RoundRecord(
-            round=n, checks=list(checks), work=[], changed_sections=[], goal_met=False
-        )
-
-    bad = CheckResult(name="grounding", passed=False, details=["d"])
-    critic = CheckResult(name="critic", passed=False, details=[])
-    ok = CheckResult(name="grounding", passed=True, details=[])
-    assert result([]).failing_checks == []
-    assert result([record(1, bad, critic), record(2, ok, critic)]).failing_checks == []
-    assert result([record(1, ok), record(2, bad, bad, critic)]).failing_checks == [
-        "grounding"
-    ]
-    assert "failing: grounding" in result([record(1, bad)]).summary_lines()
+def test_the_summary_names_the_failing_checks(tmp_path):
+    result = ComposeResult(
+        folder=tmp_path,
+        outputs=[],
+        goal_met=False,
+        stop_reason="cap_reached",
+        rounds=[],
+        failing_checks=["must_include"],
+        open_questions=[],
+        for_authors=ForAuthors(open_findings=["a", "b"]),
+        brief=_brief(),
+        usage={},
+    )
+    lines = result.summary_lines()
+    assert "failing: must_include" in lines
+    assert "for the authors: 0 to fill, 2 open findings, 0 sources partly read" in lines
 
 
 def test_report_has_a_for_the_authors_section(tmp_path):
     from andamentum.compose.schemas import Roles
     from andamentum.compose.steps import write_report
 
-    rr = RoundRecord(
-        round=1,
-        checks=[
-            CheckResult(name="critic", passed=False, details=["[major] vague"]),
-            CheckResult(name="grounding", passed=False, details=["f1: bad"]),
+    improvement = Improvement(
+        stop_reason="cap_reached",
+        reason="cap",
+        rounds=[
+            RoundRecord(
+                round=1,
+                findings=2,
+                blocking=1,
+                goal_met=False,
+                reason="1 major",
+                gate="numbers",
+                gate_detail="numbers: 1 before, 2 after",
+            )
         ],
-        work=[],
-        changed_sections=[],
-        goal_met=False,
+        changed_sections=["s01"],
+        checks=[
+            CheckResult(name="numbers", passed=False, details=["41"]),
+            CheckResult(name="must_include", passed=False, details=["missing: x"]),
+        ],
+        open_findings=[],
+        left_for_authors=[],
     )
     path = write_report(
         tmp_path,
         title="Apollo Labs pilot",
         stop_reason="cap_reached",
-        rounds=[rr],
-        failing_checks=["grounding"],
+        improvement=improvement,
+        failing_checks=["must_include"],
         for_authors=ForAuthors(
             to_fill=["Intro: [TO FILL: start date]"],
-            weak_statements=["f1: bad"],
+            open_findings=["f1: bad"],
             partly_read=["SaltLog notes.md"],
         ),
         open_questions=["Needs a structural change: x"],
@@ -190,9 +188,11 @@ def test_report_has_a_for_the_authors_section(tmp_path):
     )
     text = path.read_text(encoding="utf-8")
     authors = text.split("## For the authors")[1].split("## Open questions")[0]
-    assert "- Intro: [TO FILL: start date]" in authors.split("### Weak")[0]
-    assert "- f1: bad" in authors.split("### Weak")[1].split("### Sources")[0]
+    assert "- Intro: [TO FILL: start date]" in authors.split("### Findings")[0]
+    assert "- f1: bad" in authors.split("### Findings")[1].split("### Sources")[0]
     assert "- SaltLog notes.md" in authors.split("### Sources")[1]
-    assert "Failing checks: grounding" in text
-    assert "- critic (advisory): FAIL" in text
-    assert "- grounding [" not in text and "- grounding: FAIL" in text
+    assert "Failing checks: must_include" in text
+    assert "- numbers (advisory): FAIL" in text
+    assert "- must_include: FAIL" in text
+    assert "revision: numbers (numbers: 1 before, 2 after)" in text
+    assert "Revised: s01" in text

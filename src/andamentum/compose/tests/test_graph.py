@@ -1,4 +1,4 @@
-"""Orchestrator behaviour with every worker stubbed: stop rules, resume, routing."""
+"""Orchestrator behaviour with every worker stubbed: resume, stop reasons, the loop call."""
 
 from __future__ import annotations
 
@@ -8,83 +8,69 @@ from typing import Any
 import pytest
 
 from andamentum.compose import graph as graph_module
-from andamentum.compose.assess import Assessment
-from andamentum.compose.checks.critic import CriticResult
-from andamentum.compose.checks.reader import ReaderResult
+from andamentum.compose import store
+from andamentum.compose.bundle import Bundle
 from andamentum.compose.genres import GENRES
 from andamentum.compose.graph import ComposeDeps, run_graph
 from andamentum.compose.log import ActionLog
 from andamentum.compose.render import ProvenanceRequired
-from andamentum.compose.route import Routed
 from andamentum.compose.schemas import (
     CheckResult,
+    Improvement,
     Outline,
     Roles,
+    RoundRecord,
     SectionPlan,
-    WorkItem,
 )
 from andamentum.compose.tests._stub import make_brief
-from andamentum.compose.bundle import Bundle
 
 ROLES = Roles.all("test:model")
-ITEM = WorkItem(level="section", section_id="s01", reason="too vague", source="critic")
-OUTLINE_ITEM = WorkItem(
-    level="outline", section_id=None, reason="missing step", source="reader"
+GOAL = RoundRecord(
+    round=1, findings=0, blocking=0, goal_met=True, reason="clean"
+)
+OPEN = RoundRecord(
+    round=1,
+    findings=2,
+    blocking=1,
+    goal_met=False,
+    reason="1 major or moderate finding(s): vague",
+    gate="judge",
+    gate_detail="the judge preferred the text before",
 )
 
 
-def assessment(
+def improvement(
     *,
-    met: bool,
-    items: list[WorkItem] | None = None,
-    outline: list[WorkItem] | None = None,
+    stop: str = "goal_met",
     checks: list[CheckResult] | None = None,
-) -> Assessment:
-    reader = ReaderResult(
-        check=CheckResult(name="reader", passed=True, details=[]),
-        misses=[],
-        correct=2,
-        total=2,
-    )
-    critic = CriticResult(
-        check=CheckResult(name="critic", passed=met, details=[]),
-        items=[],
-        major=0 if met else 1,
-        moderate=0,
-        review_path=Path("review.json"),
-    )
-    return Assessment(
-        round=0,
-        checks=checks
-        or [CheckResult(name="critic", passed=met, details=["x"] if not met else [])],
-        reader=reader,
-        critic=critic,
-        routed=Routed(
-            by_section={"s01": items} if items else {}, outline=outline or []
-        ),
-        goal_met=met,
-        grounding_unsupported=0,
+    changed: list[str] | None = None,
+    open_findings: list[str] | None = None,
+) -> Improvement:
+    return Improvement(
+        stop_reason=stop,  # type: ignore[arg-type]
+        reason="r",
+        rounds=[GOAL if stop == "goal_met" else OPEN],
+        changed_sections=changed or [],
+        checks=checks or [],
+        open_findings=open_findings or [],
+        left_for_authors=[],
     )
 
 
 class Workers:
     """Records and scripts every worker the graph calls."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, verdicts: list[Assessment]):
-        self.verdicts = list(verdicts)
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *, result: Improvement):
+        self.result = result
         self.calls: list[str] = []
-        self.reviews: list[bool] = []
+        self.improve_kwargs: list[dict[str, Any]] = []
         self.draft_body = "Apollo Labs starts the pilot on 1 March."
-        self.revised: list[str] = []
-        self.revise_bodies: list[str] | None = None
         self.cut = False
         monkeypatch.setattr(graph_module, "compile_brief", self.compile_brief)
         monkeypatch.setattr(graph_module, "extract_facts", self.extract_facts)
         monkeypatch.setattr(graph_module, "make_outline", self.make_outline)
-        monkeypatch.setattr(graph_module, "amend_outline", self.amend_outline)
         monkeypatch.setattr(graph_module, "draft_section", self.draft_section)
-        monkeypatch.setattr(graph_module, "revise_section", self.revise_section)
-        monkeypatch.setattr(graph_module, "assess", self.assess)
+        monkeypatch.setattr(graph_module, "improve", self.improve)
 
     async def compile_brief(self, task: str, **kw: Any):
         self.calls.append("brief")
@@ -100,10 +86,6 @@ class Workers:
         self.calls.append("outline")
         return Outline(sections=[self._plan("Body")])
 
-    async def amend_outline(self, outline: Outline, items: Any, **kw: Any) -> Outline:
-        self.calls.append("amend")
-        return Outline(sections=[self._plan("Body"), self._plan("Next step")])
-
     @staticmethod
     def _plan(title: str) -> SectionPlan:
         return SectionPlan(
@@ -114,19 +96,10 @@ class Workers:
         self.calls.append(f"draft:{plan.title}")
         return self.draft_body
 
-    async def revise_section(self, body: str, items: Any, **kw: Any) -> str:
-        self.calls.append("revise")
-        if self.revise_bodies is not None:
-            new = self.revise_bodies.pop(0)
-        else:
-            new = f"{body} Revised {len(self.revised) + 1}."
-        self.revised.append(new)
-        return new
-
-    async def assess(self, bundle: Any, **kw: Any) -> Assessment:
-        self.calls.append("assess")
-        self.reviews.append(kw["review"])
-        return self.verdicts.pop(0)
+    async def improve(self, bundle: Any, **kw: Any) -> Improvement:
+        self.calls.append("improve")
+        self.improve_kwargs.append(kw)
+        return self.result
 
 
 def make_deps(tmp_path: Path, **overrides: Any) -> ComposeDeps:
@@ -146,105 +119,43 @@ def make_deps(tmp_path: Path, **overrides: Any) -> ComposeDeps:
     return ComposeDeps(**base)
 
 
-async def test_goal_met_needs_two_passes_over_the_same_text(tmp_path, monkeypatch):
-    workers = Workers(
-        monkeypatch, verdicts=[assessment(met=True), assessment(met=True)]
-    )
+async def test_a_clean_loop_ends_the_run_with_the_goal_met(tmp_path, monkeypatch):
+    workers = Workers(monkeypatch, result=improvement())
     result = await run_graph(make_deps(tmp_path))
     assert result.stop_reason == "goal_met" and result.goal_met
-    assert len(result.rounds) == 2
-    assert "revise" not in workers.calls
+    assert workers.calls == ["brief", "outline", "draft:Body", "improve"]
     assert [p.name for p in result.outputs] == ["email.txt"]
     assert (tmp_path / "doc.compose" / "report.md").is_file()
+    assert (tmp_path / "doc.compose" / "improve.json").is_file()
 
 
-async def test_one_passing_round_followed_by_a_failure_resets_the_streak(
+async def test_improve_gets_the_bundle_the_roles_and_the_round_cap(
     tmp_path, monkeypatch
 ):
-    workers = Workers(
-        monkeypatch,
-        verdicts=[
-            assessment(met=True),
-            assessment(met=False, items=[ITEM]),
-            assessment(met=True),
-            assessment(met=True),
-        ],
-    )
-    result = await run_graph(make_deps(tmp_path, max_rounds=6))
-    assert result.stop_reason == "goal_met"
-    assert len(result.rounds) == 4
-    assert workers.calls.count("revise") == 1
-    assert result.rounds[1].changed_sections == ["s01"]
+    workers = Workers(monkeypatch, result=improvement())
+    await run_graph(make_deps(tmp_path, max_rounds=3))
+    (kw,) = workers.improve_kwargs
+    assert kw["max_rounds"] == 3 and kw["roles"] == ROLES
+    assert kw["brief"].title == "Apollo pilot"
+    assert kw["genre"].name == "email"
 
 
-async def test_the_review_runs_once_on_the_complete_draft(tmp_path, monkeypatch):
-    verdicts = [
-        assessment(met=False, items=[ITEM]),
-        assessment(met=True),
-        assessment(met=True),
-    ]
-    workers = Workers(monkeypatch, verdicts=verdicts)
-    deps = make_deps(tmp_path, max_rounds=6)
-    await run_graph(deps)
-    assert workers.reviews == [True, False, False]
-
-    # A resumed run finds the review in rounds.json and does not review again.
-    resumed = Workers(monkeypatch, verdicts=[assessment(met=True)] * 2)
-    await run_graph(deps)
-    assert resumed.reviews == [False, False]
-
-
-async def test_no_progress_when_revision_changes_nothing(tmp_path, monkeypatch):
-    workers = Workers(monkeypatch, verdicts=[assessment(met=False, items=[ITEM])])
-    workers.revise_bodies = [workers.draft_body]
-    result = await run_graph(make_deps(tmp_path))
-    assert result.stop_reason == "no_progress" and not result.goal_met
-    assert len(result.rounds) == 1
-    assert result.outputs  # the document is still written
-
-
-async def test_no_progress_when_text_returns_to_an_earlier_round(tmp_path, monkeypatch):
-    workers = Workers(
-        monkeypatch,
-        verdicts=[
-            assessment(met=False, items=[ITEM]),
-            assessment(met=False, items=[ITEM]),
-        ],
-    )
-    workers.revise_bodies = ["A different text entirely.", workers.draft_body]
-    result = await run_graph(make_deps(tmp_path, max_rounds=6))
-    assert result.stop_reason == "no_progress"
-    assert len(result.rounds) == 2
-
-
-async def test_cap_reached_stops_the_loop(tmp_path, monkeypatch):
-    workers = Workers(
-        monkeypatch, verdicts=[assessment(met=False, items=[ITEM]) for _ in range(3)]
-    )
-    result = await run_graph(make_deps(tmp_path, max_rounds=3))
-    assert result.stop_reason == "cap_reached" and not result.goal_met
-    assert len(result.rounds) == 3
-    assert workers.calls.count("revise") == 2  # no revision after the last check
-
-
-async def test_resume_skips_finished_nodes(tmp_path, monkeypatch):
-    first = Workers(monkeypatch, verdicts=[assessment(met=True), assessment(met=True)])
+async def test_resume_skips_a_finished_improve(tmp_path, monkeypatch):
+    first = Workers(monkeypatch, result=improvement(changed=["s01"]))
     deps = make_deps(tmp_path)
     await run_graph(deps)
-    assert first.calls[:4] == ["brief", "outline", "draft:Body", "assess"]
+    assert first.calls == ["brief", "outline", "draft:Body", "improve"]
 
-    second = Workers(monkeypatch, verdicts=[assessment(met=True), assessment(met=True)])
+    second = Workers(monkeypatch, result=improvement())
     result = await run_graph(deps)
-    assert second.calls == ["assess", "assess"]
+    assert second.calls == []  # nothing is redone
     assert result.stop_reason == "goal_met"
-    assert len(result.rounds) == 4  # earlier rounds are kept
+    assert len(result.rounds) == 1
     assert result.brief.title == "Apollo pilot"
 
 
 async def test_resume_drafts_only_sections_still_planned(tmp_path, monkeypatch):
-    workers = Workers(
-        monkeypatch, verdicts=[assessment(met=True), assessment(met=True)]
-    )
+    workers = Workers(monkeypatch, result=improvement())
     deps = make_deps(tmp_path)
     await run_graph(deps)
     bundle = Bundle.open(deps.bundle_dir)
@@ -252,117 +163,54 @@ async def test_resume_drafts_only_sections_still_planned(tmp_path, monkeypatch):
     bundle.write_section(
         section.id, body="", expected_revision=section.revision, status="planned"
     )
+    (deps.bundle_dir / store.IMPROVEMENT).unlink()
 
-    again = Workers(monkeypatch, verdicts=[assessment(met=True), assessment(met=True)])
+    again = Workers(monkeypatch, result=improvement())
     await run_graph(deps)
-    assert again.calls.count("draft:Body") == 1
-    assert "brief" not in again.calls and "outline" not in again.calls
-    assert workers.calls  # first run did the work
+    assert again.calls == ["draft:Body", "improve"]
+    assert workers.calls
 
 
 async def test_nothing_drafted_is_unresolvable(tmp_path, monkeypatch):
-    workers = Workers(monkeypatch, verdicts=[])
-    workers.draft_body = ""
+    workers = Workers(monkeypatch, result=improvement())
+    workers.draft_body = "   "
     result = await run_graph(make_deps(tmp_path))
-    assert result.stop_reason == "unresolvable"
+    assert result.stop_reason == "unresolvable" and not result.goal_met
+    assert "improve" not in workers.calls
     assert result.outputs == []
-    assert "assess" not in workers.calls
 
 
-async def test_outline_items_amend_once_then_become_open_questions(
+async def test_a_loop_that_stops_without_the_condition_is_not_a_met_goal(
     tmp_path, monkeypatch
 ):
-    workers = Workers(
-        monkeypatch,
-        verdicts=[
-            assessment(met=False, outline=[OUTLINE_ITEM]),
-            assessment(met=False, outline=[OUTLINE_ITEM]),
-            assessment(met=False, outline=[OUTLINE_ITEM]),
-        ],
-    )
-    result = await run_graph(make_deps(tmp_path, max_rounds=3))
-    assert workers.calls.count("amend") == 1
-    assert "draft:Next step" in workers.calls
-    assert any("missing step" in q for q in result.open_questions)
-    assert result.stop_reason in ("no_progress", "cap_reached")
-
-
-async def test_provenance_off_is_refused_for_a_provenance_genre(tmp_path, monkeypatch):
-    Workers(monkeypatch, verdicts=[])
-    assert GENRES["grant"].provenance_required
-    deps = make_deps(tmp_path, genre_spec="grant", provenance=False)
-    with pytest.raises(ProvenanceRequired):
-        await run_graph(deps)
-
-
-async def test_reviewer_items_after_a_passing_round_are_revised(tmp_path, monkeypatch):
-    workers = Workers(
-        monkeypatch, verdicts=[assessment(met=True, items=[ITEM]), assessment(met=True)]
-    )
+    Workers(monkeypatch, result=improvement(stop="no_progress"))
     result = await run_graph(make_deps(tmp_path))
-    assert workers.calls.count("revise") == 1
-    assert result.stop_reason == "goal_met" and result.goal_met
-    assert len(result.rounds) == 2
-    assert result.rounds[0].changed_sections == ["s01"]
-
-
-async def test_a_revision_that_changes_nothing_after_a_pass_is_rechecked(
-    tmp_path, monkeypatch
-):
-    workers = Workers(
-        monkeypatch, verdicts=[assessment(met=True, items=[ITEM]), assessment(met=True)]
-    )
-    workers.revise_bodies = [workers.draft_body]
-    result = await run_graph(make_deps(tmp_path))
-    assert result.stop_reason == "goal_met" and result.goal_met
-    assert len(result.rounds) == 2
-
-
-async def test_a_revision_that_changes_nothing_before_a_pass_still_stops(
-    tmp_path, monkeypatch
-):
-    """The confirmation pass is only for a round that met the goal."""
-    workers = Workers(
-        monkeypatch,
-        verdicts=[assessment(met=False, items=[ITEM], checks=[GROUNDING_FAIL])],
-    )
-    workers.revise_bodies = [workers.draft_body]
-    result = await run_graph(make_deps(tmp_path))
-    assert result.stop_reason == "no_progress"
-    assert result.failing_checks == ["grounding"]
+    assert result.stop_reason == "no_progress" and not result.goal_met
+    assert result.rounds[0].gate == "judge"
 
 
 GROUNDING_FAIL = CheckResult(
-    name="grounding",
-    passed=False,
-    details=["f1: Apollo Labs starts in May (not in the fact)"],
-    section_id="s01",
+    name="must_include", passed=False, details=["missing: 1 March"]
 )
 
 
 async def test_the_result_names_the_failing_checks(tmp_path, monkeypatch):
     Workers(
         monkeypatch,
-        verdicts=[
-            assessment(met=False, items=[ITEM], checks=[GROUNDING_FAIL]),
-            assessment(met=False, items=[ITEM], checks=[GROUNDING_FAIL]),
-        ],
+        result=improvement(stop="cap_reached", checks=[GROUNDING_FAIL]),
     )
     deps = make_deps(tmp_path, max_rounds=2)
     result = await run_graph(deps)
     assert result.stop_reason == "cap_reached"
-    assert result.failing_checks == ["grounding"]
+    assert result.failing_checks == ["must_include"]
     records = deps.log.records()
-    decisions = [r for r in records if r.get("event") == "decision"]
-    assert [(d["round"], d["next"]) for d in decisions] == [
-        (1, "revise"),
-        (2, "finish"),
-    ]
-    assert all(d["failing"] == ["grounding"] for d in decisions)
+    (decision,) = [r for r in records if r.get("event") == "decision"]
+    assert decision["failing"] == ["must_include"]
     (stop,) = [r for r in records if r.get("event") == "stop"]
-    assert stop["failing_checks"] == ["grounding"]
+    assert stop["failing_checks"] == ["must_include"]
     report = (tmp_path / "doc.compose" / "report.md").read_text(encoding="utf-8")
-    assert "Failing checks: grounding" in report
+    assert "Failing checks: must_include" in report
+    assert "revision: judge" in report
 
 
 async def test_the_result_lists_items_for_the_authors(tmp_path, monkeypatch):
@@ -374,21 +222,31 @@ async def test_the_result_lists_items_for_the_authors(tmp_path, monkeypatch):
     fill = CheckResult(
         name="to_fill", passed=False, details=["Body: [TO FILL: start date]"]
     )
-    verdicts = [assessment(met=False, items=[ITEM], checks=[fill, GROUNDING_FAIL])]
-    workers = Workers(monkeypatch, verdicts=list(verdicts))
+    result_ = improvement(
+        stop="cap_reached", checks=[fill], open_findings=["[major] vague: unclear"]
+    )
+    workers = Workers(monkeypatch, result=result_)
     workers.cut = True  # what extract_facts reports for this source
     deps = make_deps(tmp_path, source_paths=(str(source),), max_rounds=1)
     result = await run_graph(deps)
     authors = result.for_authors
     assert authors.to_fill == ["Body: [TO FILL: start date]"]
-    assert authors.weak_statements == GROUNDING_FAIL.details
+    assert authors.open_findings == ["[major] vague: unclear"]
     assert len(authors.partly_read) == 1 and "notes" in authors.partly_read[0]
     assert result.open_questions == []  # [TO FILL] items live in one place now
 
     # A resumed run skips Evidence; the cut is still known, from the stored size.
-    Workers(monkeypatch, verdicts=list(verdicts))
+    Workers(monkeypatch, result=result_)
     again = await run_graph(deps)
     assert again.for_authors.partly_read == authors.partly_read
+
+
+async def test_provenance_off_is_refused_for_a_provenance_genre(tmp_path, monkeypatch):
+    Workers(monkeypatch, result=improvement())
+    assert GENRES["grant"].provenance_required
+    deps = make_deps(tmp_path, genre_spec="grant", provenance=False)
+    with pytest.raises(ProvenanceRequired):
+        await run_graph(deps)
 
 
 def test_research_sources_are_partly_read():
@@ -428,7 +286,7 @@ def _csv(tmp_path: Path, rows: int) -> Path:
 async def test_tabular_sources_give_facts_and_still_feed_figures(
     tmp_path, monkeypatch
 ):
-    workers = Workers(monkeypatch, verdicts=[assessment(met=True), assessment(met=True)])
+    workers = Workers(monkeypatch, result=improvement())
     tabular_seen: list[list[str]] = []
 
     async def make_outline(*a: Any, tabular_sources: list[Any], **kw: Any) -> Outline:
@@ -439,8 +297,6 @@ async def test_tabular_sources_give_facts_and_still_feed_figures(
     csv_file = _csv(tmp_path, 3)
     deps = make_deps(tmp_path, source_paths=(str(csv_file),))
     await run_graph(deps)
-    from andamentum.compose import store
-
     facts = store.load_facts(deps.bundle_dir)
     assert [f.quote for f in facts] == ["g0,0.5", "g1,1.5", "g2,2.5"]
     assert "facts" not in workers.calls  # no model call read the table
@@ -450,17 +306,14 @@ async def test_tabular_sources_give_facts_and_still_feed_figures(
 async def test_a_cut_table_is_listed_for_the_authors_and_after_a_resume(
     tmp_path, monkeypatch
 ):
-    verdicts = [assessment(met=True), assessment(met=True)]
-    Workers(monkeypatch, verdicts=list(verdicts))
+    Workers(monkeypatch, result=improvement())
     deps = make_deps(tmp_path, source_paths=(str(_csv(tmp_path, 30)),))
     first = await run_graph(deps)
     assert first.for_authors.partly_read == ["apollo_scores.csv"]
     assert any("first 25 rows" in q for q in first.open_questions)
-    from andamentum.compose import store
-
     assert len(store.load_facts(deps.bundle_dir)) == 25
 
-    Workers(monkeypatch, verdicts=list(verdicts))
+    Workers(monkeypatch, result=improvement())
     again = await run_graph(deps)  # Evidence is skipped; the cut is found again
     assert again.for_authors.partly_read == ["apollo_scores.csv"]
 
@@ -468,7 +321,7 @@ async def test_a_cut_table_is_listed_for_the_authors_and_after_a_resume(
 async def test_no_facts_in_a_genre_that_cites_says_unmarked_statements_fail(
     tmp_path, monkeypatch
 ):
-    workers = Workers(monkeypatch, verdicts=[assessment(met=True), assessment(met=True)])
+    workers = Workers(monkeypatch, result=improvement())
 
     async def compile_brief(task: str, **kw: Any):
         workers.calls.append("brief")
@@ -478,5 +331,4 @@ async def test_no_facts_in_a_genre_that_cites_says_unmarked_statements_fail(
     deps = make_deps(tmp_path, genre_spec=None)
     result = await run_graph(deps)
     note = next(q for q in result.open_questions if "No source facts" in q)
-    assert "skipped" not in note
-    assert "unmarked" in note and "unsupported" in note
+    assert "no fact to rest on" in note
