@@ -41,6 +41,7 @@ SETS = ("ai_scientist", "paperaudit", "paperwritingbench")
 TIERS = ("smoke", "dev", "holdout")
 DOCS_AT_ONCE = 3  # documents reviewed or written at the same time
 JUDGE_CALLS_AT_ONCE = 4
+MAX_OUTPUT_TOKENS = 32_000  # one call: the server's default (4096 on Bedrock) cuts a paper
 MODEL_CALLS_AT_ONCE = 4  # every agent run of the process, whatever the library's own fan-out
 QUOTE_LIMIT = 400  # a longer quote does not count for recall
 PLANTS_PER_DOC = 5
@@ -776,7 +777,10 @@ async def text_call(model: Any, *, instructions: str, prompt: str) -> str:
     """One plain-text model call. A text cut at the output limit raises."""
     from andamentum.core.agents import run_text
 
-    return (await run_text(prompt, model=model, instructions=instructions)).text.strip()
+    return (
+        await run_text(prompt, model=model, instructions=instructions,
+                       max_tokens=MAX_OUTPUT_TOKENS)
+    ).text.strip()
 
 
 async def gather_limited(jobs: Sequence[Callable[[], Awaitable[Any]]], limit: int) -> list[Any]:
