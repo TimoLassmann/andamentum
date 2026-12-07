@@ -61,6 +61,26 @@ def test_small_integers_and_years_are_not_checked():
     assert unmatched_numbers("In 2019 we ran 3 phases.", inputs="") == []
 
 
+def test_csv_cells_are_separate_numbers():
+    row = "phase,x_yes,n_yes,p\n1,783,1031,5.920611344606371e-08\n"
+    draft = "In all, 783 of 1,031 pairs advanced (P = 5.9 × 10⁻⁸)."
+    assert unmatched_numbers(draft, inputs=row) == []
+
+
+def test_forms_scales_and_rounding_are_forgiven():
+    inputs = 'share,"count"\n0.2449,"2236441"\nrate 14%\np 1e-300\nrr 2.625\n'
+    draft = (
+        "24.5% of 2.24 million pairs; a rate of 0.14; P < 10^-300; "
+        "RR 2.63 or 2.62 or 2.6."
+    )
+    assert unmatched_numbers(draft, inputs=inputs) == []
+
+
+def test_labels_are_not_checked_and_new_values_are_reported():
+    draft = "Table 12 and Figure 31 in Section 4.2 (version 11) show 3.57 and 412."
+    assert unmatched_numbers(draft, inputs="rr 2.63") == ["3.57", "412"]
+
+
 # ── the loop ─────────────────────────────────────────────────────────────
 
 
