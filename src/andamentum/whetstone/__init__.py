@@ -78,6 +78,13 @@ from .pipeline.reviewers import PROFILES, ReviewerProfile
 from .renderers import render_docx, render_html, render_markdown
 from .reviewed_document import ReviewedDocument, open_source
 from .revise import FigureRef, RevisionResult, RevisionSpec, revise_document
+from .revise.checks import (
+    Check,
+    placeholders,
+    unmatched_numbers,
+    unsupported_intervals,
+)
+from .sources import Source, sources_block
 from .accept import AcceptedEdits, NotApplied, accept_edits
 from .schemas import (  # noqa: F401
     AuthorQuestion,
@@ -141,6 +148,13 @@ __all__ = [
     "ReviewedDocument",
     "RevisionSpec",
     "FigureRef",
+    "Source",
+    "sources_block",
+    # the code checks of the revise gate
+    "Check",
+    "unmatched_numbers",
+    "unsupported_intervals",
+    "placeholders",
     # results
     "ReviewResult",
     "Finding",
