@@ -41,6 +41,7 @@ SETS = ("ai_scientist", "paperaudit", "paperwritingbench")
 TIERS = ("smoke", "dev", "holdout")
 DOCS_AT_ONCE = 3  # documents reviewed or written at the same time
 JUDGE_CALLS_AT_ONCE = 4
+MODEL_CALLS_AT_ONCE = 4  # every agent run of the process, whatever the library's own fan-out
 QUOTE_LIMIT = 400  # a longer quote does not count for recall
 PLANTS_PER_DOC = 5
 FORM_CALLS = 3
@@ -725,10 +726,15 @@ def install_meter() -> None:
     from pydantic_ai import Agent
 
     original = Agent.run
+    gates: dict[asyncio.AbstractEventLoop, asyncio.Semaphore] = {}
 
     async def run(self: Any, *args: Any, **kwargs: Any) -> Any:
-        start = time.monotonic()
-        result = await original(self, *args, **kwargs)
+        loop = asyncio.get_running_loop()
+        if loop not in gates:
+            gates[loop] = asyncio.Semaphore(MODEL_CALLS_AT_ONCE)
+        async with gates[loop]:
+            start = time.monotonic()
+            result = await original(self, *args, **kwargs)
         meter = _METER.get()
         if meter is not None:
             usage = result.usage() if callable(result.usage) else result.usage
@@ -992,7 +998,7 @@ def cmd_score(args: argparse.Namespace) -> int:
 
 # ── writer measure: systems, write, judge, selfcheck ─────────────────────
 
-System = Callable[..., Awaitable[str]]
+System = Callable[..., Awaitable[str | tuple[str, dict[str, Any]]]]
 SYSTEMS: dict[str, System] = {}
 
 
@@ -1005,7 +1011,7 @@ def system(name: str) -> Callable[[System], System]:
 
 
 @system("single")
-async def system_single(project: Project, *, model: Any) -> str:
+async def system_single(project: Project, *, model: Any, out: Path | None = None) -> str:
     """One draft call, no loop: the baseline anything cleverer must beat."""
     from andamentum.paper.prompts import WRITE_INSTRUCTIONS
 
@@ -1014,22 +1020,69 @@ async def system_single(project: Project, *, model: Any) -> str:
     )
 
 
+def _round_record(record: Any) -> dict[str, Any]:
+    """A round as plain data; the review is kept as counts, not as findings."""
+    data = record.model_dump(mode="json", exclude={"review"})
+    data["findings"] = len(record.review.findings)
+    data["review_requests"] = record.review.metrics.llm_calls
+    return data
+
+
+@system("loop")
+async def system_loop(
+    project: Project, *, model: Any, out: Path | None = None, gate_model: Any = None
+) -> tuple[str, dict[str, Any]]:
+    """The draft of ``single`` (its file when present, else one call), then the one revise
+    loop: ``revise_document(depth="standard", max_rounds=2)``. Returns the final text and
+    the round records. The gate's judge is ``gate_model`` (default: the writer's model);
+    it is never the scoring judge."""
+    from andamentum.whetstone import RevisionSpec, revise_document
+
+    first = out / "single" / f"{slug(project.id)}.md" if out is not None else None
+    reused = first is not None and first.exists()
+    draft = first.read_text("utf-8") if reused and first else await system_single(project, model=model)
+    rounds = out / "loop" / f"{slug(project.id)}.rounds" if out is not None else None
+    result = await revise_document(
+        draft, model=model, sources=_as_sources(project.sources), depth="standard",
+        spec=RevisionSpec(check="structure", max_rounds=2), judge_model=gate_model,
+        confirm_own_draft=True, out=rounds,
+    )  # fmt: skip
+    record = {
+        "draft_reused_from_single": reused, "draft": draft,
+        "stop": result.stop, "reason": result.reason, "revisions_kept": result.revisions_kept,
+        "left_for_authors": result.left_for_authors,
+        "rounds": [_round_record(r) for r in result.rounds],
+    }  # fmt: skip
+    return result.text, record
+
+
 async def write_drafts(
-    projects: list[Project], systems: list[str], *, model: Any, out: Path
+    projects: list[Project], systems: list[str], *, model: Any, out: Path,
+    gate_model: Any = None,
 ) -> int:
     async def one(name: str, project: Project) -> None:
         target = out / name / f"{slug(project.id)}.md"
         if target.exists():
             return
         step = f"write:{name}:{project.id}"
-        text, usage = await metered(step, out / "log.jsonl", SYSTEMS[name](project, model=model))
+        extra = {"gate_model": gate_model} if name == "loop" else {}
+        made, usage = await metered(
+            step, out / "log.jsonl", SYSTEMS[name](project, model=model, out=out, **extra)
+        )
+        text, record = made if isinstance(made, tuple) else (made, {})
         target.parent.mkdir(parents=True, exist_ok=True)
-        write_json(target.with_suffix(".json"), {"id": project.id, "system": name, **usage})
+        write_json(target.with_suffix(".json"), {
+            "id": project.id, "system": name, **usage,
+            **({"gate_model": str(gate_model or model), "loop": record} if record else {}),
+        })  # fmt: skip
         target.write_text(text, encoding="utf-8")
         print(f"{step}: {len(text.split())} words, {usage['seconds']} s", flush=True)
 
+    results: list[Any] = []
     pairs = [(name, p) for name in systems for p in projects]
-    results = await gather_limited([lambda p=p: one(*p) for p in pairs], DOCS_AT_ONCE)
+    for name in systems:  # in the order given: ``loop`` reads the draft ``single`` wrote
+        batch = [p for n, p in pairs if n == name]
+        results += await gather_limited([lambda p=p: one(name, p) for p in batch], DOCS_AT_ONCE)
     return _failures(results, [f"{n}:{p.id}" for n, p in pairs])
 
 
@@ -1039,8 +1092,11 @@ async def cmd_write(args: argparse.Namespace) -> int:
     projects = [load_project(args.data, e) for e in entries]
     args.out.mkdir(parents=True, exist_ok=True)
     write_json(args.out / "run.json", {"tier": args.tier, "model": str(args.model),
-                                        "limit": args.limit})  # fmt: skip
-    return await write_drafts(projects, systems, model=args.model, out=args.out)
+                                        "limit": args.limit,
+                                        "gate_model": str(args.gate_model or args.model)})  # fmt: skip
+    return await write_drafts(
+        projects, systems, model=args.model, out=args.out, gate_model=args.gate_model
+    )
 
 
 _SECTIONS = ("abstract", "introduction", "method", "result", "discussion|conclusion")
@@ -1155,6 +1211,29 @@ def _run_projects(run: Path, data: Path) -> tuple[list[Project], dict[str, dict[
     return projects, drafts
 
 
+async def judge_rounds(run: Path, judge: Judge, project: Project) -> list[dict[str, Any]]:
+    """Each kept revision of the ``loop`` against the text before it, in both orders.
+
+    The gate's decision is the premise (the revision was kept); the scoring judge, which
+    is never the gate's model, says whether it agrees. ``a`` is the text before, ``b`` the
+    revision, so ``b`` is agreement."""
+    info = run / "loop" / f"{slug(project.id)}.json"
+    if not info.exists():
+        return []
+    record = read_json(info)["loop"]
+    folder = run / "loop" / f"{slug(project.id)}.rounds"
+    text, rows = record["draft"], []
+    for entry in record["rounds"]:
+        gate = entry["gate"]
+        if not gate or not gate["kept"]:
+            continue
+        revised = (folder / f"round-{entry['round']:02d}" / "revision.md").read_text("utf-8")
+        verdict = await judge.pair(f"round-{slug(project.id)}-{entry['round']}", text, revised, project)
+        rows.append({"round": entry["round"], **verdict})
+        text = revised
+    return rows
+
+
 async def cmd_judge(args: argparse.Namespace) -> int:
     run: Path = args.run
     projects, drafts = _run_projects(run, args.data)
@@ -1182,6 +1261,7 @@ async def cmd_judge(args: argparse.Namespace) -> int:
                 row["pairs"][f"{a} against {b}"] = await judge.pair(
                     f"{a}-{b}-{project.id}", drafts[a][project.id], drafts[b][project.id], project
                 )
+        row["rounds"] = await judge_rounds(run, judge, project)
         rows.append(row)
 
     results = await asyncio.gather(*(one(p) for p in projects), return_exceptions=True)
@@ -1357,7 +1437,37 @@ def render_judge(result: dict[str, Any]) -> str:
     text = f"writer measure, judge {result['judge_model']}\n" + _table(head, rows)
     if pairs:
         text += "\n\n" + _table(["project", "pair (a against b)", "winner", "order consistent"], pairs)
+    rounds = [[p["id"], r["round"], r["winner"], r["order_consistent"]]
+              for p in result["projects"] for r in p.get("rounds", [])]  # fmt: skip
+    if rounds:
+        text += "\n\nkept revisions (a: text before, b: revision)\n" + _table(
+            ["project", "round", "winner", "order consistent"], rounds)
+    bar = loop_bar(result)
+    if bar:
+        text += "\n\nloop against single: " + ", ".join(f"{k} {v}" for k, v in bar.items())
     return text
+
+
+def loop_bar(result: dict[str, Any]) -> dict[str, Any] | None:
+    """The loop bar of BENCHMARK.md section 6 from a judge result; ``None`` without a loop.
+
+    ``loop`` against ``single`` is read from the pair of each project (a: loop, b: single);
+    the same text counts as a tie. The counts of a kept revision come from the gate records."""
+    pairs = [p["pairs"]["loop against single"] for p in result["projects"]
+             if "loop against single" in p["pairs"]]  # fmt: skip
+    if not pairs:
+        return None
+    not_lost = sum(1 for v in pairs if v["winner"] in ("a", "tie", "same text"))
+    consistent = [v for v in pairs if v["winner"] != "same text"]
+    return {
+        "projects": len(pairs),
+        "wins": sum(v["winner"] == "a" for v in pairs),
+        "ties": sum(v["winner"] in ("tie", "same text") for v in pairs),
+        "losses": sum(v["winner"] == "b" for v in pairs),
+        "not_lost": not_lost, "needed": 8 if len(pairs) == 12 else None,
+        "order_consistent": sum(bool(v["order_consistent"]) for v in consistent),
+        "compared": len(consistent),
+    }  # fmt: skip
 
 
 def render_selfcheck(result: dict[str, Any]) -> str:
@@ -1439,6 +1549,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--arm", action="append", required=True, help=f"one of: {', '.join(ARMS)}")
     add("score").add_argument("run", type=Path, help="folder written by `review`")
     p = add("write", data=True, tier=True, limit=True, out=True, model=True)
+    p.add_argument("--gate-model", help="model of the loop's gate judge (default: --model)")
     p.add_argument("--system", action="append", required=True,
                    help=f"one of: {', '.join(SYSTEMS)}")  # fmt: skip
     add("judge", data=True, judge=True).add_argument("run", type=Path, help="folder of `write`")
