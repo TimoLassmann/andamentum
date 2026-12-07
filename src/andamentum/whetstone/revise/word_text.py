@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Sequence
 
+from andamentum.core.text_match import fold_typography
 from andamentum.docx_edit.atoms import document_atoms, projection, qn
 from andamentum.docx_edit.body import has_ancestor
 
@@ -276,6 +277,12 @@ def write_tracked_changes(
     changed. An edit that overlaps another raises :class:`EditsNotApplied`,
     because a file with some of the changes would pass as the whole rewrite.
 
+    The same error is raised, and no file is written, when the document with
+    its changes pending does not read as *reviewed_text* with every edit
+    made. The tracked-change code leaves out new text it finds no run to put
+    in (after a line break or a tab at the end of a paragraph) and only logs
+    it; this check is what makes that an error here.
+
     Returns the :class:`~andamentum.whetstone.docx.annotate.AnnotationReport`.
     """
     from ..docx.annotate import Rewrite, apply_annotations
@@ -302,5 +309,46 @@ def write_tracked_changes(
             f"{len(report.conflicted_rewrites)} of {len(edits)} edits overlap "
             f"another edit and were not written"
         )
+    wanted = _with_edits(reviewed_text, edits)
+    written = _pending_text(editor.paragraph_elements)
+    if fold_typography(written) != fold_typography(wanted):
+        at = _first_difference(fold_typography(written), fold_typography(wanted))
+        raise EditsNotApplied(
+            f"the document with its changes does not read as the rewrite; the "
+            f"first difference is at character {at}: the file has "
+            f"{written[at : at + 40]!r} where the rewrite has "
+            f"{wanted[at : at + 40]!r}"
+        )
     editor.write(str(output_path))
     return report
+
+
+def _with_edits(text: str, edits: Sequence[Edit]) -> str:
+    """*text* with every edit made, last edit first so offsets stay true."""
+    for edit in sorted(edits, key=lambda e: e.char_start, reverse=True):
+        text = text[: edit.char_start] + edit.new_text + text[edit.char_end :]
+    return text
+
+
+def _pending_text(paragraphs: Sequence[Any]) -> str:
+    """The projection the document will have once every change is accepted.
+
+    The projection of a file with changes pending already leaves deleted
+    text out and has inserted text in, but it keeps the break after a
+    paragraph whose mark is deleted. Accepting joins that paragraph to the
+    next one, so the break is left out here.
+    """
+    parts: list[str] = []
+    for index, paragraph in enumerate(paragraphs):
+        parts.append(projection(document_atoms([paragraph])))
+        mark = paragraph.find(f"{qn('pPr')}/{qn('rPr')}/{qn('del')}")
+        if mark is None and index + 1 < len(paragraphs):
+            parts.append("\n")
+    return "".join(parts)
+
+
+def _first_difference(one: str, other: str) -> int:
+    for index, (a, b) in enumerate(zip(one, other)):
+        if a != b:
+            return index
+    return min(len(one), len(other))

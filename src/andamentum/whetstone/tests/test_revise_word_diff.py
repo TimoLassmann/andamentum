@@ -486,3 +486,67 @@ def test_overlapping_edits_are_refused(source: Path, tmp_path: Path) -> None:
             author=AUTHOR,
         )
     assert not (tmp_path / "never.docx").exists()
+
+
+# ── the written file is checked against the rewrite ─────────────────────
+
+
+def _ends_with_a_line_break(path: Path) -> None:
+    from docx.enum.text import WD_BREAK
+
+    document = Document()
+    paragraph = document.add_paragraph()
+    paragraph.add_run("Apollo logs the mine.")
+    paragraph.add_run().add_break(WD_BREAK.LINE)
+    document.add_paragraph("SaltLog does not.")
+    document.save(str(path))
+
+
+@pytest.mark.parametrize(
+    "new_text",
+    ["Apollo logs the mine every day.", "Apollo logs the mine.\n\nJane Doe wrote it."],
+    ids=["words added at the end", "a paragraph added after"],
+)
+def test_text_the_tracked_change_code_leaves_out_is_an_error(
+    tmp_path: Path, new_text: str
+) -> None:
+    """New text after a line break at a paragraph's end finds no run to sit in.
+
+    The tracked-change code logs that and goes on. The file would then lack
+    words of the rewrite, so it is not written.
+    """
+    path = tmp_path / "break.docx"
+    _ends_with_a_line_break(path)
+    before = read_word_text(path)
+    rewrite = before.text.replace("Apollo logs the mine.", new_text)
+    assert rewrite != before.text
+    diff = diff_word_text(before, rewrite)
+    assert diff.edits and diff.unhandled == []
+    with pytest.raises(EditsNotApplied, match="does not read as the rewrite"):
+        write_tracked_changes(
+            path,
+            edits=diff.edits,
+            reviewed_text=before.projection,
+            output_path=tmp_path / "never.docx",
+            author=AUTHOR,
+        )
+    assert not (tmp_path / "never.docx").exists()
+
+
+def test_a_line_break_inside_a_changed_paragraph_is_written(tmp_path: Path) -> None:
+    path = tmp_path / "inside.docx"
+    document = Document()
+    run = document.add_paragraph().add_run("Line one")
+    run.add_break()
+    run.add_text("line two.")
+    document.add_paragraph("SaltLog does not.")
+    document.save(str(path))
+    before = read_word_text(path)
+    rewrite = before.text.replace("line two.", "line three.\n\nJane Doe wrote it.")
+    out, diff = _round_trip(path, rewrite, tmp_path)
+    assert diff.unhandled == []
+    assert read_word_text(out).text == _normal(rewrite)
+    accepted = read_word_text(accept_all(out, tmp_path / "accepted.docx"))
+    assert accepted.text == _normal(rewrite)
+    rejected = read_word_text(reject_all(out, tmp_path / "rejected.docx"))
+    assert rejected.text == before.text
