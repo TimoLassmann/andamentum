@@ -24,7 +24,6 @@ ROLES = Roles(
     drafter="stub:drafter",
     critic="stub:critic",
     judge="stub:judge",
-    reader="stub:reader",
 )
 
 NOTES = (

@@ -38,7 +38,7 @@ from ._research_helpers import (
     make_result,
     study,
 )
-from .test_integration import SOURCE, Script
+from .test_integration import SOURCE, Loop, Script
 
 WEB = ResearchSetup(sources=SourceConfig(searxng_url="http://searx.test"))
 
@@ -219,44 +219,21 @@ def test_notes_say_when_research_was_degraded_or_empty() -> None:
 
 @pytest.fixture
 def script(monkeypatch: pytest.MonkeyPatch):
-    from andamentum.compose import assess as assess_module
-    from andamentum.compose.checks.critic import CriticResult
-    from andamentum.compose.schemas import CheckResult
+    from andamentum.compose.evidence import RawFacts
 
     class Counting(Script):
         def __init__(self) -> None:
             super().__init__()
             self.extractions = 0
 
-        async def _respond(self, **kw):  # type: ignore[no-untyped-def]
-            from andamentum.compose.evidence import RawFacts
-
+        def _respond(self, **kw):  # type: ignore[no-untyped-def]
             if kw["output_type"] is RawFacts:
                 self.extractions += 1
-            return await super()._respond(**kw)
+            return super()._respond(**kw)
 
     s = Counting()
     monkeypatch.setattr("andamentum.compose._call.run_agent_with_usage", s)
-    monkeypatch.setattr("andamentum.compose.checks.reader.run_agent_with_usage", s)
-    monkeypatch.setattr("andamentum.compose.checks.grounding.run_agent_with_usage", s)
-
-    class Scored:
-        overall = "meets"
-
-    async def judge(answer: str, **kw: object) -> Scored:
-        return Scored()
-
-    async def critic(bundle: object, **_: object) -> CriticResult:
-        return CriticResult(
-            check=CheckResult(name="critic", passed=True, details=[]),
-            items=[],
-            major=0,
-            moderate=0,
-            review_path=Path("review.json"),
-        )
-
-    monkeypatch.setattr("andamentum.compose.checks.reader.judge_score", judge)
-    monkeypatch.setattr(assess_module, "run_critic", critic)
+    monkeypatch.setattr("andamentum.compose.improve.revise_document", Loop(rewrite=False))
     return s
 
 

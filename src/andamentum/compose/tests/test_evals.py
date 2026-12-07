@@ -44,9 +44,8 @@ def _arm(failed: list[str]) -> ArmMetrics:
     return ArmMetrics(
         checks_passed=["total_words"],
         checks_failed=failed,
-        reader_correct=2,
-        reader_total=3,
-        grounding_unsupported=0,
+        findings_blocking=2,
+        findings_total=3,
         words=210,
         rounds=2,
         stop_reason="goal_met",
@@ -63,7 +62,7 @@ def test_report_markdown_names_both_arms_and_the_winner():
                 genre="email",
                 name="late-shipment",
                 compose=_arm([]),
-                baseline=_arm(["reader"]),
+                baseline=_arm(["must_include"]),
                 winner="compose",
                 judge_confidence=0.8,
                 needs_review=False,
@@ -72,7 +71,7 @@ def test_report_markdown_names_both_arms_and_the_winner():
     )
     text = report.markdown()
     assert "| email | late-shipment | compose |" in text
-    assert "| email | late-shipment | baseline | reader |" in text
+    assert "| email | late-shipment | baseline | must_include |" in text
     assert "compose 1, baseline 0, tie 0" in text
     assert "| not reported |" in text
     arm = _arm([]).model_copy(update={"tokens": {"drafter": 120, "judge": 30}})
@@ -93,3 +92,31 @@ def test_report_markdown_names_both_arms_and_the_winner():
             ],
         ).markdown()
     )
+
+
+def test_metrics_count_the_blocking_findings_of_a_check(tmp_path):
+    from andamentum.compose.bundle import Bundle
+    from andamentum.compose.evals.runner import metrics
+    from andamentum.compose.improve import Assessment
+    from andamentum.compose.schemas import CheckResult
+    from andamentum.whetstone import Finding
+
+    bundle = Bundle.create(tmp_path / "b.compose", title="Apollo")
+    bundle.add_section(title="Body", body="one two three", status="drafted")
+
+    def finding(severity: str) -> Finding:
+        return Finding(
+            title="t", severity=severity, confidence="high", rationale="r"  # type: ignore[arg-type]
+        )
+
+    assessment = Assessment(
+        checks=[
+            CheckResult(name="total_words", passed=False, details=["short"]),
+            CheckResult(name="to_fill", passed=True, details=[]),
+        ],
+        findings=[finding("major"), finding("moderate"), finding("minor")],
+        goal_met=False,
+    )
+    arm = metrics(assessment, bundle=bundle, rounds=1, stop_reason="cap_reached")
+    assert (arm.findings_blocking, arm.findings_total) == (2, 3)
+    assert arm.checks_failed == ["total_words"] and arm.words == 3

@@ -1,6 +1,6 @@
 # andamentum-compose: a task in, a finished document out
 
-`andamentum-compose` writes a document from a task. You give it what to write (and optionally files or URLs to draw on); it compiles a brief, extracts evidence from the sources, plans an outline, drafts section by section and revises against independent checks until the goal holds twice running. There is no approval step and nothing is sent anywhere: an email is written as a text file.
+`andamentum-compose` writes a document from a task. You give it what to write (and optionally files or URLs to draw on); it compiles a brief, extracts evidence from the sources, plans an outline, drafts section by section, then reviews and revises the whole document in one loop until a review finds nothing major or moderate. There is no approval step and nothing is sent anywhere: an email is written as a text file.
 
 The result is a plain **document folder** in the folder you name with `-o/--out`: markdown sections you can read and edit, the evidence, a report, and the rendered files (`.docx`, `.md`, `.html`, `.txt`) in `out/`. The tool writes only into that folder.
 
@@ -13,7 +13,7 @@ uv tool install "andamentum @ git+https://github.com/timolassmann/andamentum.git
 andamentum-compose --help
 ```
 
-Every command that calls a model takes `--model` (any pydantic-ai model id, for example `anthropic:claude-haiku-4-5` or an Ollama model); there is no hidden default. Four jobs are done by a model: the `drafter` writes, the `critic` reviews, the `judge` checks that claims rest on the evidence, and the `reader` answers questions about the finished text. On the command line `--model M` does all four. One model for all four works but weakens the independence of the checks; to give each job its own model, call `write_document` from Python with `Roles(drafter=..., critic=..., judge=..., reader=...)`.
+Every command that calls a model takes `--model` (any pydantic-ai model id, for example `anthropic:claude-haiku-4-5` or an Ollama model); there is no hidden default. Three jobs are done by a model: the `drafter` writes the sections, the `critic` reviews and revises the whole document, and the `judge` decides whether a revision is better than the text before. On the command line `--model M` does all three. One model for all three works but weakens the independence of the checks; to give each job its own model, call `write_document` from Python with `Roles(drafter=..., critic=..., judge=...)`. In the revise loop the `critic` model reviews and writes the revision, and the `judge` model compares the two texts.
 
 ## Write a document
 
@@ -32,7 +32,8 @@ What you get in `memo/`:
 | `out/` | the finished document, in the genre's formats (`--format docx --format md ...` to choose) |
 | `report.md` | what happened: rounds, the checks, a "For the authors" list (what is still open) and open questions |
 | `sections/*.md` | the sections, one markdown file each, with revision and status in the front matter |
-| `brief.json`, `outline.json`, `rounds.json` | the frozen brief, the outline and the check rounds |
+| `brief.json`, `outline.json`, `improve.json` | the frozen brief, the outline and what the revise loop did (its rounds, the checks on the final text) |
+| `reviews/round-NN/` | each round of the loop: the review, the revision and the gate record |
 | `evidence/` | the sources as read, and the facts extracted from them (each with its verbatim quote) |
 | `log.jsonl` | every model call: role, model, tokens |
 | `bundle.yaml` | the folder's manifest |
@@ -41,15 +42,17 @@ The drafter marks each use of a fact as `[[f12]]`; the finished document turns t
 
 Exit 0 when the goal was met, 1 when the run finished but the goal was not (the stop reason and the open questions are in `report.md`; the files are written), 2 usage error, 3 an input could not be read, 4 the run failed.
 
-### The goal and when a run stops
+### The revise loop and when a run stops
 
-A round meets the goal when no error-level check failed and the reader got every question right. It is accepted only when the next round meets it too. The critic no longer decides this: its scores move between runs on the same text, so its line in `report.md` is marked advisory. Its findings still go to the reviser, so a round that meets the goal is revised once more and checked again when the critic named work, and a revision can break a check that held; the rounds are capped and a worse round is not reverted. When the run stops, `report.md` and the summary name the checks that were still failing. `andamentum-compose check` and the `goal_met` column of `eval` use the same rule, so a reviewer finding alone no longer makes them report a failure. The run stops at `goal_met`, at `no_progress` (a revision changed nothing), at `cap_reached` (4 check-and-revise rounds per run; `max_rounds=` in Python) or at `unresolvable` (no section got any text).
+After drafting, the sections are joined under their headings into one text and go through the one revise loop of `whetstone` (`revise_document`). Each round: a review of the whole text (the brief, the extracted facts and the source texts are its sources; the compose checks that fail, such as a missing required section, a missing `must_include` item, a heading inside a body or an unknown `[[fN]]` marker, join the review as major findings); if the review finds nothing major or moderate the loop stops; otherwise one call writes the whole document again and a gate decides whether to keep it. The gate keeps a revision only when the length is inside the brief's word range, no count of numbers without a source, intervals without a source line, `[TO FILL]` or `[CITE]` placeholders, unknown fact markers, missing `must_include` items or missing or changed section headings goes up, and a comparison by the `judge` model, in both orders, prefers it. A revision that renames, adds, removes or reorders a section heading is never kept. The kept text is split back into the section files; a section the loop did not change keeps its file exactly as drafted. The text form of the loop turns each blank-line separated block into one paragraph, so a list or a table is written with one item or row per paragraph for the loop and read back as a list or a table.
 
-The section "For the authors" in `report.md` (and the `for the authors:` line the command prints) lists what a person still has to decide: the `[TO FILL]` markers left in the text, the statements the evidence check still rejects, and the sources that were read only in part (cut at the size limit, a table with more rows than the 25 kept, or research findings in place of whole papers).
+The run stops at `goal_met` (a review found nothing major or moderate), at `no_progress` (a revision was not kept, or there was nothing to revise), at `cap_reached` (4 revisions per run; `max_rounds=` in Python) or at `unresolvable` (no section got any text). A resumed run does not repeat a finished loop. When the run stops, `report.md` and the summary name the compose checks still failing on the final text. `andamentum-compose check` runs the compose checks and one review of the folder and reports both, and the `goal_met` column of `eval` uses the same rule (no failed error check and no major or moderate finding). The review reads the working text, with its `[[fN]]` markers, not the rendered document.
 
-### Evidence from tables, and support required
+The section "For the authors" in `report.md` (and the `for the authors:` line the command prints) lists what a person still has to decide: the `[TO FILL]` markers left in the text, the findings the last review still held and the numbers no source gives, and the sources that were read only in part (cut at the size limit, a table with more rows than the 25 kept, or research findings in place of whole papers).
 
-A `.csv` or `.tsv` source becomes one fact per data row, read by code with no model call (a quoted field may hold a comma); the quote is the row itself, so a number in the document is checked against the row. For a genre that cites its sources (`article`, `report`, `proposal`, `grant`) the evidence check also reads the sentences that carry no `[[fN]]` marker: a sentence that reports a result or states background is unsupported without one; a sentence that describes a method or draws an inference is not. This applies to `report`, `proposal` and `grant` too, and also when no source facts exist, so a document written from the task alone reports its unmarked claims.
+### Evidence from tables
+
+A `.csv` or `.tsv` source becomes one fact per data row, read by code with no model call (a quoted field may hold a comma); the quote is the row itself. A number in the revised text that no source line gives is counted by the gate and may not go up.
 
 ### Research
 
@@ -64,7 +67,7 @@ andamentum-compose check memo --model anthropic:claude-haiku-4-5        # the ch
 andamentum-compose render memo --format docx                            # render the sections again into memo/out/
 ```
 
-`continue` repeats the run as `write` started it: the task, genre, sources, research, formats, provenance and `--confirm-own-sources` are recorded in the folder (`bundle.yaml`, under `metadata`) and read back, so it takes only the folder and `--model`. It skips finished steps and resumes the checks, with up to 4 rounds of its own. `--searxng-url`, `--browser` and `--mailto` are machine-specific and not recorded; give them again only when the folder was started with web research that did not finish. `--confirm-own-sources` on `continue` lets a source that was refused at `write` through. A folder that holds no recorded settings (made by `new`, or by an older version) cannot be continued: exit 3. `check` prints each check as pass or FAIL and exits 1 when the goal is not met. `render` needs no model call; it names the model in the provenance from the folder (or `--model`). `render --plain --format docx -o notes.docx` renders the bare text, with no citations, Sources list or provenance, to one file.
+`continue` repeats the run as `write` started it: the task, genre, sources, research, formats, provenance and `--confirm-own-sources` are recorded in the folder (`bundle.yaml`, under `metadata`) and read back, so it takes only the folder and `--model`. It skips finished steps (a finished revise loop is not repeated). `--searxng-url`, `--browser` and `--mailto` are machine-specific and not recorded; give them again only when the folder was started with web research that did not finish. `--confirm-own-sources` on `continue` lets a source that was refused at `write` through. A folder that holds no recorded settings (made by `new`, or by an older version) cannot be continued: exit 3. `check` prints each check as pass or FAIL, then the findings of one review, and exits 1 when the goal is not met. `render` needs no model call; it names the model in the provenance from the folder (or `--model`). `render --plain --format docx -o notes.docx` renders the bare text, with no citations, Sources list or provenance, to one file.
 
 ## Read and edit a folder without a model
 
@@ -112,7 +115,7 @@ print(result.goal_met, result.outputs)
 
 ## Limits
 
-- The checks are only as independent as the models behind them; when it matters, give the drafter and the critic different models through `Roles` in Python.
+- The review and the judge are only as independent as the models behind them; when it matters, give the drafter, the critic and the judge different models through `Roles` in Python. The loop uses the `critic` model for the review and for writing the revision.
 - A citation in the finished document says the fact has a verbatim quote in the source. It does not say the source is right.
-- Judge and critic calls do not report their tokens, so the usage figures in the report are a lower bound for those roles.
+- The review and the judge do not report their tokens, so the usage figures in the report are a lower bound for the `critic` and `judge` roles; the revision's tokens are counted under the drafter.
 - The `grant` genre is generic: funder specifics enter only through the call text you pass as a source.

@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from andamentum.compose.bundle import Bundle
 
 from . import store
-from .assess import Assessment, assess
+from .checks.deterministic import failing_names
 from .errors import ComposeInputError, ComposeUsageError
 from .genres import genre_for
 from .graph import (
@@ -24,6 +24,7 @@ from .graph import (
     require_provenance,
     run_graph,
 )
+from .improve import Assessment, assess
 from .log import ActionLog
 from .render import render_outputs
 from .research import ResearchSetup
@@ -244,13 +245,11 @@ async def check_folder(
     roles: Roles,
     progress: Callable[[str], None] | None = None,
 ) -> Assessment:
-    """One check pass over a document folder, no revision (``andamentum-compose check``)."""
+    """The deterministic checks and one review of a document folder, no revision (``andamentum-compose check``)."""
     opened = Bundle.open(folder)
     brief = store.load_brief(opened.path)
     genre = genre_for(str(opened.metadata.get("genre") or brief.genre))
-    log = ActionLog(opened.path)
-    rounds = store.load_rounds(opened.path)
-    (progress or _quiet)(f"Check: round {len(rounds) + 1}")
+    (progress or _quiet)("Check: reviewing the document")
     return await assess(
         opened,
         brief=brief,
@@ -265,10 +264,7 @@ async def check_folder(
         if store.has(opened.path, store.SOURCES)
         else [],
         roles=roles,
-        log=log,
-        round_no=len(rounds) + 1,
-        grounding_cache={},
-        review=True,
+        log=ActionLog(opened.path),
     )
 
 
@@ -318,14 +314,16 @@ def folder_status(folder: str | Path) -> str:
         lines.append(
             f"  {section.id}  {section.status:<8} {words:>5} words  {section.title}"
         )
-    rounds = store.load_rounds(opened.path)
-    if rounds:
-        last = rounds[-1]
-        failed = [c.name for c in last.checks if not c.passed]
+    if store.has(opened.path, store.IMPROVEMENT):
+        improvement = store.load_improvement(opened.path)
         lines.append(
-            f"  rounds: {len(rounds)}; last: "
-            + ("goal met" if last.goal_met else f"open: {', '.join(failed)}")
+            f"  revision: {len(improvement.rounds)} round(s), "
+            f"{improvement.stop_reason}; {len(improvement.changed_sections)} "
+            "section(s) changed"
         )
+        failed = failing_names(improvement.checks)
+        if failed:
+            lines.append(f"  failing: {', '.join(failed)}")
     outputs = (
         sorted((opened.path / "out").glob("*"))
         if (opened.path / "out").exists()

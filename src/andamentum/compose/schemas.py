@@ -7,17 +7,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+# "reader" is no role of ``Roles``; the Word draft's cite loop still logs its
+# per-sentence verdict under that name (``harness/draft/cite.py``).
 Role = Literal["drafter", "critic", "judge", "reader"]
-ROLE_NAMES: tuple[Role, ...] = ("drafter", "critic", "judge", "reader")
+ROLE_NAMES: tuple[Role, ...] = ("drafter", "critic", "judge")
 StopReason = Literal["goal_met", "no_progress", "cap_reached", "unresolvable"]
-
-
-#: Thinking level of the judge role (the grounding check and the reader's judge).
-#: Measured on one local model, one grounding call over 15 sentences with 7
-#: planted defects: default 228 s, 13,835 tokens, 7 of 7 found; low 60 s, 2,950
-#: tokens, 7 of 7; none 3 s, 0 of 7 (with the schema enforced the model has no
-#: room to reason). Other roles keep the model's default.
-JUDGE_THINKING = "low"
 
 
 class Roles(BaseModel):
@@ -28,11 +22,10 @@ class Roles(BaseModel):
     drafter: str
     critic: str
     judge: str
-    reader: str
 
     @classmethod
     def all(cls, model: str) -> Roles:
-        return cls(drafter=model, critic=model, judge=model, reader=model)
+        return cls(drafter=model, critic=model, judge=model)
 
 
 class ReaderQuestion(BaseModel):
@@ -120,11 +113,35 @@ class WorkItem(BaseModel):
 
 
 class RoundRecord(BaseModel):
+    """One round of the revise loop: what the review found and what the gate did."""
+
     round: int
-    checks: list[CheckResult]
-    work: list[WorkItem]
-    changed_sections: list[str]
+    findings: int
+    blocking: int
+    """Findings of major or moderate severity: what keeps the condition from holding."""
     goal_met: bool
+    reason: str
+    """Why the condition held or did not."""
+    gate: str = ""
+    """What the gate decided about the revision: ``kept``, or the reason it was
+    refused (``length``, ``numbers``, ``extra``, ``judge``, ...); empty when no
+    revision was made."""
+    gate_detail: str = ""
+
+
+class Improvement(BaseModel):
+    """What the revise loop did to the document (``improve.json``)."""
+
+    stop_reason: StopReason
+    reason: str
+    rounds: list[RoundRecord]
+    changed_sections: list[str]
+    checks: list[CheckResult]
+    """The deterministic checks over the final text."""
+    open_findings: list[str]
+    """The findings of the last review, one line each (empty when it was clean)."""
+    left_for_authors: list[str]
+    """What the code checks still find: ``check: item``."""
 
 
 class ForAuthors(BaseModel):
@@ -132,8 +149,9 @@ class ForAuthors(BaseModel):
 
     to_fill: list[str] = []
     """``[TO FILL: ...]`` markers left in the text."""
-    weak_statements: list[str] = []
-    """Statements the grounding judge still rejected in the last round."""
+    open_findings: list[str] = []
+    """Findings the last review still held, and what the code checks still found
+    (numbers no source gives, intervals no source line holds)."""
     partly_read: list[str] = []
     """Sources the run read only in part: cut at the size limit, or research findings only."""
 
@@ -144,17 +162,12 @@ class ComposeResult(BaseModel):
     goal_met: bool
     stop_reason: StopReason
     rounds: list[RoundRecord]
+    failing_checks: list[str]
+    """Names of the error-level deterministic checks that fail on the final text."""
     open_questions: list[str]
     for_authors: ForAuthors
     brief: Brief
     usage: dict[str, int]  # tokens per role
-
-    @property
-    def failing_checks(self) -> list[str]:
-        """Names of the error-level checks that failed in the last round, in order."""
-        from .checks.deterministic import failing_names  # that module imports this one
-
-        return failing_names(self.rounds[-1].checks) if self.rounds else []
 
     def summary_lines(self) -> list[str]:
         """What the CLI prints after a run."""
@@ -170,7 +183,7 @@ class ComposeResult(BaseModel):
         authors = self.for_authors
         lines.append(
             f"for the authors: {len(authors.to_fill)} to fill, "
-            f"{len(authors.weak_statements)} weak statements, "
+            f"{len(authors.open_findings)} open findings, "
             f"{len(authors.partly_read)} sources partly read"
         )
         return lines

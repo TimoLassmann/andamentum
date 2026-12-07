@@ -34,7 +34,6 @@ def test_email_shape():
     g = genre_for("email")
     assert [s.title for s in g.sections] == ["Body"]
     assert g.word_range == (50, 300) and g.outputs[0] == "txt"
-    assert g.max_grade_level == 10
 
 
 def test_unknown_name_lists_valid():

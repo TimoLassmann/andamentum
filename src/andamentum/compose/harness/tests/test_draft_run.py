@@ -670,7 +670,7 @@ async def test_out_must_not_be_the_input(tmp_path: Path) -> None:
 
 
 async def test_roles_are_required_by_type() -> None:
-    assert set(Roles.model_fields) == {"drafter", "critic", "judge", "reader"}
+    assert set(Roles.model_fields) == {"drafter", "critic", "judge"}
 
 
 async def test_into_a_zotero_document_the_citation_is_a_zotero_field(

@@ -10,17 +10,18 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
-from andamentum.compose.bundle import Bundle, Section
+from andamentum.compose.bundle import Bundle
 
+from .checks.deterministic import WARNING_CHECKS
 from .evidence import stored_source_path
-from .log import ActionLog, sha
+from .log import ActionLog
 from .render import strip_markers
 from .schemas import (
     CheckResult,
     FigurePlan,
     ForAuthors,
+    Improvement,
     Outline,
-    RoundRecord,
     Roles,
     SectionPlan,
     Source,
@@ -40,12 +41,6 @@ def first_sentences(body: str, *, count: int = SUMMARY_SENTENCES) -> str:
         if line.strip()
     )
     return " ".join(_SENTENCE_END.split(text)[:count])
-
-
-def document_hash(sections: Sequence[Section]) -> str:
-    """One fingerprint of the whole document text, in section order."""
-    ordered = sorted(sections, key=lambda s: s.order)
-    return sha("\n".join(f"{s.title}\n{s.body}" for s in ordered))
 
 
 def plan_for(outline: Outline, *, title: str) -> SectionPlan:
@@ -126,7 +121,7 @@ def write_report(
     *,
     title: str,
     stop_reason: StopReason,
-    rounds: Sequence[RoundRecord],
+    improvement: Improvement | None,
     failing_checks: Sequence[str],
     for_authors: ForAuthors,
     open_questions: Sequence[str],
@@ -146,7 +141,7 @@ def write_report(
     lines += ["", "## For the authors", ""]
     for heading, items in (
         ("To fill", for_authors.to_fill),
-        ("Weak statements (the judge still rejects them)", for_authors.weak_statements),
+        ("Findings the last review still held, and numbers no source gives", for_authors.open_findings),
         ("Sources read only in part", for_authors.partly_read),
     ):
         lines += [f"### {heading}", ""]
@@ -155,16 +150,27 @@ def write_report(
     lines += ["## Open questions", ""]
     lines += [f"- {q}" for q in open_questions] or ["- none"]
     lines += ["", "## Rounds", ""]
+    rounds = improvement.rounds if improvement is not None else []
     for record in rounds:
-        verdict = "goal met" if record.goal_met else "goal not met"
-        lines += [f"### Round {record.round}: {verdict}", ""]
-        for check in record.checks:
+        verdict = "condition met" if record.goal_met else "condition not met"
+        lines += [
+            f"### Round {record.round}: {verdict}",
+            "",
+            f"- {record.findings} findings, {record.blocking} major or moderate: {record.reason}",
+        ]
+        if record.gate:
+            detail = f" ({record.gate_detail})" if record.gate_detail else ""
+            lines.append(f"- revision: {record.gate}{detail}")
+        lines.append("")
+    if improvement is not None:
+        if improvement.changed_sections:
+            lines += [f"Revised: {', '.join(improvement.changed_sections)}", ""]
+        lines += ["### Checks on the final text", ""]
+        for check in improvement.checks:
             lines += _check_lines(check)
-        if record.changed_sections:
-            lines += ["", f"Revised: {', '.join(record.changed_sections)}"]
         lines.append("")
     lines += ["## Models and usage", ""]
-    for role in ("drafter", "critic", "judge", "reader"):
+    for role in ("drafter", "critic", "judge"):
         used = usage.get(role, 0)
         tokens = f"{used} tokens" if used else "tokens not reported"
         lines.append(
@@ -178,7 +184,7 @@ def write_report(
 def _check_lines(check: CheckResult) -> list[str]:
     where = f" [{check.section_id}]" if check.section_id else ""
     status = "pass" if check.passed else "FAIL"
-    name = f"{check.name} (advisory)" if check.name == "critic" else check.name
+    name = f"{check.name} (advisory)" if check.name in WARNING_CHECKS else check.name
     out = [f"- {name}{where}: {status}"]
     if not check.passed:
         out += [f"    - {d}" for d in check.details]
