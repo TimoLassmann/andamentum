@@ -121,6 +121,25 @@ def thinking_settings(level: ThinkingLevel | None, *, model: Any) -> dict[str, s
     return {"openai_reasoning_effort": level} if reads else {}
 
 
+def temperature_settings(temperature: float | None, *, model: Any) -> dict[str, float]:
+    """The ``model_settings`` that ask *model* for a sampling temperature.
+
+    A server that refuses sampling settings gets none, so its own sampling
+    applies: the current Claude models answer ``temperature`` with HTTP 400.
+    Read from the model's pydantic-ai profile, never from its name.
+    ``temperature=None`` gives no setting.
+    """
+    if temperature is None:
+        return {}
+    from .models import resolve_model
+
+    resolved = resolve_model(model) if isinstance(model, str) else model
+    profile = getattr(resolved, "profile", None)
+    if profile and profile.get("anthropic_disallows_sampling_settings", False):
+        return {}
+    return {"temperature": temperature}
+
+
 def llm_concurrency(model: Any) -> int:
     """Maximum in-flight LLM calls for ``model``: 1 if local, else 8.
 

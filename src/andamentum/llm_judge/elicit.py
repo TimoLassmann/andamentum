@@ -41,7 +41,12 @@ from pydantic_ai.output import PromptedOutput
 from pydantic_ai.settings import ModelSettings
 
 from andamentum.core import resolve_model
-from andamentum.core.agents import ThinkingLevel, structured_output, thinking_settings
+from andamentum.core.agents import (
+    ThinkingLevel,
+    structured_output,
+    temperature_settings,
+    thinking_settings,
+)
 
 from .prompts import (
     SCORE_INSTRUCTIONS,
@@ -187,7 +192,9 @@ def _get_agent(
         return cached
     resolved = _get_resolved_model(model)
     built_output_type = (
-        PromptedOutput(output_type) if prompted else structured_output(resolved, output_type)
+        PromptedOutput(output_type)
+        if prompted
+        else structured_output(resolved, output_type)
     )
     agent = Agent(resolved, instructions=instructions, output_type=built_output_type)
     _AGENT_CACHE[key] = agent
@@ -221,9 +228,10 @@ async def _run(
     other exception, or a failure of the fallback itself, propagates — this
     function never swallows an error.
     """
+    resolved = _get_resolved_model(model)
     settings = ModelSettings(
-        temperature=temperature,
-        **thinking_settings(thinking, model=_get_resolved_model(model)),  # type: ignore[typeddict-item]
+        **temperature_settings(temperature, model=resolved),  # type: ignore[typeddict-item]
+        **thinking_settings(thinking, model=resolved),  # type: ignore[typeddict-item]
     )
     try:
         agent = _get_agent(model, instructions, output_type, prompted=False)

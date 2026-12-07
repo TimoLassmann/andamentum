@@ -146,6 +146,24 @@ def _ollama_model(name: str, *, answer: str, sent: list[dict]):
     return OllamaModel(model_name=name, provider=OllamaProvider(openai_client=client))
 
 
+class TestTemperatureSettings:
+    def test_a_server_that_refuses_sampling_settings_gets_none(self):
+        from types import SimpleNamespace
+
+        from andamentum.core.agents import temperature_settings
+
+        refuses = SimpleNamespace(
+            profile={"anthropic_disallows_sampling_settings": True}
+        )
+        accepts = SimpleNamespace(profile={})
+        assert temperature_settings(0.0, model=refuses) == {}
+        assert temperature_settings(0.0, model=accepts) == {"temperature": 0.0}
+        assert temperature_settings(0.7, model="openai:gpt-5.4-nano") == {
+            "temperature": 0.7
+        }
+        assert temperature_settings(None, model=accepts) == {}
+
+
 class TestStructuredOutput:
     async def test_self_hosted_ollama_gets_a_server_enforced_schema_in_one_request(
         self, monkeypatch
