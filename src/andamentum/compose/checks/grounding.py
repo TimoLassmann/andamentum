@@ -91,19 +91,32 @@ def cited_sentences(body: str) -> list[tuple[str, list[str]]]:
     return [(text, ids) for text, ids in sentences(body) if ids]
 
 
+#: A placeholder the authors still have to fill: ``[TO FILL: what is needed]``.
+PLACEHOLDER_RE = re.compile(r"\[TO FILL[^\]]*\]")
+
+
 def unmarked_sentences(body: str) -> list[str]:
     """Sentences of *body* with no marker at all that could state a claim.
 
     Table rows and figure lines are dropped before splitting, so a lead-in line
-    above a table is judged on its own; a placeholder the authors still have to
-    fill claims nothing.
+    above a table is judged on its own. A placeholder is removed and the rest of
+    its sentence is judged: a claim with a ``[TO FILL]`` beside it is still a
+    claim (one writer added a placeholder to every sentence the judge had
+    rejected, and all of them then passed). A sentence that is only a
+    placeholder claims nothing and is not judged.
     """
     body = "\n".join(
         line for line in body.splitlines() if not line.lstrip().startswith(("|", "!["))
     )
-    return [
-        text for text, ids in sentences(body) if not ids and "[TO FILL" not in text
-    ]
+    out: list[str] = []
+    for text, ids in sentences(body):
+        if ids:
+            continue
+        rest = re.sub(r"\s+", " ", PLACEHOLDER_RE.sub("", text)).strip()
+        rest = re.sub(r" ([.,;:!?])", r"\1", rest)
+        if re.search(r"[A-Za-z]{2}", rest):
+            out.append(rest)
+    return out
 
 
 def _user_message(

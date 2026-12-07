@@ -150,6 +150,18 @@ def test_to_fill_tables_and_figures_are_not_unmarked_claims():
     assert unmarked_sentences(body) == ["Revenue doubled."]
 
 
+def test_a_claim_with_a_placeholder_beside_it_is_still_judged():
+    body = (
+        "Our method reproduced the benchmark [TO FILL: marker]. "
+        "[TO FILL: the pilot size]\n\n"
+        "We used [TO FILL: software name] for every step."
+    )
+    assert unmarked_sentences(body) == [
+        "Our method reproduced the benchmark.",
+        "We used for every step.",
+    ]
+
+
 def test_a_lead_in_line_above_a_table_is_judged_alone():
     body = (
         "Scores by group follow.\n| a | b |\n|---|---|\n| 1 | 2 |\n"
