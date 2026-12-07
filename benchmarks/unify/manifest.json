@@ -1,0 +1,303 @@
+{
+ "revisions": {
+  "ai_scientist": "1de1dbc1f4ee2c5f61e9c94348d55eb51d7fa2eb",
+  "paperaudit": "5bfb78951414d014608aeb487992ad0665a6f607",
+  "paperwritingbench": "fbcfcafd042184ca954954b08dfcb92bd7942b51"
+ },
+ "review": {
+  "smoke": [
+   {
+    "id": "ai_scientist/rl_lr_adaptation",
+    "sha256": "f5529ff763e77129f03cb2d9b3118c9f5ffa60c5591fe1b4cad66cdf11920f70"
+   },
+   {
+    "id": "paperaudit/ICLR_25/194",
+    "sha256": "e8428fd8d3db122161f06cf65abd879580222f5635ee18e2dd91ea1c4c951cff"
+   },
+   {
+    "id": "ai_scientist/gan_diffusion",
+    "sha256": "083e143a90c479d30f3b1d5e80a08de5107e97bb709749b9923ce6c60c4a57cb"
+   }
+  ],
+  "dev": [
+   {
+    "id": "ai_scientist/rl_lr_adaptation",
+    "sha256": "f5529ff763e77129f03cb2d9b3118c9f5ffa60c5591fe1b4cad66cdf11920f70"
+   },
+   {
+    "id": "ai_scientist/gan_diffusion",
+    "sha256": "083e143a90c479d30f3b1d5e80a08de5107e97bb709749b9923ce6c60c4a57cb"
+   },
+   {
+    "id": "ai_scientist/adaptive_dual_scale_denoising",
+    "sha256": "fe52a96801040e927cb9d9623d0134c12817ad8d3dfd50591e6001f4592bccb0"
+   },
+   {
+    "id": "ai_scientist/data_augmentation_grokking",
+    "sha256": "d305e263a387764e01d56f6431261d1932cca077ed06083a8a8dce5bed8e7a86"
+   },
+   {
+    "id": "ai_scientist/dual_expert_denoiser",
+    "sha256": "69bedacc341dcba81a77c86698f83d55145069d03af6018684d0ec3660908280"
+   },
+   {
+    "id": "ai_scientist/grid_based_noise_adaptation",
+    "sha256": "f756ca3ab9b1d36ed3a8bd08ff911e6132b4d10833040d7151560e509c641c86"
+   },
+   {
+    "id": "ai_scientist/layerwise_lr_grokking",
+    "sha256": "21ce2b6a655bfb361f61c36073fdb285700bbf4feef5ce2474a864b52567754f"
+   },
+   {
+    "id": "ai_scientist/mdl_grokking_correlation",
+    "sha256": "2adae0efaceb21acad5b9dfb6ea01a4878239fac2310005828a6993581cfb6a0"
+   },
+   {
+    "id": "ai_scientist/multi_style_adapter",
+    "sha256": "f90590c95595e9557cfd883f0ebcec2bff1625876b18ceabe4870f9cc3c0c2d3"
+   },
+   {
+    "id": "ai_scientist/weight_initialization_grokking",
+    "sha256": "9590eb2e68b8f313f6c5100158cdbf4c1621f8e01415510e5a472ba6b3bb6d64"
+   },
+   {
+    "id": "paperaudit/ICLR_25/194",
+    "sha256": "e8428fd8d3db122161f06cf65abd879580222f5635ee18e2dd91ea1c4c951cff"
+   },
+   {
+    "id": "paperaudit/ICLR_25/242",
+    "sha256": "0caa9a30ae3243ede743e2d45103732f0ca4b7c1a5eb5d39ca59fc5d5a03e740"
+   },
+   {
+    "id": "paperaudit/ICLR_25/284",
+    "sha256": "d40986c1bb20c02a2cb667c5c4146d65edac2698c45b97fdcdf7cce28e1a57d5"
+   },
+   {
+    "id": "paperaudit/ICLR_25/407",
+    "sha256": "ef0a5d9af1ab731245bc36cd35a344be1df3467401d148ce091173dd07815338"
+   },
+   {
+    "id": "paperaudit/ICLR_25/451",
+    "sha256": "da65ca083f87d381aa89ee189b088dbc40d70c6bbe603ccd87142f04480050c3"
+   },
+   {
+    "id": "paperaudit/ICLR_25/526",
+    "sha256": "1b4f09e122efd683b76d604e9918295621ff64ce03c2483e72f8c723f4e1bd8c"
+   },
+   {
+    "id": "paperaudit/ICLR_25/680",
+    "sha256": "c7ee9cb848207f35f2c4e172bae218b2e297792ae5d61d8c2d526d27ecdc2156"
+   },
+   {
+    "id": "paperaudit/ICLR_25/1022",
+    "sha256": "6bda92072958668d9483493a28d56ea049593a99e237f62110010d6e41872051"
+   },
+   {
+    "id": "paperaudit/ICLR_25/1344",
+    "sha256": "9066b968c9c9c7018d50b243ee4d5ca034e6024be4123c27bc6ee3fce4e421f1"
+   },
+   {
+    "id": "paperaudit/ICLR_25/1355",
+    "sha256": "7eb298846baa695db983ebdfcfda78782549c2ec71047cffff39f484d6eb57ac"
+   }
+  ],
+  "holdout": [
+   {
+    "id": "ai_scientist/rl_lr_adaptation",
+    "sha256": "f5529ff763e77129f03cb2d9b3118c9f5ffa60c5591fe1b4cad66cdf11920f70"
+   },
+   {
+    "id": "ai_scientist/gan_diffusion",
+    "sha256": "083e143a90c479d30f3b1d5e80a08de5107e97bb709749b9923ce6c60c4a57cb"
+   },
+   {
+    "id": "ai_scientist/adaptive_dual_scale_denoising",
+    "sha256": "fe52a96801040e927cb9d9623d0134c12817ad8d3dfd50591e6001f4592bccb0"
+   },
+   {
+    "id": "ai_scientist/data_augmentation_grokking",
+    "sha256": "d305e263a387764e01d56f6431261d1932cca077ed06083a8a8dce5bed8e7a86"
+   },
+   {
+    "id": "ai_scientist/dual_expert_denoiser",
+    "sha256": "69bedacc341dcba81a77c86698f83d55145069d03af6018684d0ec3660908280"
+   },
+   {
+    "id": "ai_scientist/grid_based_noise_adaptation",
+    "sha256": "f756ca3ab9b1d36ed3a8bd08ff911e6132b4d10833040d7151560e509c641c86"
+   },
+   {
+    "id": "ai_scientist/layerwise_lr_grokking",
+    "sha256": "21ce2b6a655bfb361f61c36073fdb285700bbf4feef5ce2474a864b52567754f"
+   },
+   {
+    "id": "ai_scientist/mdl_grokking_correlation",
+    "sha256": "2adae0efaceb21acad5b9dfb6ea01a4878239fac2310005828a6993581cfb6a0"
+   },
+   {
+    "id": "ai_scientist/multi_style_adapter",
+    "sha256": "f90590c95595e9557cfd883f0ebcec2bff1625876b18ceabe4870f9cc3c0c2d3"
+   },
+   {
+    "id": "ai_scientist/weight_initialization_grokking",
+    "sha256": "9590eb2e68b8f313f6c5100158cdbf4c1621f8e01415510e5a472ba6b3bb6d64"
+   },
+   {
+    "id": "paperaudit/ICLR_25/1361",
+    "sha256": "159d4f05f3ed57e2a2bddb818664f4df38c9a74980a5f6602e76a5ed061783e6"
+   },
+   {
+    "id": "paperaudit/ICLR_25/1383",
+    "sha256": "c820b3e7e13aed94deb6d43660ae48581daa4948287356b8c59a97be065e71ac"
+   },
+   {
+    "id": "paperaudit/ICLR_25/1682",
+    "sha256": "4d20d8ab93001cfc3816d1c8410090aaaa3bd9bde113d8bce637b52c05f80f8c"
+   },
+   {
+    "id": "paperaudit/ICLR_25/1837",
+    "sha256": "3de3f6d7050d638bb6bed24b4f609fda4fef0fab61ae47dc7c126738e4cbbe0d"
+   },
+   {
+    "id": "paperaudit/ICLR_25/2015",
+    "sha256": "64c0d219edd4f6968c40c492c71563d5d3d7cb70988c1b02da8eb187b98a1c66"
+   },
+   {
+    "id": "paperaudit/ICLR_25/2066",
+    "sha256": "be413c9909e515f0d1c7cae881981269d04641432e09a4d942d163451d65f9fc"
+   },
+   {
+    "id": "paperaudit/ICLR_25/2093",
+    "sha256": "f4eb812713c0c30a8804879bfa2e7876d1b31a301348ff016116beb940281039"
+   },
+   {
+    "id": "paperaudit/ICLR_25/2265",
+    "sha256": "aec3083e24a5dda07ebd42101124fdc72edf833fb0b8d1c92428a0570c0688c3"
+   },
+   {
+    "id": "paperaudit/ICLR_25/2326",
+    "sha256": "c27882e6d571d08b69633fb3b2682a635fce3b48342cb14dbabe84b83688f487"
+   },
+   {
+    "id": "paperaudit/ICLR_25/2401",
+    "sha256": "51ee8fe6c5a4f374ba84257d222472ef9cf14e0fc0d4c46a2d423c645feb6c98"
+   }
+  ]
+ },
+ "write": {
+  "smoke": [
+   {
+    "id": "paperwritingbench/cvpr2025_00ba0d5ace",
+    "sha256": "a82705a5134bd952dd9cdc3c435a1652b3a2c084dd6cf72b385dba4658a61013"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_014d818a55",
+    "sha256": "f00df070c674af64101877e456f0772cc9df63b1bdfe7133993ffd5e43ed29e9"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_01656045db",
+    "sha256": "e144c43604fa52ab7f08a896ab2e88d4d16e717a5c8d110ac4ad8c509d1e5ec9"
+   }
+  ],
+  "dev": [
+   {
+    "id": "paperwritingbench/iclr2025_0653631d21",
+    "sha256": "ebbe56fdddea972f74774972c837dfb3b26707e3dafb116ab11e1140441525d5"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_080d7877f9",
+    "sha256": "8085a68cc7128e240faddeb908c37f6e2ebc468bb9afd57036932003d203f4f0"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_0682e2acb4",
+    "sha256": "388edf9d4bb943157c17b9ac739282b94f82c452190cb1673950623f744088b1"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_09ab93e850",
+    "sha256": "abf970614a45c74499946cc72f7af3ac4f5121e8b770b2190e0c908137d1e62c"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_07bfd7df6f",
+    "sha256": "e02084a40b49ac46dd00a8f75a2655ceb3b13afb53ec92bec2923597c7e426bd"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_0d96798a4c",
+    "sha256": "ae76e03b0eb81629566a38a2ffa3a359c99f4367ebe30cb4e17812f26794a54a"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_08f629ee0e",
+    "sha256": "853ecf47796e73abda45522b8c273a10d70c03d65cddd3d7776704ef8fc5132e"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_0fca091dba",
+    "sha256": "6a0dca7e94a6a76fdbd7a797d30d93ee5360ac91c3b6453e6ab7192c98f4d386"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_0c18a5afcc",
+    "sha256": "66151e8eada20a3365678a38fa0fcc4c0ca4390121ea3f81c3a68879597abf71"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_1b3a314abe",
+    "sha256": "f7c9a343155a8454e283d850c878610badc6cf6b0beea178c6c4cf045356e00b"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_13bec3e2c4",
+    "sha256": "48bf69f15e69f532f416cced0df299a50dc7f958da77ad5d4f85fc1baeccc73c"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_1ca5e1b7d4",
+    "sha256": "9e03be4bbb4859b67512ca5441496b6e8e06f48196e4c9d53c550d442b862ef5"
+   }
+  ],
+  "holdout": [
+   {
+    "id": "paperwritingbench/iclr2025_1a42abf666",
+    "sha256": "cdc1205090e2a862620d2f041f2785abfbada5142de70e064a56850a4e480884"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_1de1c27357",
+    "sha256": "f230481c4dad4539785d941e547a985499d60c2ef7b5b3b4a216542f5603cb2b"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_1d3ea733ca",
+    "sha256": "db1f0934cb1e0ef3210133bc7d0d5b6e438760273c366ed8a71b2c74acab616c"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_1e9bbe652f",
+    "sha256": "d540d246da6a032c2923cff95fa6e25e6a8c003a7605d50063dc3267e45c7efc"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_2094ec28f9",
+    "sha256": "27ee5e059a7ae874a2e76c6da590ede48029bf2e3a7a12cfc4bfb7438a45b78d"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_207d5d50d3",
+    "sha256": "8e48fc97b0e147b20b790fe86ecbba9348dc7da944dbd353100bbc069cd21f8c"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_245fceaba6",
+    "sha256": "bbd1693945a2c6374ce70fb8317aa7056ed0fbc948597f10140ab5c574d9f395"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_228b23278f",
+    "sha256": "0fd5d68e3951b0b77db57a6de98f9274fb6adad79dcf3c07fa953f17f52b2f61"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_27518669e8",
+    "sha256": "d51223478928ee4c09938e729286c12eedcf619f9dd8cc70fa0b774158f8c7c4"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_26d3fc48b0",
+    "sha256": "4dccb550edace041b7036e9bf2f489a09d5061c61ff9b8eda6427d9e5d1c21ec"
+   },
+   {
+    "id": "paperwritingbench/iclr2025_2996b6e1bd",
+    "sha256": "cb66788759a41e9f16f3964a3662db7cd60b0e915c7c5ad49816c4d042d92f07"
+   },
+   {
+    "id": "paperwritingbench/cvpr2025_331432aecf",
+    "sha256": "6667dac70eb7df5ba6ee9df36535bd266d1b52f3f36e086afb13c071af1e692e"
+   }
+  ]
+ }
+}
