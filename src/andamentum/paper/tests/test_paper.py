@@ -209,6 +209,51 @@ async def test_the_cap_ends_a_run_that_keeps_improving(tmp_path, script):
     assert result.stop_reason == "cap_reached" and len(result.rounds) == 2
 
 
+async def test_a_cut_draft_stops_the_run_and_no_paper_is_written(
+    tmp_path, monkeypatch
+):
+    from andamentum.core.agents import TextCutError
+
+    async def cut(prompt, *, model, instructions):
+        raise TextCutError("the model stopped at 50 tokens")
+
+    monkeypatch.setattr(api, "run_text", cut)
+    out = tmp_path / "out"
+    with pytest.raises(TextCutError):
+        await api.write_paper(_project(tmp_path), out=out, model="m")
+    assert not list(out.glob("paper*.md"))
+
+
+async def test_a_cut_revision_stops_the_run_and_is_not_kept(tmp_path, monkeypatch):
+    from andamentum.core.agents import TextCutError
+
+    async def fake(prompt, *, model, instructions):
+        if instructions == api.WRITE_INSTRUCTIONS:
+            return _answer("# Apollo\n\nThe ratio was 2.63.\n")
+        if instructions == api.REVIEW_INSTRUCTIONS:
+            return _answer("[major] Vague: say which sites")
+        raise TextCutError("the model stopped at 50 tokens")
+
+    monkeypatch.setattr(api, "run_text", fake)
+    out = tmp_path / "out"
+    with pytest.raises(TextCutError):
+        await api.write_paper(_project(tmp_path), out=out, model="m")
+    assert [p.name for p in out.glob("paper*.md")] == ["paper-00.md"]
+
+
+def test_a_cut_answer_exits_4(tmp_path, monkeypatch, capsys):
+    from andamentum.core.agents import TextCutError
+
+    async def cut(prompt, *, model, instructions):
+        raise TextCutError("the model stopped at 50 tokens")
+
+    monkeypatch.setattr(api, "run_text", cut)
+    code = cli.main(
+        [str(_project(tmp_path)), "-o", str(tmp_path / "out"), "--model", "m"]
+    )
+    assert code == 4 and "TextCutError" in capsys.readouterr().err
+
+
 # ── the command ──────────────────────────────────────────────────────────
 
 
