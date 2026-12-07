@@ -130,7 +130,11 @@ def _ollama_model(name: str, *, answer: str, sent: list[dict]):
                         "message": {"role": "assistant", "content": answer},
                     }
                 ],
-                "usage": {"prompt_tokens": 5, "completion_tokens": 7, "total_tokens": 12},
+                "usage": {
+                    "prompt_tokens": 5,
+                    "completion_tokens": 7,
+                    "total_tokens": 12,
+                },
             },
         )
 
@@ -169,7 +173,35 @@ class TestStructuredOutput:
 
         monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
         assert structured_output("openai:gpt-5.4-nano", SimpleOutput) is SimpleOutput
-        assert structured_output("ollama:gemma4:31b-cloud", SimpleOutput) is SimpleOutput
+        assert (
+            structured_output("ollama:gemma4:31b-cloud", SimpleOutput) is SimpleOutput
+        )
         assert structured_output("ollama:apollo:cloud", SimpleOutput) is SimpleOutput
         native = structured_output("ollama:apollo", SimpleOutput)
+        assert type(native).__name__ == "NativeOutput"
+
+    def test_a_server_that_enforces_a_schema_gets_the_schema(self, monkeypatch):
+        """The profile decides for a server that is not Ollama, not the name."""
+        from types import SimpleNamespace
+
+        from andamentum.core.agents import structured_output
+
+        enforcing = SimpleNamespace(profile={"supports_json_schema_output": True})
+        plain = SimpleNamespace(profile={"supports_json_schema_output": False})
+        no_profile = SimpleNamespace()
+        assert (
+            type(structured_output(enforcing, SimpleOutput)).__name__ == "NativeOutput"
+        )
+        assert structured_output(plain, SimpleOutput) is SimpleOutput
+        assert structured_output(no_profile, SimpleOutput) is SimpleOutput
+
+    def test_claude_on_bedrock_gets_the_schema(self, monkeypatch):
+        """Sonnet 5.5 refuses a forced tool call; the schema is the way in."""
+        from andamentum.core.agents import structured_output
+
+        monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+        monkeypatch.delenv("AWS_PROFILE", raising=False)
+        native = structured_output("bedrock:anthropic.claude-sonnet-5-5", SimpleOutput)
         assert type(native).__name__ == "NativeOutput"

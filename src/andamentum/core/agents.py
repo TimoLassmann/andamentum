@@ -65,20 +65,35 @@ def is_local_model(model: Any) -> bool:
 def structured_output(model: Any, output_type: Any) -> Any:
     """The ``output_type`` to give pydantic-ai for *model*.
 
-    A self-hosted Ollama server constrains generation to the JSON schema, so
-    the answer is valid in one request and no model has to obey a tool call;
-    with thinking off, one model wrote its answer as text and needed a second
-    request. Ollama Cloud does not enforce a schema, and other providers are
-    asked for a tool call as before.
+    One rule, which depends on the server and never on the model name: when
+    the server enforces a JSON schema, the answer is asked for as that schema
+    (``NativeOutput``); when it does not, as a tool call. With the schema the
+    answer is valid in one request and no model has to obey a tool call. A
+    forced tool call is not an option on every model: Claude Sonnet 5.5
+    refuses it with HTTP 400.
 
-    Not for an agent with function tools: with the schema enforced the model
-    cannot call a tool (two local models made no tool call and answered wrong).
+    Whether the server enforces a schema is read from the model's pydantic-ai
+    profile. An Ollama model is the exception: the profile does not know every
+    Ollama Cloud name, so ``is_self_hosted_ollama`` decides (a self-hosted
+    server enforces a schema, Ollama Cloud does not). An id that
+    ``resolve_model`` passes through unresolved (``openai:...``) has no
+    profile here and keeps the tool call.
+
+    Not for an agent with function tools on a self-hosted Ollama model: with
+    the schema enforced the model cannot call a tool (two local models made no
+    tool call and answered wrong).
     """
     from pydantic_ai.output import NativeOutput
 
-    from .models import is_self_hosted_ollama
+    from .models import is_self_hosted_ollama, resolve_model
 
-    return NativeOutput(output_type) if is_self_hosted_ollama(model) else output_type
+    resolved = resolve_model(model) if isinstance(model, str) else model
+    if type(resolved).__name__ == "OllamaModel":
+        enforced = is_self_hosted_ollama(resolved)
+    else:
+        profile = getattr(resolved, "profile", None)
+        enforced = bool(profile and profile.get("supports_json_schema_output", False))
+    return NativeOutput(output_type) if enforced else output_type
 
 
 #: Thinking levels a model may be given. ``none`` turns thinking off where the
@@ -173,7 +188,9 @@ class AgentRunner:
 
         # Global semaphore bounding in-flight LLM calls, sized by
         # ``llm_concurrency`` (local 1, cloud 8) unless the caller passes ``concurrency``.
-        concurrency = max(1, concurrency) if concurrency is not None else llm_concurrency(model)
+        concurrency = (
+            max(1, concurrency) if concurrency is not None else llm_concurrency(model)
+        )
         self._concurrency = concurrency
         self._semaphore = asyncio.Semaphore(concurrency)
         logger.info(
@@ -296,7 +313,9 @@ class AgentRunner:
         self._cache.clear()
 
 
-def build_pydantic_ai_agent(defn: AgentDefinition, model: Any, *, prompted: bool = False) -> Any:
+def build_pydantic_ai_agent(
+    defn: AgentDefinition, model: Any, *, prompted: bool = False
+) -> Any:
     """Build a pydantic-ai ``Agent`` from an ``AgentDefinition`` + model.
 
     Used by sub-modules whose graph nodes need direct access to the agent
