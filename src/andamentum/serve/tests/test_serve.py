@@ -130,8 +130,10 @@ def test_a_note_that_names_a_file_is_reviewed_as_that_text(
     secret.write_text("SECRET CONTENT\n")
     seen: dict[str, Any] = {}
 
-    async def fake_review(document: Any, *, model: str, reviewer: Any) -> _Result:
-        seen["text"], seen["model"] = document.text, model
+    async def fake_review(
+        document: Any, *, model: str, reviewer: Any, depth: str
+    ) -> _Result:
+        seen["text"], seen["model"], seen["depth"] = document.text, model, depth
         return _Result({"edits": []})
 
     monkeypatch.setattr(whetstone, "review_document", fake_review)
@@ -142,6 +144,29 @@ def test_a_note_that_names_a_file_is_reviewed_as_that_text(
     assert str(secret) in seen["text"]
     assert "SECRET" not in seen["text"]
     assert seen["model"] == "ollama:x-cloud"
+    assert seen["depth"] == "standard"
+
+
+def test_the_depth_of_a_review_is_passed_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake_review(document: Any, *, model: str, reviewer: Any, depth: str) -> _Result:
+        seen["depth"] = depth
+        return _Result({"edits": []})
+
+    monkeypatch.setattr(whetstone, "review_document", fake_review)
+    client = _client(tmp_path)
+    reply = client.post(
+        "/procedure/review_document", json={"note": NOTE, "model": "m", "depth": "deep"}
+    )
+    assert reply.status_code == 200, reply.json()
+    assert seen["depth"] == "deep"
+    bad = client.post(
+        "/procedure/review_document", json={"note": NOTE, "model": "m", "depth": "huge"}
+    )
+    assert bad.status_code == 422
 
 
 def test_an_unknown_reviewer_is_a_422(tmp_path: Path) -> None:

@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from andamentum.whetstone.pipeline.checklist.probes import ProbeFinding
 from andamentum.whetstone.pipeline.checklist.verify import verify_probe_findings
-from andamentum.whetstone.pipeline.model import DocumentModel, Section
+from andamentum.whetstone.pipeline.model import Section
+from andamentum.whetstone.pipeline.checklist.model import DocumentModel
 
 _INTRO = "# Intro\n\nWe used a threshold of 0.5 throughout.\n\n"
 _METHODS = "# Methods\n\nThe cohort had 40 participants.\n"

@@ -1,5 +1,5 @@
-"""The new reviewer. Internal: nothing but its tests and the benchmark calls ``review_text``."""
+"""The reviewer: ``review_document`` (the public function) and ``review_text`` (criteria in, findings out)."""
 
-from .api import Depth, review_text
+from .api import Depth, review_document, review_text
 
-__all__ = ["Depth", "review_text"]
+__all__ = ["Depth", "review_document", "review_text"]

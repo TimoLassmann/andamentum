@@ -10,7 +10,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from .model import CitationSummary, Claim, DocumentModel, Section, SectionGist
+from ..model import Section
+from .model import CitationSummary, Claim, DocumentModel, SectionGist
 
 if TYPE_CHECKING:
     from andamentum.references import Hint
@@ -46,7 +47,7 @@ async def read_citations(
 
 def citations_line(summary: CitationSummary) -> str:
     """The summary as one prompt line, in the words the reference report uses."""
-    from ..references_check import style_name
+    from ...references_check import style_name
 
     if summary.style is None:
         return "CITATIONS: none found, and the document has no reference list."

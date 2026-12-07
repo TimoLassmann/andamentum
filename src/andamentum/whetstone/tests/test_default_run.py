@@ -58,7 +58,7 @@ def _stub_review(
             findings=[*(findings or []), *(kwargs.get("extra_findings") or [])],
         )
 
-    monkeypatch.setattr("andamentum.whetstone.pipeline.review_document", fake_review)
+    monkeypatch.setattr("andamentum.whetstone.review.review_document", fake_review)
     return seen
 
 
@@ -160,7 +160,7 @@ async def test_no_references_and_offline_turn_the_parts_off(
         ),
         Console(stderr=True),
     )
-    assert seen["extra_findings"] is None
+    assert not seen["extra_findings"]
     assert "Reference check" not in out.read_text()
 
     # --offline: still checked, without the lookup (the conftest refuses any).
@@ -318,14 +318,3 @@ def test_checklist_refuses_the_review_switches(
             ]
         )
     assert "unrecognized arguments: --offline" in capsys.readouterr().err
-
-
-def test_the_next_step_omits_a_decision_model_beside_an_explicit_type() -> None:
-    args = _args(["draft.docx", "--model", "stub:none", "--out", "review.md",
-                  "--document-type", "essay", "--decision-model", "nimble:9b",
-                  "--decision-record", "rec.jsonl"])
-    [command, _cost] = cli_mod._next_steps(
-        args, ReviewResult(summary="x", findings=[_major_finding()])
-    )
-    assert "--decision-model" not in command
-    assert "--document-type essay" in command

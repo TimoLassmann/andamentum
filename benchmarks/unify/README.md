@@ -51,7 +51,7 @@ Two registries in `bench.py`. Add one with the decorator; nothing else changes.
 
 | Name | What |
 |---|---|
-| arm `old` | `andamentum.whetstone.review_document` with the editor off, with `confirm_own_draft=True` because these are other people's papers. It takes no sources. |
+| arm `old` | `andamentum.whetstone.run_review` (the old criterion cascade; `review_document` is the new reviewer since stage 5a) with the editor off, with `confirm_own_draft=True` because these are other people's papers. It takes no sources. |
 | system `single` | one plain call with the paper writer's instructions over the idea, the experimental log and the figure captions |
 
 The arms `new-quick`, `new-standard` and `new-deep` call `andamentum.whetstone.review.review_text` at that depth with the document's sources. The system `loop` is registered

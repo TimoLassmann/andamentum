@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from andamentum.whetstone.pipeline.checklist.corroborate import corroborate
 from andamentum.whetstone.pipeline.checklist.probes import ProbeFinding
-from andamentum.whetstone.pipeline.model import Span
+from andamentum.whetstone.pipeline.checklist.model import Span
 
 
 def _presence(

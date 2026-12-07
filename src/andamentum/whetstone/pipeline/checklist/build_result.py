@@ -29,7 +29,7 @@ import logging
 
 from ...schemas import Finding as PublicFinding
 from ...schemas import Quote, ReviewMetrics, ReviewResult, SectionCard
-from ..model import DocumentModel
+from .model import DocumentModel
 from .probes import Probe, ProbeFinding
 from .summary import coverage_table
 

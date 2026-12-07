@@ -107,7 +107,8 @@ def _sections_of(
             mapped.append(section)
 
     for quote in finding.quotes:
-        add(_section_at(quote.char_start, starts=starts))
+        if not quote.source:  # a quote of a source has its offsets in that source
+            add(_section_at(quote.char_start, starts=starts))
     if mapped:
         return mapped
     ids = list(
@@ -213,12 +214,10 @@ async def run_critic(
             result = await review_document(
                 document,
                 model=model,
-                cap=2,
                 document_type=genre.whetstone_document_type,
                 confirm_own_draft=True,
                 editor=False,
                 check_novelty=False,
-                flag_novelty=False,
                 reviewer=reviewer,
             )
         titles = {s.id: s.title for s in document.sections}

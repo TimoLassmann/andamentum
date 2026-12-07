@@ -3,19 +3,14 @@
 from __future__ import annotations
 
 from andamentum.references import Hint
-from andamentum.whetstone.pipeline.digest import (
+from andamentum.whetstone.pipeline.checklist.digest import (
     build_document_model,
     citations_line,
     gist_for,
     read_citations,
 )
-from andamentum.whetstone.pipeline.model import (
-    CitationSummary,
-    Claim,
-    DocumentModel,
-    Section,
-    Span,
-)
+from andamentum.whetstone.pipeline.model import Section
+from andamentum.whetstone.pipeline.checklist.model import CitationSummary, Claim, DocumentModel, Span
 from andamentum.whetstone.pipeline.prompt_blocks import sections_block
 
 

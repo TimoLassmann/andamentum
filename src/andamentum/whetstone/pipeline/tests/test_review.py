@@ -20,7 +20,8 @@ from andamentum.whetstone.pipeline.criteria import (
     Criterion,
     criterion_set_for,
 )
-from andamentum.whetstone.pipeline.model import DocumentModel, Section
+from andamentum.whetstone.pipeline.model import Section
+from andamentum.whetstone.pipeline.checklist.model import DocumentModel
 from andamentum.whetstone.pipeline.review import (
     Finding,
     _CriterionFindings,

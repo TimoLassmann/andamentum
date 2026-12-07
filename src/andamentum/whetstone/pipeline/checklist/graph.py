@@ -63,9 +63,10 @@ from typing import TYPE_CHECKING
 from pydantic_graph import BaseNode, End, Graph, GraphBuilder, GraphRunContext
 
 from ...schemas import ReviewerHeader, ReviewResult
-from ..digest import build_document_model
-from ..extract import build_claims
-from ..model import Claim, DocumentModel, Section
+from .digest import build_document_model
+from .extract import build_claims
+from ..model import Section
+from .model import Claim, DocumentModel
 from ..sectionize import sectionize
 from .bank import probe_bank_for
 from .build_result import build_checklist_result

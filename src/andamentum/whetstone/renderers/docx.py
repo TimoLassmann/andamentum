@@ -73,7 +73,7 @@ from .._watermark import (
     provenance_line,
     stamp_docx_core_properties,
 )
-from ..schemas import Edit, Finding, Quote, ReviewResult
+from ..schemas import Edit, Finding, Quote, ReviewResult, document_quotes, source_quotes
 from ._finding_text import (
     NEXT_STEP_HEADING,
     REFERENCE_CHECK_HEADING,
@@ -326,12 +326,13 @@ def _anchor_quote(finding: Finding) -> Quote | None:
 
     A zero-width or reversed span is treated as no anchor: it is not an
     address, and the alternative — letting the docx layer refuse the whole
-    render over one malformed finding — would lose the other forty.
+    render over one malformed finding — would lose the other forty. A quote of
+    a source (``Quote.source`` not empty) is no anchor either: its offsets
+    index another text. A finding that quotes only sources goes to the report
+    body, which names the source and shows the quoted words.
     """
-    for quote in finding.quotes:
-        if quote.char_start < quote.char_end:
-            return quote
-    return None
+    quotes = document_quotes(finding)
+    return quotes[0] if quotes else None
 
 
 def _comment_body(
@@ -571,13 +572,18 @@ def _finding_location(finding: Finding, *, section_titles: Mapping[str, str]) ->
     )
     anchor = _anchor_quote(finding)
     quote = anchor.text.strip() if anchor is not None else ""
+    where = sections or "the document as a whole"
     if quote:
-        return (
+        where = (
             f"{sections} — \u201c{snippet(quote)}\u201d"
             if sections
             else f"\u201c{snippet(quote)}\u201d"
         )
-    return sections or "the document as a whole"
+    for source in source_quotes(finding):
+        words = f"\u201c{snippet(source.text.strip())}\u201d" if source.text.strip() else ""
+        named = f"{source.source}: {words}" if words else source.source
+        where = named if where == "the document as a whole" else f"{where}; {named}"
+    return where
 
 
 def _findings_as_issues(result: ReviewResult) -> list[dict[str, Any]]:

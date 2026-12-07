@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from andamentum.whetstone.pipeline.digest import build_document_model
-from andamentum.whetstone.pipeline.model import DocumentModel, Section, Span
+from andamentum.whetstone.pipeline.checklist.digest import build_document_model
+from andamentum.whetstone.pipeline.model import Section
+from andamentum.whetstone.pipeline.checklist.model import DocumentModel, Span
 from andamentum.whetstone.pipeline.prompt_blocks import (
     name_sections,
     sections_block,

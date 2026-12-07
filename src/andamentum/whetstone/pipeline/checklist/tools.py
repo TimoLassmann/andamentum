@@ -33,7 +33,8 @@ from pydantic_ai import ModelRetry, RunContext
 
 from andamentum.core.text_match import fold_typography, normalize_for_match
 
-from .model import DocumentModel, Section
+from ..model import Section
+from .model import DocumentModel
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")
 

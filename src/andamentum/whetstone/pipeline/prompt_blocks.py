@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import re
 
-from .model import DocumentModel
+from .checklist.model import DocumentModel
 
 ACTIONABILITY_BAR = """Every finding must be author-actionable: its fix names \
 what the author would change, add, cut, or check to resolve it. If you cannot \

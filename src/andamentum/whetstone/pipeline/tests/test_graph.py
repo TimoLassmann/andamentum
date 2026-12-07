@@ -7,7 +7,7 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 from andamentum.whetstone.pipeline.consolidate import _Consolidation
-from andamentum.whetstone.pipeline.extract import _ClaimSpans, _Requote
+from andamentum.whetstone.pipeline.checklist.extract import _ClaimSpans, _Requote
 from andamentum.whetstone.pipeline.gaps import _DemandList
 from andamentum.whetstone.pipeline.graph import run_review
 from andamentum.whetstone.pipeline.review import _CriterionFindings, _RawFinding
@@ -82,7 +82,7 @@ def _build_review_agent_stub(_criterion, _agent_model):
 
 
 async def test_graph_runs_end_to_end_to_review_result() -> None:
-    mods_using_legacy = ["extract", "gaps", "consolidate", "synth"]
+    mods_using_legacy = ["checklist.extract", "gaps", "consolidate", "synth"]
     with ExitStack() as stack:
         for m in mods_using_legacy:
             stack.enter_context(
@@ -141,7 +141,7 @@ async def test_all_criteria_crashed_flags_the_result_degraded() -> None:
 
         return _Agent()
 
-    mods_using_legacy = ["extract", "gaps", "consolidate", "synth"]
+    mods_using_legacy = ["checklist.extract", "gaps", "consolidate", "synth"]
     with ExitStack() as stack:
         for m in mods_using_legacy:
             stack.enter_context(

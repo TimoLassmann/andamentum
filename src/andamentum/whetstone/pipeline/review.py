@@ -31,9 +31,9 @@ from andamentum.core.models import resolve_model
 from andamentum.core.text_match import find_span, normalize_for_match
 
 from .criteria import Criterion
-from .digest import citations_line
-from .locate import anchor_span
-from .model import DocumentModel, Severity, Span
+from .checklist.digest import citations_line
+from .checklist.locate import anchor_span
+from .checklist.model import DocumentModel, Severity, Span
 from .prompt_blocks import (
     ACTIONABILITY_BAR,
     FIX_FIELD,
@@ -50,7 +50,7 @@ from .prompt_blocks import (
     claims_block,
     sections_block,
 )
-from .tools import DocDeps, read_section, search_paper
+from .checklist.tools import DocDeps, read_section, search_paper
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")
 

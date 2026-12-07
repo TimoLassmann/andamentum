@@ -31,13 +31,14 @@ from ..schemas import (
 )
 from .consolidate import consolidate
 from .criteria import Criterion, criterion_set_for
-from .editor import DEFAULT_EDITOR_CRITERIA, Declined, run_editor, to_editor_finding
-from .extract import build_claims
-from .digest import build_document_model, read_citations
+from .editor import DEFAULT_EDITOR_CRITERIA, Declined, run_editor
+from .checklist.extract import build_claims
+from .checklist.digest import build_document_model, read_citations
 from .gaps import gap_loop
 from .recheck_question import RecheckShadow
 from .gate import gate_and_aggregate
-from .model import Claim, DocumentModel, Section
+from .checklist.model import Claim, DocumentModel
+from .model import Section
 from .novelty import (
     NoveltyEvidence,
     NoveltyTarget,
@@ -48,7 +49,13 @@ from .novelty import (
 )
 from .review import Finding, run_criteria, verify_findings
 from .sectionize import sectionize
-from .synth import StructuredReview, critique_and_revise, synthesise, to_review_result
+from .synth import (
+    StructuredReview,
+    _to_wfinding,
+    critique_and_revise,
+    synthesise,
+    to_review_result,
+)
 
 if TYPE_CHECKING:
     from andamentum.core.decisions import DecisionModel
@@ -133,6 +140,8 @@ class ReviewState:
     declined_findings: list[Declined] = field(default_factory=list)
     novelty_targets: list[NoveltyTarget] = field(default_factory=list)
     novelty_evidence: list[NoveltyEvidence] = field(default_factory=list)
+    # What the novelty check found, already in the public type.
+    novelty_findings: list[PublicFinding] = field(default_factory=list)
 
 
 @dataclass
@@ -300,7 +309,7 @@ class JudgeNovelty(BaseNode[ReviewState, ReviewDeps, ReviewResult]):
                     f"({ev.error[:200]})"
                 )
         verdicts = judge_novelty(ctx.state.novelty_evidence)
-        ctx.state.findings.extend(verdicts_to_findings(verdicts))
+        ctx.state.novelty_findings = verdicts_to_findings(verdicts)
         return Gate()
 
 
@@ -349,6 +358,8 @@ class EditSections(BaseNode[ReviewState, ReviewDeps, ReviewResult]):
     async def run(self, ctx: GraphRunContext[ReviewState, ReviewDeps]) -> "Finalize":
         if not ctx.deps.editor_enabled:
             return Finalize()
+        model = ctx.state.document_model
+        assert model is not None or not ctx.state.findings
         ctx.state.edits, ctx.state.declined_findings = await run_editor(
             ctx.state.sections,
             criteria=ctx.deps.editor_criteria,
@@ -357,12 +368,9 @@ class EditSections(BaseNode[ReviewState, ReviewDeps, ReviewResult]):
             # answers the review rather than guessing at prose in parallel
             # with it. This is the whole point of running the editor last.
             findings=[
-                *ctx.state.findings,
-                *(
-                    f
-                    for f in map(to_editor_finding, ctx.deps.extra_findings)
-                    if f is not None
-                ),
+                *(_to_wfinding(f, model) for f in ctx.state.findings if model is not None),
+                *ctx.deps.extra_findings,
+                *ctx.state.novelty_findings,
             ],
             brief=ctx.deps.brief,
         )
@@ -413,7 +421,11 @@ class Finalize(BaseNode[ReviewState, ReviewDeps, ReviewResult]):
         # that function assembles, and every other caller of it would have to
         # learn a parameter it has nothing to say about.
         result.reviewer_header = ctx.deps.reviewer_header
-        result.findings = [*result.findings, *ctx.deps.extra_findings]
+        result.findings = [
+            *result.findings,
+            *ctx.state.novelty_findings,
+            *ctx.deps.extra_findings,
+        ]
         return End(result)
 
 

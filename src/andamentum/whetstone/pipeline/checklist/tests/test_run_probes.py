@@ -33,7 +33,8 @@ from andamentum.whetstone.pipeline.checklist.run_probes import (
     run_probe,
     run_probes,
 )
-from andamentum.whetstone.pipeline.model import DocumentModel, Section
+from andamentum.whetstone.pipeline.model import Section
+from andamentum.whetstone.pipeline.checklist.model import DocumentModel
 
 _AGENT_FACTORY = "andamentum.whetstone.pipeline.checklist.run_probes._build_agent"
 

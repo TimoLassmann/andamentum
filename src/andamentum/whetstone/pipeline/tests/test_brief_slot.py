@@ -29,7 +29,7 @@ import pytest
 from andamentum.whetstone.pipeline.checklist.bank import probe_bank_for
 from andamentum.whetstone.pipeline.checklist.run_probes import _build_prompt
 from andamentum.whetstone.pipeline.criteria import criterion_set_for
-from andamentum.whetstone.pipeline.digest import build_document_model
+from andamentum.whetstone.pipeline.checklist.digest import build_document_model
 from andamentum.whetstone.pipeline.editor import EditorOutput, _run_editor_on_section
 from andamentum.whetstone.pipeline.model import Section
 from andamentum.whetstone.pipeline.prompt_blocks import brief_block

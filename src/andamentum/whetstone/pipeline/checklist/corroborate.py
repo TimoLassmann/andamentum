@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import logging
 
-from ..model import Span
+from .model import Span
 from .probes import ProbeFinding
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")

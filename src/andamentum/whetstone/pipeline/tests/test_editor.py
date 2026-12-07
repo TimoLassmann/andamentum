@@ -16,8 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
-from andamentum.whetstone.pipeline.model import Span
-from andamentum.whetstone.pipeline.review import Finding, Severity
+from andamentum.whetstone.schemas import Finding, Quote
 from pydantic_ai import ModelRetry
 
 from andamentum.whetstone.pipeline.editor import (
@@ -412,16 +411,17 @@ def _finding(
     end: int,
     *,
     criterion: str = "Story",
-    severity: Severity = "major",
+    severity: str = "major",
     issue: str = "the claim is unsupported",
     quote: str = "q",
 ):
     return Finding(
-        criterion=criterion,
-        issue=issue,
-        quote=quote,
-        severity=severity,
-        span=Span(section_id=section_id, start=start, end=end),
+        title=issue[:40],
+        severity=severity,  # type: ignore[arg-type]
+        confidence="medium",
+        rationale=issue,
+        category=criterion,
+        quotes=[Quote(section_id=section_id, char_start=start, char_end=end, text=quote)],
     )
 
 
@@ -473,7 +473,11 @@ async def test_a_finding_with_no_span_is_never_sent() -> None:
     """It names something missing, or the document as a whole. Inviting a
     rewrite for it is inviting invention."""
     homeless = Finding(
-        criterion="Story", issue="the limitations are never stated", quote="", span=None
+        title="Limitations",
+        severity="major",
+        confidence="medium",
+        rationale="the limitations are never stated",
+        category="Story",
     )
     _edits, declined, fake = await _run(
         [EditorOutput(edits=[])], [homeless], sections=[SECTIONS[0]]

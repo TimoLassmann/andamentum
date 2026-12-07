@@ -6,8 +6,8 @@ section-by-section lens reads. Only extraction is per-section; everything else
 reasons over the model. Every LLM-emitted span is string-match-verified against
 the source (the `locate` primitive), so hallucinations cannot survive.
 
-Three graphs live here, one per mode: `graph.py` (the criterion cascade —
-`review_document` / `run_review`), `panel/` (N simulated expert reviews +
+Three graphs live here, one per mode: `graph.py` (the old criterion cascade —
+`run_review`; the review itself is :mod:`..review`), `panel/` (N simulated expert reviews +
 a synthesis — `run_panel`) and `checklist/` (a fixed bank of quota-driven
 `Probe`s + a deterministic coverage table — `checklist_document` /
 `run_checklist`). All three open with the same deterministic `sectionize`
@@ -21,7 +21,7 @@ which is why each mode is a separate graph rather than a flag on one.
 from .checklist import Probe, checklist_document, probe_bank_for, run_checklist
 from .criteria import Criterion, criterion_set_for
 from .extract_criteria import extract_criteria_from_guidelines
-from .graph import review_document, run_review
+from .graph import run_review
 from .reviewers import (
     DEFAULT_PROFILE_NAME,
     PROFILES,
@@ -35,7 +35,6 @@ __all__ = [
     "Criterion",
     "criterion_set_for",
     "extract_criteria_from_guidelines",
-    "review_document",
     "run_review",
     "PROFILES",
     "DEFAULT_PROFILE_NAME",

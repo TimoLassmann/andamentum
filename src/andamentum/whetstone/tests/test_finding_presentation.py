@@ -23,7 +23,7 @@ from andamentum.whetstone.schemas import (
     ReviewResult,
     SectionCard,
 )
-from andamentum.whetstone.pipeline.model import Span
+from andamentum.whetstone.pipeline.checklist.model import Span
 from andamentum.whetstone.pipeline.review import Finding as RawFinding
 from andamentum.whetstone.pipeline.synth import _to_wfinding, synopsis_of
 

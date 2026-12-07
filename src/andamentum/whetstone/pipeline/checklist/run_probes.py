@@ -49,7 +49,7 @@ from andamentum.core.agents import structured_output
 from andamentum.core.models import resolve_model
 
 from .._metrics import bump_from_result
-from ..model import DocumentModel, Severity
+from .model import DocumentModel, Severity
 from ..prompt_blocks import (
     ACTIONABILITY_BAR,
     FIX_FIELD,
@@ -63,7 +63,7 @@ from ..prompt_blocks import (
     claims_block,
     sections_block,
 )
-from ..tools import DocDeps, read_section, search_paper
+from .tools import DocDeps, read_section, search_paper
 from .probes import Probe, ProbeFinding, ProbeShape, normalise_tag
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")

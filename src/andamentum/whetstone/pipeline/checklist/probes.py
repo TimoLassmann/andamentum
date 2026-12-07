@@ -32,7 +32,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from ..model import Severity, Span
+from .model import Severity, Span
 
 ProbeShape = Literal["presence", "absence"]
 

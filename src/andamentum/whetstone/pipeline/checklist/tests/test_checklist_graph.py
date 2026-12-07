@@ -34,7 +34,7 @@ from andamentum.whetstone.pipeline.checklist.run_probes import (
     _PresenceFinding,
     _PresenceFindings,
 )
-from andamentum.whetstone.pipeline.extract import _ClaimSpans, _Requote
+from andamentum.whetstone.pipeline.checklist.extract import _ClaimSpans, _Requote
 from andamentum.whetstone.pipeline.sectionize import sectionize
 
 _AGENT_FACTORY = "andamentum.whetstone.pipeline.checklist.run_probes._build_agent"
@@ -122,12 +122,12 @@ async def _run(
     with ExitStack() as stack:
         stack.enter_context(
             patch(
-                "andamentum.whetstone.pipeline.extract.build_pydantic_ai_agent",
+                "andamentum.whetstone.pipeline.checklist.extract.build_pydantic_ai_agent",
                 new=_extract_router,
             )
         )
         stack.enter_context(
-            patch("andamentum.whetstone.pipeline.extract.resolve_model", new=lambda x: None)
+            patch("andamentum.whetstone.pipeline.checklist.extract.resolve_model", new=lambda x: None)
         )
         stack.enter_context(patch(_AGENT_FACTORY, new=_probe_agents(responder)))
         return await run_checklist(source, model="stub", probes=probes)

@@ -111,6 +111,7 @@ class ReviewBody(_Body):
     note: str = Field(min_length=1)  # markdown text, never a path
     model: str = Field(min_length=1)
     reviewer: str | None = None
+    depth: Literal["quick", "standard", "deep"] = "standard"
 
 
 class AcceptBody(_Body):
@@ -434,7 +435,9 @@ async def _review(body: ReviewBody) -> Any:
         raise Refused(422, str(exc)) from exc
     document = ReviewedDocument.from_markdown(body.note)
     try:
-        result = await review_document(document, model=body.model, reviewer=profile)
+        result = await review_document(
+            document, model=body.model, reviewer=profile, depth=body.depth
+        )
     except ConfidentialityMarkerError as exc:
         raise Refused(422, str(exc)) from exc
     finally:

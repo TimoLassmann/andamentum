@@ -18,8 +18,9 @@ Public API:
     edit_findings(sections, findings, *, model, criteria) — one pass over
                                        several reviewers' findings
 
-Off by default. Wired into the graph via the optional ``editor=True``
-kwarg on :func:`run_review`.
+It reads the public findings of a review, each routed by the document quote it
+carries. Wired into :func:`~andamentum.whetstone.review_document` through its
+``editor`` argument.
 """
 
 from __future__ import annotations
@@ -35,14 +36,11 @@ from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 
 from andamentum.core.agents import AgentDefinition, build_pydantic_ai_agent
 from andamentum.core.models import resolve_model
-from andamentum.core.text_match import fold_typography, plain_print_forms
+from andamentum.core.text_match import find_span, fold_typography, plain_print_forms
 
-from ..schemas import Edit
-from ..schemas import Finding as WFinding
-from .locate import locate
-from .model import Section, Span
+from ..schemas import Edit, Finding, Quote, document_quotes
+from .model import Section
 from .prompt_blocks import brief_block, title_from
-from .review import Finding
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")
 
@@ -319,7 +317,7 @@ def make_edit_validator(
                 )
                 continue
             key = (prop.addresses, prop.original_text)
-            if key in locked or locate(prop.original_text, section_text) is not None:
+            if key in locked or find_span(prop.original_text, section_text, fuzzy="off") is not None:
                 locked.setdefault(key, prop)
                 continue
             problems.append(
@@ -392,17 +390,42 @@ class Declined:
     finding_id: str = ""  # the id of the finding declined, for the renderers
 
 
+def _anchor(finding: Finding) -> Quote | None:
+    """The document quote a finding is routed by, or ``None`` when it quotes
+    no words of the document (a finding about a source, or about something
+    missing)."""
+    quotes = document_quotes(finding)
+    return quotes[0] if quotes else None
+
+
+def _issue(finding: Finding) -> str:
+    """The finding's problem statement, as the editor reads it.
+
+    The reviewer's identity is written into it, because the editor reads
+    several reviewers' findings in one list and "two reviewers said this" and
+    "one reviewer said this twice" should not look alike.
+    """
+    if finding.perspective:
+        return f"[{finding.perspective}] {finding.rationale}"
+    return finding.rationale
+
+
+def _criterion(finding: Finding) -> str:
+    return finding.category or finding.title
+
+
 def _passage(finding: Finding, section: Section) -> str:
     """The document's own words for what a finding points at.
 
-    Falls back to the stored quote only when the finding has no span — which
-    in review mode means it is document-level, and there is no passage.
+    Taken from the section by the quote's offsets, not from the quote's text:
+    the quote is what the reviewer typed, a lossy copy of the text it points at
+    (a dropped ``**``, a collapsed line break), and the offsets are the address.
     """
-    span = finding.span
-    if span is None:
-        return finding.quote
-    start = span.start - section.start
-    end = span.end - section.start
+    quote = _anchor(finding)
+    if quote is None:
+        return ""
+    start = quote.char_start - section.start
+    end = quote.char_end - section.start
     if 0 <= start < end <= len(section.text):
         return section.text[start:end]
     # A span outside the section it was routed to is a bug upstream, not
@@ -410,13 +433,13 @@ def _passage(finding: Finding, section: Section) -> str:
     logger.warning(
         "[editor] finding span %d-%d falls outside section %s (%d-%d); "
         "showing the reviewer's quote instead",
-        span.start,
-        span.end,
+        quote.char_start,
+        quote.char_end,
         section.id,
         section.start,
         section.end,
     )
-    return finding.quote
+    return quote.text
 
 
 async def _run_editor_on_section(
@@ -456,7 +479,9 @@ async def _run_editor_on_section(
 
     # In document order, so two findings on one sentence are adjacent in the
     # list and the agent can see that it must answer them with one rewrite.
-    ordered = sorted(findings, key=lambda f: f.span.start if f.span else 0)
+    ordered = sorted(
+        findings, key=lambda f: quote.char_start if (quote := _anchor(f)) else 0
+    )
     if ordered:
         # The passage comes from the SECTION, not from `finding.quote`. The
         # quote is the reviewer's transcription and is a lossy copy of what it
@@ -467,7 +492,7 @@ async def _run_editor_on_section(
         # Showing the transcription invites the editor to echo it back and
         # rewrite text the document does not contain.
         listed = "\n".join(
-            f"{number}. [{finding.criterion}/{finding.severity}] {finding.issue}"
+            f"{number}. [{_criterion(finding)}/{finding.severity}] {_issue(finding)}"
             + (f" Suggested fix: {finding.fix}" if finding.fix else "")
             + f'\n   concerning: "{_passage(finding, section)}"'
             for number, finding in enumerate(ordered, start=1)
@@ -560,16 +585,16 @@ async def _run_editor_on_section(
                 declined.append(
                     Declined(
                         section_id=section.id,
-                        criterion=addressed.criterion,
-                        issue=addressed.issue,
+                        criterion=_criterion(addressed),
+                        issue=_issue(addressed),
                         why=prop.why or prop.rationale or "no reason given",
                         finding_id=addressed.id,
                     )
                 )
             continue
 
-        span = locate(prop.original_text, section.text)
-        if span is None:
+        match = find_span(prop.original_text, section.text, fuzzy="off")
+        if match is None:
             logger.debug(
                 "[editor] dropped unanchored edit in %s: %r",
                 section.id,
@@ -581,15 +606,15 @@ async def _run_editor_on_section(
                 declined.append(
                     Declined(
                         section_id=section.id,
-                        criterion=addressed.criterion,
-                        issue=addressed.issue,
+                        criterion=_criterion(addressed),
+                        issue=_issue(addressed),
                         why="the proposed rewrite did not quote the document verbatim",
                         finding_id=addressed.id,
                     )
                 )
             continue
 
-        start, end = span
+        start, end = match.start, match.end
         original_text = section.text[start:end]
         # New text loses the print forms a model types and an author does not
         # (non-breaking hyphens, no-break spaces), so every renderer and
@@ -607,8 +632,8 @@ async def _run_editor_on_section(
                 declined.append(
                     Declined(
                         section_id=section.id,
-                        criterion=addressed.criterion,
-                        issue=addressed.issue,
+                        criterion=_criterion(addressed),
+                        issue=_issue(addressed),
                         why="the proposed rewrite changed no words",
                         finding_id=addressed.id,
                     )
@@ -646,8 +671,8 @@ async def _run_editor_on_section(
             declined.append(
                 Declined(
                     section_id=section.id,
-                    criterion=finding.criterion,
-                    issue=finding.issue,
+                    criterion=_criterion(finding),
+                    issue=_issue(finding),
                     why="the editor did not respond to this finding",
                     finding_id=finding.id,
                 )
@@ -683,8 +708,12 @@ async def run_editor(
 
     Findings are routed to the section their span falls in, so each call sees
     the problems raised about the text in front of it and nothing else. A
-    finding with no span is never sent: it names something missing, or the
-    document as a whole, and inviting a rewrite for it is inviting invention.
+    finding with no quote of the document is never sent: it names something
+    missing, a source, or the document as a whole, and inviting a rewrite for
+    it is inviting invention. A finding from the reference lookup
+    (``source="lookup"``) is not sent either: its fix rests on a record the
+    editor never sees (the right DOI, author or year), and the comment asks the
+    author to check the entry first, so a rewrite would be a guess.
 
     *brief* is the active reviewer profile's stance, passed unchanged to every
     section's call.
@@ -695,14 +724,15 @@ async def run_editor(
     by_section: dict[str, list[Finding]] = {}
     unanchored = 0
     for finding in findings or []:
-        if finding.span is None:
+        quote = _anchor(finding)
+        if quote is None or finding.source == "lookup":
             unanchored += 1
             continue
-        by_section.setdefault(finding.span.section_id, []).append(finding)
+        by_section.setdefault(quote.section_id, []).append(finding)
     if unanchored:
         logger.info(
-            "[editor] %d finding(s) not sent to the editor — they have no "
-            "span, so there is no passage to rewrite",
+            "[editor] %d finding(s) not sent to the editor — they quote no "
+            "words of the document, so there is no passage to rewrite",
             unanchored,
         )
 
@@ -779,54 +809,9 @@ def _disagreement_brief(disagreements: list[str]) -> str:
     )
 
 
-def to_editor_finding(finding: WFinding) -> Finding | None:
-    """A rendered finding back into the shape the editor reads.
-
-    The public :class:`~andamentum.whetstone.schemas.Finding` is what a round
-    of review returns; the editor reads the pipeline's own
-    :class:`~.review.Finding`. The mapping is the inverse of
-    :func:`~.synth._to_wfinding` — criterion from the category, headline from
-    the title, issue from the rationale, span from the first quote — and it
-    loses nothing the editor uses. The id is carried across, so the edits it
-    produces link back to the finding the reader sees. A finding with no quote
-    names something missing or the document as a whole, and
-    :func:`run_editor` would not send it to any section, so it is dropped here
-    with the same reasoning.
-
-    The reviewer's identity is written into the issue, because the editor
-    reads several reviewers' findings in one list and "two reviewers said
-    this" and "one reviewer said this twice" should not look alike.
-
-    A finding from the reference lookup (``source="lookup"``) is dropped too:
-    its fix rests on a record the editor never sees (the right DOI, author or
-    year), and the comment asks the author to check the entry first, so a
-    rewrite would be a guess. Several lookup problems of one kind are also
-    one finding on the References heading, which there is nothing to rewrite
-    in.
-    """
-    if not finding.quotes or finding.source == "lookup":
-        return None
-    quote = finding.quotes[0]
-    issue = finding.rationale
-    if finding.perspective:
-        issue = f"[{finding.perspective}] {issue}"
-    return Finding(
-        id=finding.id,
-        criterion=finding.category or finding.title,
-        headline=finding.title,
-        issue=issue,
-        fix=finding.fix,
-        quote=quote.text,
-        severity=finding.severity,
-        span=Span(
-            section_id=quote.section_id, start=quote.char_start, end=quote.char_end
-        ),
-    )
-
-
 async def edit_findings(
     sections: list[Section],
-    findings: list[WFinding],
+    findings: list[Finding],
     *,
     model: str,
     criteria: list[str],
@@ -853,14 +838,6 @@ async def edit_findings(
     *disagreements* are the points the reconciliation found the reviewers
     divided on, rendered into the brief as passages not to settle.
     """
-    internal = [f for f in (to_editor_finding(w) for w in findings) if f is not None]
-    skipped = len(findings) - len(internal)
-    if skipped:
-        logger.info(
-            "[editor] %d finding(s) not sent to the editor — they quote no "
-            "passage, so there is nothing to rewrite",
-            skipped,
-        )
     full_brief = "\n\n".join(
         part
         for part in (brief.strip(), _disagreement_brief(disagreements or []))
@@ -870,6 +847,6 @@ async def edit_findings(
         sections,
         criteria=criteria,
         agent_model=model,
-        findings=internal,
+        findings=findings,
         brief=full_brief,
     )

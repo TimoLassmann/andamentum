@@ -29,7 +29,7 @@ from andamentum.whetstone.pipeline.checklist.bank import probe_for
 from andamentum.whetstone.pipeline.checklist.graph import run_checklist
 from andamentum.whetstone.pipeline.checklist.run_probes import _PresenceFindings
 from andamentum.whetstone.pipeline.consolidate import _Consolidation
-from andamentum.whetstone.pipeline.extract import _ClaimSpans, _Requote
+from andamentum.whetstone.pipeline.checklist.extract import _ClaimSpans, _Requote
 from andamentum.whetstone.pipeline.extract_criteria import (
     _ExtractedCriterion,
     _ExtractionResult,
@@ -116,7 +116,7 @@ def _probe_recorder(prompts: list[str]) -> Callable[..., Any]:
 
 async def _review(*, prompts: list[str], **kwargs: Any) -> Any:
     with ExitStack() as stack:
-        for module in ("extract", "extract_criteria", "gaps", "consolidate", "synth"):
+        for module in ("checklist.extract", "extract_criteria", "gaps", "consolidate", "synth"):
             stack.enter_context(
                 patch(
                     f"andamentum.whetstone.pipeline.{module}.build_pydantic_ai_agent",
@@ -142,12 +142,12 @@ async def _checklist(*, prompts: list[str], **kwargs: Any) -> Any:
     with ExitStack() as stack:
         stack.enter_context(
             patch(
-                "andamentum.whetstone.pipeline.extract.build_pydantic_ai_agent",
+                "andamentum.whetstone.pipeline.checklist.extract.build_pydantic_ai_agent",
                 new=_router,
             )
         )
         stack.enter_context(
-            patch("andamentum.whetstone.pipeline.extract.resolve_model", new=lambda _x: None)
+            patch("andamentum.whetstone.pipeline.checklist.extract.resolve_model", new=lambda _x: None)
         )
         stack.enter_context(
             patch(

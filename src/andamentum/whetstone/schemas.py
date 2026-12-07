@@ -119,6 +119,19 @@ class Finding(BaseModel):
         return data
 
 
+def document_quotes(finding: Finding) -> list[Quote]:
+    """The quotes of *finding* that are words of the reviewed document, with a
+    real span. Only these have an address in the document; a quote of a source
+    (``Quote.source`` not empty) is in another text, and its offsets mean
+    nothing here."""
+    return [q for q in finding.quotes if not q.source and q.char_start < q.char_end]
+
+
+def source_quotes(finding: Finding) -> list[Quote]:
+    """The quotes of *finding* that are words of a source, not of the document."""
+    return [q for q in finding.quotes if q.source]
+
+
 class Edit(BaseModel):
     """A concrete proposed rewrite at a specific span in the source.
 

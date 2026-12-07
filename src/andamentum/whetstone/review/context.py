@@ -31,6 +31,7 @@ class ReviewInput:
     sources_text: str
     criteria: list[Criterion]
     max_output_tokens: int
+    brief: str = ""  # the reviewer's stance, at the top of every finding call
     progress: Callable[[str], None] | None = None
     requests: int = 0
     failed: list[str] = field(default_factory=list)  # criteria whose call failed
@@ -85,6 +86,7 @@ def make_input(
     criteria: Sequence[Criterion],
     max_input_chars: int,
     max_output_tokens: int,
+    brief: str,
     progress: Callable[[str], None] | None,
 ) -> ReviewInput:
     pieces, block = split_input(document.text, sources, max_input_chars=max_input_chars)
@@ -96,5 +98,6 @@ def make_input(
         sources_text=block,
         criteria=list(criteria),
         max_output_tokens=max_output_tokens,
+        brief=brief,
         progress=progress,
     )

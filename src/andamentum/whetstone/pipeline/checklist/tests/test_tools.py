@@ -15,8 +15,10 @@ from typing import cast
 import pytest
 from pydantic_ai import ModelRetry, RunContext
 
-from andamentum.whetstone.pipeline.model import DocumentModel, Section
-from andamentum.whetstone.pipeline.tools import (
+from andamentum.whetstone.pipeline.model import Section
+
+from andamentum.whetstone.pipeline.checklist.model import DocumentModel
+from andamentum.whetstone.pipeline.checklist.tools import (
     DocDeps,
     _section_id_at,
     _substring_positions,
@@ -280,7 +282,7 @@ async def test_search_paper_raises_modelretry_on_regex_timeout(
     thread misses the 0-second deadline. The tool surface should fail with
     ``ModelRetry`` rather than ``asyncio.TimeoutError``.
     """
-    monkeypatch.setattr("andamentum.whetstone.pipeline.tools._REGEX_TIMEOUT_S", 0.0)
+    monkeypatch.setattr("andamentum.whetstone.pipeline.checklist.tools._REGEX_TIMEOUT_S", 0.0)
     with pytest.raises(ModelRetry) as exc:
         await search_paper(_ctx(_model()), r"a+b", regex=True)
     assert "timed out" in str(exc.value).lower()

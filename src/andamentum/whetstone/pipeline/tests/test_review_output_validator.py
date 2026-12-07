@@ -24,14 +24,16 @@ from typing import cast
 import pytest
 from pydantic_ai import ModelRetry, RunContext
 
-from andamentum.whetstone.pipeline.model import DocumentModel, Section
+from andamentum.whetstone.pipeline.model import Section
+
+from andamentum.whetstone.pipeline.checklist.model import DocumentModel
 from andamentum.whetstone.pipeline.review import (
     _CriterionFindings,
     _RawFinding,
     make_anchor_validator,
     where_quote_stops,
 )
-from andamentum.whetstone.pipeline.tools import DocDeps
+from andamentum.whetstone.pipeline.checklist.tools import DocDeps
 
 
 def _model() -> DocumentModel:

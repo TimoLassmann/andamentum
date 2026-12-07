@@ -149,7 +149,7 @@ async def test_run_critic_review_mode(tmp_path, monkeypatch):
     assert seen["model"] == "c:m"
     assert seen["document_type"] == "external_communication"
     assert seen["confirm_own_draft"] is True
-    assert seen["editor"] is False and seen["flag_novelty"] is False
+    assert seen["editor"] is False
     assert seen["check_novelty"] is False
     assert seen["reviewer"] is not None and seen["reviewer"].name == "reader"
     assert "[[" not in seen["docx_text"]

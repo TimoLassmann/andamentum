@@ -5,7 +5,7 @@ from __future__ import annotations
 import types
 from unittest.mock import patch
 
-from andamentum.whetstone.pipeline.extract import _ClaimSpans, _Requote, build_claims
+from andamentum.whetstone.pipeline.checklist.extract import _ClaimSpans, _Requote, build_claims
 from andamentum.whetstone.pipeline.model import Section
 
 
@@ -27,7 +27,7 @@ def _fake_agents(*, extract_claims: list[str], requote: str = ""):
 
         return _Agent()
 
-    return patch("andamentum.whetstone.pipeline.extract._agent", new=_factory)
+    return patch("andamentum.whetstone.pipeline.checklist.extract._agent", new=_factory)
 
 
 async def test_verbatim_claim_kept_with_source_text() -> None:

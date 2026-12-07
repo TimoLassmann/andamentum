@@ -109,8 +109,8 @@ def test_judge_novelty_evidence_with_error_skipped() -> None:
 
 
 def test_verdicts_to_findings_maps_severity_into_finding() -> None:
-    """Contradicted claim → v3.review.Finding with criterion='Novelty'
-    and severity matching the verdict."""
+    """Contradicted claim → a public Finding with category 'novelty', no
+    quote and severity matching the verdict."""
     ev = NoveltyEvidence(
         target=_TARGET,
         is_novel=False,
@@ -129,9 +129,10 @@ def test_verdicts_to_findings_maps_severity_into_finding() -> None:
     findings = verdicts_to_findings(verdicts)
     assert len(findings) == 1
     f = findings[0]
-    assert f.criterion == "Novelty"
+    assert f.category == "novelty"
+    assert f.quotes == []
     assert f.severity == "major"
-    assert "Literature search" in f.issue
+    assert "Literature search" in f.rationale
 
 
 # ── Node-level tests (graph wiring) ────────────────────────────────────────
@@ -244,8 +245,8 @@ async def test_run_novelty_searches_skips_when_no_targets() -> None:
 
 
 async def test_judge_novelty_node_extends_findings_list() -> None:
-    """JudgeNovelty appends novelty findings (Finding objects with
-    criterion='Novelty') to state.findings — no displacement of
+    """JudgeNovelty puts the novelty findings (public findings with
+    category 'novelty') in state.novelty_findings — no displacement of
     existing criterion findings."""
     state = ReviewState(source="...")
     state.novelty_evidence = [
@@ -253,8 +254,9 @@ async def test_judge_novelty_node_extends_findings_list() -> None:
     ]
     deps = ReviewDeps(agent_model="stub", check_novelty=True)
     await JudgeNovelty().run(_Ctx(state, deps))
-    assert len(state.findings) == 1
-    assert state.findings[0].criterion == "Novelty"
+    assert state.findings == []
+    assert len(state.novelty_findings) == 1
+    assert state.novelty_findings[0].category == "novelty"
 
 
 async def test_run_novelty_searches_helper_isolates_per_target_failures() -> None:

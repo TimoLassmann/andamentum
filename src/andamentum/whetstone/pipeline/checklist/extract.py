@@ -18,7 +18,8 @@ from andamentum.core.agents import AgentDefinition, build_pydantic_ai_agent
 from andamentum.core.models import resolve_model
 
 from .locate import locate
-from .model import Claim, Section, Span
+from ..model import Section
+from .model import Claim, Span
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")
 
@@ -102,7 +103,7 @@ def _agent(name: str, prompt: str, output_model: type[BaseModel], model: str):
 
 
 async def _extract_section(section: Section, *, model: str) -> list[str]:
-    from ._metrics import bump_from_result
+    from .._metrics import bump_from_result
 
     agent = _agent("extract_claims", _EXTRACT_PROMPT, _ClaimSpans, model)
     result = await agent.run(
@@ -124,7 +125,7 @@ async def _verify(
     while span is None and attempts < _MAX_REQUOTE:
         attempts += 1
         try:
-            from ._metrics import bump_from_result
+            from .._metrics import bump_from_result
 
             agent = _agent("requote", _REQUOTE_PROMPT, _Requote, model)
             res = await agent.run(

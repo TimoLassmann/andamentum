@@ -13,9 +13,9 @@ and explicit cost shape: 1 LLM call (extract) + N deep_research checks
 (one per target, max novelty_target_cap=8 by default) + 0 LLM calls in
 the pure adapter (judge_novelty).
 
-Findings flow into ``state.findings`` as regular ``Finding`` objects
-with ``category="novelty"`` and ``criterion="novelty"``. Renderers,
-Gate, and Synthesise need zero novelty-awareness.
+The findings are public ``whetstone.schemas.Finding`` objects with
+``category="novelty"`` and no quote; the renderers list them in their novelty
+section.
 
 Only contradicted claims (is_novel=False) become findings; silence on
 confirmation is the rule.
@@ -35,8 +35,8 @@ from pydantic_ai import Agent
 from andamentum.core.agents import structured_output
 from andamentum.core.models import resolve_model
 
+from ..schemas import Finding
 from .model import Section
-from .review import Finding
 
 if TYPE_CHECKING:
     from andamentum.deep_research import NoveltyResearch
@@ -355,29 +355,27 @@ def judge_novelty(evidence: list[NoveltyEvidence]) -> list[NoveltyVerdict]:
 
 
 def verdicts_to_findings(verdicts: list[NoveltyVerdict]) -> list[Finding]:
-    """Adapt to ``pipeline.review.Finding`` (the type the rest of the graph
-    works in). The existing ``synth.py:_to_wfinding`` adapter then
-    converts these into the public ``whetstone.schemas.Finding`` shape
-    the renderers consume — no novelty-specific code needs to leak into
-    Gate, Synthesise, or any renderer. Drops is_novel=True verdicts
+    """Adapt verdicts to public findings, category ``novelty``, with no quote.
+
+    The verdict is about external evidence, not about a passage, so the finding
+    has no quote and the renderers list it in their novelty section. The
+    claim's own words are in the rationale. Drops is_novel=True verdicts
     (silence on confirmation)."""
     findings: list[Finding] = []
     for v in verdicts:
         if v.is_novel or v.severity is None:
             continue
-        # `Finding(quote=...)` carries the claim's verbatim text; `span`
-        # stays None (no source-anchor object for novelty findings — the
-        # verdict is about external evidence, not a passage in the
-        # source). The synthetic criterion name "Novelty" routes via the
-        # existing _to_wfinding mapping (category="novelty",
-        # title="Novelty", rationale=issue) without renderer changes.
         findings.append(
             Finding(
-                criterion="Novelty",
-                issue=v.rationale,
-                quote=v.target.claim_text,
+                title=f"Novelty claim: {v.target.short_summary[:80]}",
                 severity=v.severity,
-                span=None,
+                confidence=v.confidence_band,
+                rationale=v.rationale,
+                category="novelty",
+                source="investigate",
+                sections_involved=[v.target.origin_section_id]
+                if v.target.origin_section_id
+                else [],
             )
         )
     return findings

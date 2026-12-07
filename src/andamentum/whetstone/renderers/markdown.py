@@ -53,6 +53,8 @@ from ._finding_text import (
     declined_line,
     editor_answers,
     fix_line,
+    location_title,
+    passages,
     reading_order,
     severity_note,
     summary_body,
@@ -343,22 +345,15 @@ def _render_findings(
         lines.append("")
         for f in group:
             # Per-finding location header, by the section's title.
-            section_id = (
-                f.quotes[0].section_id
-                if f.quotes
-                else (f.sections_involved[0] if f.sections_involved else "")
-            )
-            lines.append(
-                f"#### {section_titles.get(section_id, section_id or 'The document as a whole')}"
-            )
+            lines.append(f"#### {location_title(f, section_titles)}")
             lines.append("")
 
             # Quoted passage — the thing being commented on. Verbatim
-            # span from the source, wrapped in a blockquote so it
-            # visually leads the comment that follows.
-            for q in f.quotes[:1]:
-                preview = q.text.replace("\n", " ").strip()
-                lines.append(f"> {preview}")
+            # span from the document, wrapped in a blockquote so it
+            # visually leads the comment that follows; a quote of a
+            # source is labelled with the source's name.
+            for name, words in passages(f):
+                lines.append(f"> **{name}:** {words}" if name else f"> {words}")
                 lines.append("")
 
             tags = [

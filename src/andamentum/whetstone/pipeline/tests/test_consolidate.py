@@ -6,7 +6,7 @@ import types
 from unittest.mock import patch
 
 from andamentum.whetstone.pipeline.consolidate import _Consolidation, _Group, consolidate
-from andamentum.whetstone.pipeline.model import Span
+from andamentum.whetstone.pipeline.checklist.model import Span
 from andamentum.whetstone.pipeline.review import Finding
 
 

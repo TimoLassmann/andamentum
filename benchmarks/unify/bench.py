@@ -806,18 +806,26 @@ def arm(name: str) -> Callable[[Arm], Arm]:
 
 @arm("old")
 async def arm_old(path: Path, sources: dict[str, str], *, model: str) -> dict[str, Any]:
-    """Today's ``whetstone.review_document`` with the editor off. It takes no sources.
+    """The old reviewer (``whetstone.run_review``, the criterion cascade) with the editor off.
 
-    The new reviewer makes no edits, so the old one makes none either and the
-    bar compares requests and seconds of the review alone. ``confirm_own_draft``
-    is set because these are other people's papers, and the reviewer refuses
-    text that looks like review material.
+    It takes no sources. The new reviewer makes no edits, so the old one makes none
+    either and the bar compares requests and seconds of the review alone.
+    ``confirm_own_draft`` is set because these are other people's papers, and the
+    reviewer refuses text that looks like review material. ``whetstone.review_document``
+    is the new reviewer since stage 5a; the old one is reached through ``run_review``
+    until it is deleted.
     """
-    from andamentum.whetstone import review_document
+    from andamentum.whetstone import open_source, run_review
 
-    result = await review_document(
-        str(path), model=model, confirm_own_draft=True, editor=False
-    )
+    document = await open_source(str(path))
+    try:
+        result = await run_review(
+            document.text, model=model, sections=document.sections,
+            confidentiality_text=document.confidentiality_text,
+            confirm_own_draft=True, editor=False,
+        )  # fmt: skip
+    finally:
+        document.cleanup()
     seen: dict[str, Any] = {f.id: f for f in [*result.findings, *result.deterministic_findings]}
     findings = [
         {"title": f.title, "severity": f.severity, "source": f.source,

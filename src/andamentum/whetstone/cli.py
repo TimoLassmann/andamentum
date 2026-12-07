@@ -64,6 +64,8 @@ if TYPE_CHECKING:
     from andamentum.core.decisions import DecisionModel
     from andamentum.deep_research import NoveltyResearch
 
+    from .sources import Source
+
 _LOGGER_NAME = "andamentum.whetstone"
 
 # Exit codes (docs/interface.md).
@@ -88,9 +90,12 @@ first argument is a file):
   review      "help me improve this draft" — the default, and most of
               what you need in one run: findings as comments, rewrites
               as tracked changes, the reference check, and a list of
-              what the draft claims as new. --no-editor and
-              --no-references turn parts off; --offline keeps the run
-              off the network.
+              what the draft claims as new (with --check-novelty).
+              --no-editor and --no-references turn parts off;
+              --offline keeps the run off the network; --depth sets how
+              hard it looks; --source adds the files the draft was
+              written from, so numbers and claims are checked against
+              them.
   revise      "revise it until this holds" — review, edit and review
               again until a condition holds: one you state (--until) or
               a fixed check coming back clean (--until-clean).
@@ -235,10 +240,9 @@ EXAMPLES
     andamentum-whetstone review draft.md --model anthropic:claude-haiku-4-5 \\
         --reviewer methods --brief @guidelines.md -o review.md
 
-    # The same review, and a local decision model's answers to the recheck
-    # question recorded beside the model's own (it decides nothing)
+    # Check the draft against the table it was written from, looking harder
     andamentum-whetstone review draft.md --model anthropic:claude-haiku-4-5 \\
-        --decision-model nimble:9b --decision-record recheck.jsonl -o review.md
+        --source results.csv --depth deep -o review.md
 """
 
 _CHECKLIST_EPILOG = """\
@@ -283,6 +287,10 @@ EXAMPLES
 _SUPPORTED_OUT_EXTENSIONS = {".md", ".html", ".docx"}
 
 _UNTIL_CLEAN_CHOICES: tuple[str, ...] = ("structure", "citations", "figures")
+
+# The values of ``review.Depth``, written out here so that ``--help`` loads no
+# model library; a test holds the two lists equal.
+_DEPTH_CHOICES: tuple[str, ...] = ("quick", "standard", "deep")
 
 _COMMANDS: tuple[str, ...] = (
     "review",
@@ -547,20 +555,25 @@ def build_parser() -> argparse.ArgumentParser:
     review.set_defaults(mode="review")
     _add_run_flags(review)
     _add_typed_flags(review)
-    _group(review, "model").add_argument(
-        "--decision-record",
-        type=Path,
-        default=None,
-        metavar="FILE",
-        help=(
-            "Needs --decision-model. Measure the decision model on the "
-            "review's recheck question, without letting it decide: for every "
-            "finding the gap loop rechecks, its answer is appended to FILE "
-            "(one JSON line) beside the --model verdict; findings no recheck "
-            "covered are recorded alone, marked unpaired. The review is "
-            "identical with and without the flag and makes no extra "
-            "--model call. A decision-model failure stops the run."
-        ),
+    _group(review, "what to check").add_argument(
+        "--depth",
+        choices=_DEPTH_CHOICES,
+        default="standard",
+        help="How hard the review looks. 'quick': one call for all criteria. "
+        "'standard' (default): one call per criterion, each reading the whole "
+        "draft and every --source. 'deep': also gap rounds (until one finds "
+        "nothing new) and one call per finding that checks it against the text.",
+    )
+    _group(review, "what to check").add_argument(
+        "--source",
+        action="append",
+        default=[],
+        metavar="FILE_OR_URL",
+        help="A file or web address the draft was written from: a results table, "
+        "notes, a brief. Repeat for several. Every call reads all of them, and a "
+        "finding may quote one; a finding about a source appears in the report "
+        "with the source's name. An unreadable one exits 3; a web address is "
+        "refused with --offline.",
     )
     _add_brief_flag(review)
     checks = _group(review, "what to check")
@@ -585,18 +598,16 @@ def build_parser() -> argparse.ArgumentParser:
     checks.add_argument(
         "--check-novelty",
         action="store_true",
-        help="VERIFY the novelty claims against the literature, by searching "
-        "the scholarly sources (OpenAlex, Europe PMC, arXiv) and judging what "
-        "they report with the review model; a claim the search cannot settle "
-        "is reported as not assessed, never guessed. Every review already LISTS what the draft claims as new — "
-        "that costs one call to the model already reading your draft and "
-        "discloses nothing further. This flag takes those sentences and sends "
-        "them to a search engine, so it is off by default: an unpublished "
-        "manuscript should not reach a third party without you deciding it "
-        "should. Adds one search and one judge call per finding read, for each "
-        "claim found, over at most 8 claims. With a list of reviewers this runs once, before the "
-        "second reviewer starts — never once per reviewer. Refused with "
-        "--offline.",
+        help="List what the draft claims as new and VERIFY those claims against "
+        "the literature, by searching the scholarly sources (OpenAlex, Europe "
+        "PMC, arXiv) and judging what they report with the review model; a "
+        "claim the search cannot settle is reported as not assessed, never "
+        "guessed. This sends those sentences to a search engine, so it is off "
+        "by default: an unpublished manuscript should not reach a third party "
+        "without you deciding it should. Adds one extraction call, then one "
+        "search and one judge call per claim, over at most 8 claims. With a "
+        "list of reviewers this runs once, with the first reviewer — never once "
+        "per reviewer. Refused with --offline.",
     )
 
     # ── revise ─────────────────────────────────────────────────────────
@@ -813,33 +824,13 @@ def _validate_decision_args(args: argparse.Namespace) -> None:
     The decision model answers only the document-type question, which only
     review, revise and checklist ask, and only under ``--document-type auto``.
     """
-    record = getattr(args, "decision_record", None)
-    if record is not None:
-        if args.decision_model is None:
-            _die(
-                _EXIT_USAGE,
-                "--decision-record records a decision model's answers; "
-                "pass --decision-model with it.",
-            )
-        if record.is_dir() or not record.parent.is_dir():
-            _die(
-                _EXIT_USAGE,
-                f"--decision-record {record} cannot be written: it must be "
-                "a file in an existing folder.",
-            )
     if args.decision_model is None:
         return
-    if args.document_type != "auto" and record is None:
-        remedy = (
-            "Drop one, or add --decision-record to measure it on the "
-            "recheck question."
-            if args.mode == "review"
-            else "Drop one."
-        )
+    if args.document_type != "auto":
         _die(
             _EXIT_USAGE,
             "--decision-model answers the document-type question, which "
-            f"--document-type {args.document_type} already settles. {remedy}",
+            f"--document-type {args.document_type} already settles. Drop one.",
         )
 
 
@@ -858,6 +849,13 @@ def _validate_offline_args(args: argparse.Namespace) -> None:
             _EXIT_USAGE,
             f"--offline rules out fetching {args.input}; save it as a file first",
         )
+    for source in getattr(args, "source", []):
+        if source.startswith(("http://", "https://")):
+            _die(
+                _EXIT_USAGE,
+                f"--offline rules out fetching the source {source}; save it as "
+                "a file first",
+            )
     if getattr(args, "check_novelty", False):
         _die(
             _EXIT_USAGE,
@@ -1236,11 +1234,6 @@ async def _check_references(
     from .references_check import check_open_document
 
     lookup = not args.offline
-    # An explicit --document-type leaves the decision model no live job: it is
-    # only measured (--decision-record), and a measured model decides nothing,
-    # so the reference check must not use it.
-    if args.document_type != "auto":
-        decision_model = None
     console.print(
         "[dim]reference check"
         + (" with the Crossref lookup" if lookup else ", offline")
@@ -1484,6 +1477,14 @@ async def _run(args: argparse.Namespace, console: Console) -> int:
     # A non-.docx source left a generated baseline on disk, and it is this
     # function's to remove — including when the review crashes, which is when
     # the file is least likely to be noticed.
+    sources = []
+    if args.mode == "review":
+        try:
+            sources = await _read_sources(args.source)
+        except Exception as exc:
+            document.cleanup()
+            _die(_EXIT_INPUT, f"could not read source: {exc}")
+
     from andamentum.core.decisions import DecisionModel, DecisionModelUnavailable
 
     decision_model = None
@@ -1495,7 +1496,7 @@ async def _run(args: argparse.Namespace, console: Console) -> int:
             _die(_EXIT_USAGE, str(exc))
     try:
         return await _review_and_write(
-            args, console, document, decision_model=decision_model
+            args, console, document, sources=sources, decision_model=decision_model
         )
     finally:
         document.cleanup()
@@ -1522,21 +1523,43 @@ def _novelty_research(args: argparse.Namespace) -> NoveltyResearch | None:
     )
 
 
+async def _read_sources(values: list[str]) -> list[Source]:
+    """The ``--source`` files and web addresses, read through harvest.
+
+    Each is named by the value as given. A failure names the source and stops
+    the run before any model call.
+    """
+    from andamentum.harvest import extract
+
+    from .sources import Source
+
+    sources: list[Source] = []
+    for value in values:
+        try:
+            text = await extract(value)
+        except Exception as exc:
+            raise ValueError(f"{value}: {exc}") from exc
+        sources.append(Source(name=value, text=text))
+    return sources
+
+
 async def _review_and_write(
     args: argparse.Namespace,
     console: Console,
     document,
     *,
+    sources: list[Source] | None = None,
     decision_model: DecisionModel | None = None,
 ) -> int:
     """Run the requested pipeline over *document* and write every output.
 
-    *decision_model* is the opened ``--decision-model`` handle (the caller
-    closes it), or None. Returns the exit code (see :func:`_run`).
+    *sources* are the ``--source`` texts of a review. *decision_model* is the
+    opened ``--decision-model`` handle (the caller closes it), or None. Returns
+    the exit code (see :func:`_run`).
     """
     novelty_research = _novelty_research(args)
     from .renderers import render_docx, render_html, render_markdown
-    from .pipeline import review_document
+    from .review import review_document
     from .pipeline.checklist import checklist_document
     from .pipeline.panel import run_panel
     from .pipeline.reviewers import PROFILES
@@ -1704,15 +1727,15 @@ async def _review_and_write(
                     # over one abstract, each rewriting the last one's
                     # insertions.
                     editor=args.editor and not final_editor,
-                    # Only the first reviewer lists the novelty claims,
-                    # and only the first can verify them. The draft's
-                    # assertions do not change because a second reviewer
-                    # read it, so the later rounds neither pay the flag
-                    # call nor put another copy of the same list in the
-                    # document.
+                    # Only the first reviewer lists the novelty claims and
+                    # verifies them. The draft's assertions do not change
+                    # because a second reviewer read it, so the later rounds
+                    # neither pay the extraction call nor put another copy of
+                    # the same list in the document.
                     check_novelty=args.check_novelty and index == 0,
-                    flag_novelty=index == 0,
                     novelty_research=novelty_research if index == 0 else None,
+                    sources=sources or (),
+                    depth=args.depth,
                     # The profile is resolved inside the pipeline, not
                     # here: the document type it resolves against is
                     # only known once the classifier has run, and
@@ -1723,10 +1746,9 @@ async def _review_and_write(
                     extra_findings=(
                         references.findings
                         if references is not None and single
-                        else None
+                        else ()
                     ),
                     decision_model=decision_model,
-                    decision_record=getattr(args, "decision_record", None),
                 )
                 reviews.append((profile.identity, result))
             result = reviews[-1][1]
@@ -1893,7 +1915,7 @@ def _log_run_config(console: Console, args: argparse.Namespace) -> None:
                 "round cap:", str(RevisionSpec.model_fields["max_rounds"].default)
             )
         else:
-            table.add_row("pipeline:", "review (criterion cascade + gap loop)")
+            table.add_row("pipeline:", f"review ({args.depth})")
         if args.brief:
             brief_preview = (
                 f"@{args.brief[1:]}"

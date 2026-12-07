@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from andamentum.core.agents import AgentDefinition, build_pydantic_ai_agent
 from andamentum.core.models import resolve_model
 
-from .model import DocumentModel
+from .checklist.model import DocumentModel
 from .prompt_blocks import (
     ACTIONABILITY_BAR,
     FIX_FIELD,

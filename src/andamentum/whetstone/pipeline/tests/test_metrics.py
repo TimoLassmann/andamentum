@@ -143,13 +143,8 @@ async def test_to_review_result_passes_through_metrics() -> None:
     """The to_review_result adapter must populate ReviewMetrics.llm_calls
     and .reflection_rounds_used from its new kwargs — the gap in this
     glue was the original 2026-05-26 bug."""
-    from andamentum.whetstone.pipeline.model import (
-        Claim,
-        DocumentModel,
-        Section,
-        SectionGist,
-        Span,
-    )
+    from andamentum.whetstone.pipeline.model import Section
+    from andamentum.whetstone.pipeline.checklist.model import Claim, DocumentModel, SectionGist, Span
     from andamentum.whetstone.pipeline.synth import StructuredReview, to_review_result
 
     sections = [Section(id="s1", title="Intro", text="Hello", start=0, end=5)]

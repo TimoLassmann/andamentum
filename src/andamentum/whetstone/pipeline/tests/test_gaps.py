@@ -6,7 +6,8 @@ import types
 from unittest.mock import patch
 
 from andamentum.whetstone.pipeline.gaps import Demand, coverage_summary, gap_loop
-from andamentum.whetstone.pipeline.model import DocumentModel, Section, Span
+from andamentum.whetstone.pipeline.model import Section
+from andamentum.whetstone.pipeline.checklist.model import DocumentModel, Span
 from andamentum.whetstone.pipeline.review import Finding
 from andamentum.whetstone.pipeline.gaps import (
     _DemandList,

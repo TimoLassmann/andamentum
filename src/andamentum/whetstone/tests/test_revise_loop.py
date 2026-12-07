@@ -29,7 +29,7 @@ from andamentum.whetstone.revise import (
 from andamentum.whetstone.reviewed_document import open_source
 from andamentum.whetstone.pipeline.consolidate import _Consolidation
 from andamentum.whetstone.pipeline.editor import EditorOutput, EditProposal
-from andamentum.whetstone.pipeline.extract import _ClaimSpans, _Requote
+from andamentum.whetstone.pipeline.checklist.extract import _ClaimSpans, _Requote
 from andamentum.whetstone.pipeline.gaps import _DemandList
 from andamentum.whetstone.pipeline.review import _CriterionFindings, _RawFinding
 from andamentum.whetstone.pipeline.synth import StructuredReview
@@ -130,7 +130,7 @@ def _stub_agents(
         return _Agent()
 
     stack = ExitStack()
-    for module in ("extract", "gaps", "consolidate", "synth", "editor"):
+    for module in ("checklist.extract", "gaps", "consolidate", "synth", "editor"):
         stack.enter_context(
             patch(
                 f"andamentum.whetstone.pipeline.{module}.build_pydantic_ai_agent", new=_router

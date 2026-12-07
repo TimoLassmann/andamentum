@@ -27,7 +27,7 @@ from ..schemas import (
     ReviewResult,
     SectionCard,
 )
-from .model import DocumentModel
+from .checklist.model import DocumentModel
 from .prompt_blocks import name_sections, tidy_finding, title_from
 from .review import Finding
 

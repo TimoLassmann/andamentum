@@ -241,7 +241,8 @@ def test_review_offers_exactly_these_flags() -> None:
         "--references", "--no-references",
         "--offline",
         "--check-novelty",
-        "--decision-record",
+        "--depth",
+        "--source",
     }
 
 
@@ -268,6 +269,7 @@ def test_revise_offers_exactly_these_flags() -> None:
         ["--goal", "x"],
         ["--goal-check", "structure"],
         ["--goal-figure", "Figure 1=f.png"],
+        ["--decision-record", "r.jsonl"],
     ],
 )
 def test_the_removed_review_flags_are_usage_errors(

@@ -43,7 +43,7 @@ routes (127.0.0.1 only; JSON bodies; errors are {"error": "..."}):
   POST /library/list              {"where", "since", "until", "limit", "cursor"}
   POST /library/read              {"doc_id", "start", "end", "where"}
   POST /procedure/research        {"question", "mode", "depth", "model"}
-  POST /procedure/review_document {"note", "model", "reviewer"}
+  POST /procedure/review_document {"note", "model", "reviewer", "depth"}
   POST /procedure/accept_edits    {"note", "edits"}
   GET  /health
 

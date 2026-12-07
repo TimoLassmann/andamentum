@@ -219,7 +219,7 @@ async def test_the_cli_hands_the_review_the_named_profile(
         return ReviewResult(summary="Stubbed.")
 
     monkeypatch.setattr(
-        "andamentum.whetstone.pipeline.review_document", fake_review, raising=True
+        "andamentum.whetstone.review.review_document", fake_review, raising=True
     )
     await cli_mod._run(
         _args(
