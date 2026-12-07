@@ -133,6 +133,7 @@ async def review_document(
     model: str,
     sources: Sequence[Source] = (),
     criteria: Sequence[Criterion] | None = None,
+    extra_criteria: Sequence[Criterion] = (),
     depth: Depth = "standard",
     reviewer: ReviewerProfile | None = None,
     document_type: str = "auto",
@@ -166,6 +167,8 @@ async def review_document(
         sources: Texts the draft was written from (a table, notes, a brief).
             Every call sees all of them; a finding may quote one.
         criteria: Your own criteria, used as given.
+        extra_criteria: Criteria added to whichever set is in use (the reviewer's, the
+            document type's, or ``criteria``).
         depth: ``quick`` (one call for all criteria), ``standard`` (one call per
             criterion), ``deep`` (also gap rounds and one refute call per
             finding).
@@ -221,7 +224,8 @@ async def review_document(
     assert isinstance(opened, ReviewedDocument)
     try:
         return await _review_opened(
-            opened, model=model, sources=sources, criteria=criteria, depth=depth,
+            opened, model=model, sources=sources, criteria=criteria,
+            extra_criteria=extra_criteria, depth=depth,
             reviewer=reviewer, document_type=document_type,
             guidelines_text=guidelines_text, confirm_own_draft=confirm_own_draft,
             editor=editor, editor_criteria=editor_criteria,
@@ -242,6 +246,7 @@ async def _review_opened(
     model: str,
     sources: Sequence[Source],
     criteria: Sequence[Criterion] | None,
+    extra_criteria: Sequence[Criterion],
     depth: Depth,
     reviewer: ReviewerProfile | None,
     document_type: str,
@@ -305,6 +310,7 @@ async def _review_opened(
         active = await extract_criteria_from_guidelines(guidelines_text, model=model)
     else:
         active = resolved.criteria
+    active = [*active, *extra_criteria]
     if resolved.fit_warning:
         logger.warning("[review] %s", resolved.fit_warning)
 

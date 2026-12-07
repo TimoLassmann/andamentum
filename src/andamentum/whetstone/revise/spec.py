@@ -19,8 +19,8 @@ RevisionCheck = Literal["judged", "structure", "citations", "figures"]
 
 # The condition a report names for the checks that do not read a text of the
 # caller's: ``structure``, ``citations`` and ``figures`` are decided by a fixed
-# check, so their wording is fixed too. ``judged`` has none — its text is what
-# the judge scores, and only the caller can state it.
+# check, so their wording is fixed too. ``judged`` has none — its text is the
+# criterion the review looks for, and only the caller can state it.
 FIXED_CONDITION_TEXT: dict[str, str] = {
     "structure": "no major or moderate problems remain",
     "citations": "every citation matches the reference list",
@@ -47,10 +47,12 @@ class RevisionSpec(BaseModel):
     """The condition that ends a revision, fixed for the life of one run.
 
     ``check="judged"`` needs ``text``: a condition in the caller's words, which
-    a separate model call scores every round. The other checks are decided by
-    a fixed check, so ``text`` may be left out; it is then filled with the
+    becomes one more criterion of every round's review; it holds when that
+    criterion raises no major or moderate finding. The other checks are decided
+    by a fixed check, so ``text`` may be left out; it is then filled with the
     check's fixed wording (:data:`FIXED_CONDITION_TEXT`), which is what a
-    report says the loop was trying to achieve.
+    report says the loop was trying to achieve. ``max_rounds`` is the most
+    revisions the loop makes.
     """
 
     model_config = {"frozen": True}

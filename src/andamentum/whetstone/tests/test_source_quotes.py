@@ -190,15 +190,14 @@ def test_depth_defaults_to_standard_and_has_the_library_values() -> None:
     assert exc.value.code == 2
 
 
-def test_source_is_repeatable_and_review_only() -> None:
+def test_source_is_repeatable_on_review_and_revise() -> None:
     assert _args([*BASE, "--source", "a.csv", "--source", "b.md"]).source == [
         "a.csv", "b.md",
     ]  # fmt: skip
     assert _args(BASE).source == []
-    with pytest.raises(SystemExit) as exc:
-        _args(["revise", "d.md", "--model", "m", "-o", "r.md", "--until-clean",
-               "structure", "--source", "a.csv"])  # fmt: skip
-    assert exc.value.code == 2
+    revise = _args(["revise", "d.md", "--model", "m", "-o", "r.md", "--until-clean",
+                    "structure", "--source", "a.csv", "--depth", "deep"])  # fmt: skip
+    assert (revise.source, revise.depth) == (["a.csv"], "deep")
 
 
 def test_a_web_address_as_source_is_refused_offline(

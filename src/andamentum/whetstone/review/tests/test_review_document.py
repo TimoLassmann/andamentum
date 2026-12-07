@@ -55,6 +55,19 @@ async def test_the_reviewer_runs_over_the_document_and_its_sources() -> None:
     assert result.novelty_checked is False
 
 
+async def test_extra_criteria_are_reviewed_beside_the_chosen_set() -> None:
+    stub = TextStub(lambda i, p: "NONE")
+    extra = [Criterion(name="Condition", questions=["Is the flow correct?"])]
+    await review_document(
+        TEXT, model=_m(stub), criteria=ONE, extra_criteria=extra,
+        document_type="general", editor=False,
+    )  # fmt: skip
+    prompts = [prompt for _, prompt in stub.calls]
+    assert len(prompts) == 2
+    assert any("Criterion: Evidence" in p for p in prompts)
+    assert any("Is the flow correct?" in p for p in prompts)
+
+
 async def test_a_path_is_opened_and_its_baseline_removed(tmp_path: Any) -> None:
     path = tmp_path / "draft.md"
     path.write_text(TEXT)

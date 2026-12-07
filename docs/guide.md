@@ -177,14 +177,18 @@ Full guide: [whetstone.html](./whetstone.html).
 
 ### revise: until a condition holds
 
-`revise` reviews, edits and reviews again until a condition holds, for at most 4 rounds. Give the condition in your own words with `--until`, or choose a fixed check with `--until-clean structure|citations|figures`. A condition counts as met only when it passes two rounds in a row. Exit 1 when the run stops before the condition holds; the revised draft is still written.
+`revise` reviews the draft, rewrites the whole document in one call and reviews it again, until a condition holds, for at most 4 revisions. Give the condition in your own words with `--until` (it becomes one more criterion of every review), or choose a fixed check with `--until-clean structure|citations|figures`. `--depth` and `--source` work as on `review`: the reviewer, the rewrite and the judge all read the sources. The condition counts as met the first time it holds.
+
+A rewrite replaces the text only when it passes a gate. Code checks come first: the rewrite may not add a number no source gives, an interval no source line holds, or a `[TO FILL]` or `[CITE]` marker, and its length must stay within 25% of the text before. Only then does a judge read both texts, in both orders, with the sources, and the rewrite is kept only if the judge prefers it (a tie is not kept). The run stops when a rewrite is not kept; the output is the last text that was kept. Exit 1 when the run stops before the condition holds.
 
 ```bash
 andamentum-whetstone revise draft.docx --model anthropic:claude-haiku-4-5 \
     --until "the introduction motivates the study" -o draft.revised.docx
-andamentum-whetstone revise draft.docx --model anthropic:claude-haiku-4-5 \
-    --until-clean structure -o draft.revised.docx
+andamentum-whetstone revise draft.md --model anthropic:claude-haiku-4-5 \
+    --until-clean structure --source results.csv -o draft.revised.md -o draft.revised.docx
 ```
+
+`-o FILE.md` is the revised text, `.html` the same typeset, and `.docx` the input with every change as a tracked change. A Word file cannot carry a new heading, a table that changes shape or a changed heading level; the rewrite is told not to make them, and whatever it made anyway is printed as "not done", never dropped. Numbers and intervals the code checks still find in the final text are printed as "left for you".
 
 `--until-clean structure` holds when the review finds no major or moderate problem; pair it with `--reviewer reader` for the flow of the text. `--until-clean citations` holds when every citation matches the reference list. `andamentum-whetstone revise --help` also shows the figure check.
 

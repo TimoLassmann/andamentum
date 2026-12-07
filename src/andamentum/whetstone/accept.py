@@ -2,10 +2,9 @@
 
 A review of a markdown note addresses the projection of a generated ``.docx``
 (see :mod:`.reviewed_document`), not the markdown: heading marks, block breaks
-and HTML entities differ between the two. Writing the edits through Word, as
-:func:`~.reviewed_document.carry_forward_edits` does, hands back that projection
-and loses the markdown. So this applies each edit to the markdown itself: it
-finds ``original_text`` there and replaces it.
+and HTML entities differ between the two. Writing the edits through Word would
+hand back that projection and lose the markdown. So this applies each edit to the
+markdown itself: it finds ``original_text`` there and replaces it.
 
 The projection keeps a block's inline markup as written (``**bold**``, links),
 so most spans are found verbatim. A span that is not (it crosses a heading mark

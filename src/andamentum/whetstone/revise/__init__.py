@@ -1,12 +1,19 @@
 """Revise a draft until a stated condition holds.
 
-Review -> edit -> re-review over whetstone's own machinery, until the
-condition holds for two rounds running, no round changes anything, or a round
-cap is hit. Every check is built from data whetstone already produces, or a
-small, narrowly-scoped deterministic function — see each submodule's
-docstring.
+One loop: review the text, stop when the condition holds, rewrite the whole
+document in one call, and keep the revision only if the gate passes (the code
+checks of :mod:`.checks`, then a judge that reads both texts against the
+sources). A Word file gets the changes as tracked changes, made from the
+difference between the first and the final text (:mod:`.diff`).
 """
 
+from .checks import (
+    CHECKS,
+    Check,
+    placeholders,
+    unmatched_numbers,
+    unsupported_intervals,
+)
 from .figures import (
     FigureCheckResult,
     FigureTextMatch,
@@ -14,29 +21,36 @@ from .figures import (
     check_figure_text_match,
     locate_figure_mentions,
 )
+from .gate import LENGTH_SLACK, GateResult, gate
 from .loop import RevisionResult, RoundRecord, StoppedReason, revise_document
 from .references import ReferenceCheckReport, check_references_clean
 from .spec import FIXED_CONDITION_TEXT, FigureRef, RevisionCheck, RevisionSpec
 from .structure import StructureReport, structure_clean
-from .verdict import RoundVerdict
 
 __all__ = [
+    "CHECKS",
     "FIXED_CONDITION_TEXT",
+    "LENGTH_SLACK",
+    "Check",
     "FigureCheckResult",
     "FigureRef",
     "FigureTextMatch",
     "FigureTextReport",
+    "GateResult",
     "ReferenceCheckReport",
     "RevisionCheck",
     "RevisionResult",
     "RevisionSpec",
     "RoundRecord",
-    "RoundVerdict",
     "StoppedReason",
     "StructureReport",
     "check_figure_text_match",
     "check_references_clean",
+    "gate",
     "locate_figure_mentions",
+    "placeholders",
     "revise_document",
     "structure_clean",
+    "unmatched_numbers",
+    "unsupported_intervals",
 ]
