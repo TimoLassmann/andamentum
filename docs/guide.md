@@ -226,14 +226,14 @@ andamentum-word draft "A methods paragraph on the SaltLog assay" --into draft.do
 
 ### paper: write a paper from a project folder
 
-Put your claims in `apollo-study/brief.md` (what the paper must show), the papers and notes you want cited in `apollo-study/sources/` and your result tables in `apollo-study/results/`; both folders are optional. `andamentum-paper` writes an article from it with the same pipeline as compose: every statement of a finding is checked against the sources and the rows of the result tables, and what the evidence does not give is marked `[TO FILL]` and listed for you. `--model` writes the paper; `--reviewer-model` does the checking jobs (review, evidence check, reading the result), by default the same model. A literature search runs unless you pass `--offline`: the text of `brief.md` is sent to the scholarly search sites, so use `--offline` while the claims are unpublished. A `library.bib` in the folder is not read yet (a note says so). The exit code is compose's: 0 goal met, 1 finished but not met.
+Describe the work in `apollo-study/brief.md` (the question, what you expect, the audience and the length), put your notes in `apollo-study/sources/` and your result tables in `apollo-study/results/`; both folders are optional. `andamentum-paper` gives everything to one model, which drafts the whole paper and finds the findings in the tables itself. Then, each round, a whetstone review lists problems, the model revises the whole paper, and a comparison of the two versions decides: the revision is kept only when it is better and has no more numbers that are not in your inputs. The run stops when a review finds nothing major, when a revision is not better, or after 4 rounds. Every version, review and comparison stays in the folder; `paper.md` is the final version. Nothing is searched or sent: references the paper needs are marked `[CITE: ...]` and missing information `[TO FILL: ...]`.
 
 ```bash
-andamentum-paper apollo-study -o apollo-paper --model anthropic:claude-haiku-4-5
-andamentum-paper apollo-study -o apollo-paper --model anthropic:claude-haiku-4-5 --reviewer-model anthropic:claude-sonnet-5-5 --offline
+andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b-cloud
+andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b-cloud --json
 ```
 
-To work on a Word file you already have, use `andamentum-word draft`; both build on the same checks.
+To work on a Word file you already have, use `andamentum-word draft`.
 
 ### model-check: check a model before a long run
 

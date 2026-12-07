@@ -4,7 +4,7 @@
 
 The result is a plain **document folder** in the folder you name with `-o/--out`: markdown sections you can read and edit, the evidence, a report, and the rendered files (`.docx`, `.md`, `.html`, `.txt`) in `out/`. The tool writes only into that folder.
 
-Working on an existing Word file (checking it, answering reviewers' comments, refreshing numbers, inserting citations) is the separate tool `andamentum-word`; see `docs/word.md`. To write a paper from a project folder (a brief, sources and result tables), use `andamentum-paper`; it runs this pipeline with the `article` genre (see the guide).
+Working on an existing Word file (checking it, answering reviewers' comments, refreshing numbers, inserting citations) is the separate tool `andamentum-word`; see `docs/word.md`. To write a paper from a project folder (a description, notes and result tables), use `andamentum-paper` (see the guide).
 
 ## Install
 

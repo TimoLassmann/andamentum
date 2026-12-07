@@ -107,7 +107,7 @@ TOOLS: tuple[Tool, ...] = (
     ),
     Tool(
         "paper",
-        "Write a paper from a project folder (your claims, sources and result tables) into a folder, checked against its evidence.",
+        "Write a paper from a project folder (a description, notes and result tables); it is reviewed and revised while a revision makes it better.",
         "andamentum.paper",
         "andamentum.paper.write_paper",
         "yes",

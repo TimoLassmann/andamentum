@@ -2,7 +2,7 @@
 
 This is the implementation of the **`andamentum-word`** tool (the public face is `andamentum.word`: `word/api.py` names one async function per job, `word/cli.py` is the command line). `andamentum-compose` is the other tool (a task into a document folder) and does not use the harness. The harness's own `Verb` registry stays internal: the MCP server reads its tools from it, and the word command line is a separate, explicit argparse tree.
 
-`andamentum-word draft` extends an existing Word file in place (tracked changes, comments, bound numbers); `andamentum-paper` (`andamentum.paper`, a thin entry point over `compose.write_document` with the `article` genre) writes a new document folder from a project folder of brief, sources and result tables, through compose's graph with its stop rule and list for the authors. They share compose's evidence workers (`extract_facts`, `table_facts`, `research_facts`), its drafting and revising workers and the one claim-kind definition (`compose/claim_kinds.py`); the Word draft has no graph of its own.
+`andamentum-word draft` extends an existing Word file in place (tracked changes, comments, bound numbers). It shares compose's evidence workers (`extract_facts`, `table_facts`, `research_facts`), its drafting and revising workers and the one claim-kind definition (`compose/claim_kinds.py`); the Word draft has no graph of its own. `andamentum-paper` is a separate engine (`andamentum.paper`) and does not use compose.
 
 Claude Code loads this file when it reads files in this directory. The design notes are kept outside the repository; what the code relies on is stated below. Sections below are written per stage; later stages append to them.
 

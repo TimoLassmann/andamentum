@@ -64,7 +64,7 @@ Nineteen tools are installed with the package, each with its own command. `andam
 | `andamentum-proofread` | Check readability and style of a text; no model. | none |
 | `andamentum-compose` | Write a document (email, memo, report, article, proposal, grant) from a task into a folder. | required |
 | `andamentum-word` | Work on an existing Word file: check it, answer reviewer comments, refresh numbers, insert citations. | for some uses |
-| `andamentum-paper` | Write a paper from a project folder of your claims, sources and result tables into a folder, checked against its evidence. | required |
+| `andamentum-paper` | Write a paper from a project folder (a description of the work, notes and result tables), reviewed and revised until a revision no longer improves it. | required |
 | `andamentum-model-check` | Check in a minute how a model behaves with andamentum: time, requests, tokens, thinking and a known answer. | required |
 | `andamentum-llm-judge` | Score a text, or compare two texts, against criteria with one model or a panel. | required |
 | `andamentum-figures` | Draw a publication-quality chart from a CSV or JSON table. | none |
