@@ -110,3 +110,10 @@ def test_numbered_lines_ignore_the_rest():
     assert quote_answer('quote: "a b"') == ("", "a b")
     assert quote_answer('source: n | "c"') == ("n", "c")
     assert quote_answer("DROP") is None
+
+
+def test_numbered_lines_accept_bold_numbers():
+    assert parse_numbered('**4**: source: n | "c"\n**5:** DROP') == {
+        4: ['source: n | "c"'],
+        5: ["DROP"],
+    }

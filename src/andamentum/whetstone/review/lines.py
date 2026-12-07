@@ -20,7 +20,7 @@ _KEY_LINE = re.compile(rf"^({'|'.join(_KEYS)})[*`]*\s*:[*`]*\s*(.*)$", re.IGNORE
 _BLOCK_START = re.compile(r"^finding\**\s*\d*\s*:?\**\s*$", re.IGNORECASE)
 _BLOCK_END = re.compile(r"^end\**$", re.IGNORECASE)
 _NONE = re.compile(r"^none\**\.?$", re.IGNORECASE)
-_NUMBERED = re.compile(r"^[\s#*>\-`]*(\d+)\s*[:.)]\s*(.*)$")
+_NUMBERED = re.compile(r"^[\s#*>\-`]*(\d+)[*`]*\s*[:.)][*`]*\s*(.*)$")
 _QUOTE_MARKS = "\"'“”‘’"
 
 
