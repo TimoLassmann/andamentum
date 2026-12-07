@@ -2,7 +2,8 @@
 
 Provides:
 - Model resolution (ollama, bedrock, passthrough)
-- Agent execution with PromptedOutput fallback
+- Agent execution with PromptedOutput fallback, and the plain-text call
+  (``run_text``)
 - Embedding client (Ollama HTTP, cosine similarity, chunked-doc embeds)
 - Decision models (local Ollama /v1/systemone): a checked model handle that
   answers typed questions (``core.decisions``)
@@ -14,9 +15,12 @@ import from here instead of maintaining independent implementations.
 from .agents import (
     AgentDefinition,
     AgentRunner,
+    TextCutError,
+    TextResult,
     build_pydantic_ai_agent,
     run_agent_with_fallback,
     run_agent_with_usage,
+    run_text,
 )
 from .decisions import (
     Answer,
@@ -62,6 +66,9 @@ __all__ = [
     "build_pydantic_ai_agent",
     "run_agent_with_fallback",
     "run_agent_with_usage",
+    "run_text",
+    "TextCutError",
+    "TextResult",
     # Decision models
     "Answer",
     "DecisionError",

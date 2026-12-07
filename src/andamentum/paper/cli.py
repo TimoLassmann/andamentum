@@ -42,7 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
         "folder. Nothing is searched or sent.",
         epilog="examples:\n"
         "  andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b\n"
-        "  andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b --review whetstone\n"
+        "  andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b --json\n"
         f"{EXIT_EPILOG}",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -62,14 +62,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--model", required=True, help="model id; it does every job of the run"
     )
     parser.add_argument(
-        "--review",
-        choices=("single", "whetstone"),
-        default="single",
-        help="the review of each round: single (one call that also reads the "
-        "project data; default) or whetstone (the whetstone review of the paper "
-        "alone, about 32 calls)",
-    )
-    parser.add_argument(
         "--json", action="store_true", help="print the result as JSON instead of text"
     )
     return parser
@@ -82,7 +74,6 @@ async def _run(args: argparse.Namespace) -> int:
         args.project,
         out=args.out,
         model=args.model,
-        review=args.review,
         progress=_progress,
     )
     if args.json:
