@@ -51,6 +51,21 @@ REGION_PREFIX_MAP: dict[str, str] = {
 }
 
 
+# Seconds to wait for the answer of a Bedrock call. The botocore default is 60,
+# and botocore sends the request again after a timeout; one call that writes a
+# whole document takes longer than that, so the default repeats it and fails.
+BEDROCK_READ_TIMEOUT = 3600.0
+BEDROCK_CONNECT_TIMEOUT = 10.0
+
+# What the Bedrock server does for a Claude model, where the pydantic-ai table
+# is wrong for some of them (measured on Sonnet 5 and 5.5, Opus 5 and 5.5 and
+# Haiku 5.5): it enforces a JSON schema, and it refuses a sampling setting
+# (temperature, top_p, top_k) with HTTP 400. ``core.agents`` reads both.
+CLAUDE_ON_BEDROCK: Any = {
+    "supports_json_schema_output": True,
+    "anthropic_disallows_sampling_settings": True,
+}
+
 # Seconds to wait for a connection to a self-hosted Ollama server. There is no
 # read timeout: see the module docstring.
 OLLAMA_CONNECT_TIMEOUT = 5.0
@@ -128,13 +143,26 @@ def resolve_model(model: str) -> Any:
             if prefix:
                 model_id = f"{prefix}.{model_id}"
 
-        profile = os.environ.get("AWS_PROFILE")
-        session = boto3.Session(profile_name=profile, region_name=region)
-        client = session.client("bedrock-runtime", region_name=region)
+        from botocore.config import Config
+        from pydantic_ai.profiles import merge_profile
+
+        aws_profile = os.environ.get("AWS_PROFILE")
+        session = boto3.Session(profile_name=aws_profile, region_name=region)
+        client = session.client(
+            "bedrock-runtime",
+            region_name=region,
+            config=Config(
+                read_timeout=BEDROCK_READ_TIMEOUT,
+                connect_timeout=BEDROCK_CONNECT_TIMEOUT,
+            ),
+        )
+        provider = BedrockProvider(bedrock_client=client)
+        model_profile = provider.model_profile(model_id)
+        if "anthropic.claude" in model_id:
+            model_profile = merge_profile(model_profile, CLAUDE_ON_BEDROCK)
 
         return BedrockConverseModel(
-            model_name=model_id,
-            provider=BedrockProvider(bedrock_client=client),
+            model_name=model_id, provider=provider, profile=model_profile
         )
 
     # Passthrough — pydantic-ai resolves via infer_model()

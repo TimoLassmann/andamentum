@@ -26,6 +26,7 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.usage import UsageLimits
 
+from andamentum.core.agents import structured_output
 from andamentum.core.models import resolve_model
 from andamentum.core.text_match import find_span, normalize_for_match
 
@@ -358,10 +359,11 @@ def _build_agent(
     validator itself is registered in ``review_criterion`` per call,
     because its closure state (the lock) must reset per criterion.
     """
+    resolved = resolve_model(agent_model)
     return Agent(
-        resolve_model(agent_model),
+        resolved,
         instructions=_PROMPT,
-        output_type=_CriterionFindings,
+        output_type=structured_output(resolved, _CriterionFindings, function_tools=True),
         deps_type=DocDeps,
         tools=[read_section, search_paper],
         retries={"tools": 2, "output": 3},

@@ -45,6 +45,7 @@ from pydantic_ai import Agent
 from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.usage import UsageLimits
 
+from andamentum.core.agents import structured_output
 from andamentum.core.models import resolve_model
 
 from .._metrics import bump_from_result
@@ -300,10 +301,11 @@ def _build_agent(
     No output validator is registered. See the module docstring — anchoring is
     :mod:`.verify`'s deterministic job here, not a retry loop's.
     """
+    resolved = resolve_model(agent_model)
     return Agent(
-        resolve_model(agent_model),
+        resolved,
         instructions=instructions,
-        output_type=output_type,
+        output_type=structured_output(resolved, output_type, function_tools=True),
         deps_type=DocDeps,
         tools=[read_section, search_paper],
         retries={"tools": 2, "output": 2},

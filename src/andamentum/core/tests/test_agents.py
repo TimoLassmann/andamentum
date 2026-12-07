@@ -223,3 +223,37 @@ class TestStructuredOutput:
         monkeypatch.delenv("AWS_PROFILE", raising=False)
         native = structured_output("bedrock:anthropic.claude-sonnet-5-5", SimpleOutput)
         assert type(native).__name__ == "NativeOutput"
+
+    def test_every_claude_on_bedrock_gets_the_schema_no_temperature_and_a_long_timeout(
+        self, monkeypatch
+    ):
+        """The library table is wrong for Opus 5.5 and Haiku 5.5; the server
+        was measured. A whole-document call outlasts the botocore default."""
+        from andamentum.core.agents import structured_output, temperature_settings
+        from typing import Any
+
+        from andamentum.core.models import BEDROCK_READ_TIMEOUT, resolve_model
+
+        monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+        monkeypatch.delenv("AWS_PROFILE", raising=False)
+        for name in ("opus-5-5", "haiku-5-5", "sonnet-5-5"):
+            model: Any = resolve_model(f"bedrock:anthropic.claude-{name}")
+            for tools in (False, True):
+                out = structured_output(model, SimpleOutput, function_tools=tools)
+                assert type(out).__name__ == "NativeOutput", name
+            assert temperature_settings(0.0, model=model) == {}, name
+            assert model.client.meta.config.read_timeout == BEDROCK_READ_TIMEOUT
+
+    def test_self_hosted_ollama_with_function_tools_keeps_the_tool_call(
+        self, monkeypatch
+    ):
+        from andamentum.core.agents import structured_output
+
+        monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+        model = _ollama_model("apollo", answer="{}", sent=[])
+        assert type(structured_output(model, SimpleOutput)).__name__ == "NativeOutput"
+        assert (
+            structured_output(model, SimpleOutput, function_tools=True) is SimpleOutput
+        )

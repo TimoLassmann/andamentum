@@ -7,10 +7,10 @@ Provides:
 - run_agent_with_usage: the same, returning (output, token usage)
 
 How a structured answer is asked for (:func:`structured_output`, one rule for
-every helper here): a self-hosted Ollama server enforces the JSON schema while
-it generates (``NativeOutput``), so the answer is valid in one request whatever
-the model; any other model is asked for a tool call, which depends on the
-model obeying it. The rule depends on the server, never on the model name.
+every helper here): a server that enforces a JSON schema while it generates is
+asked for that schema (``NativeOutput``), so the answer is valid in one request
+whatever the model; any other server is asked for a tool call, which depends
+on the model obeying it. The rule depends on the server, never on the model name.
 
 The PromptedOutput fallback catches both UnexpectedModelBehavior (model
 ignores tool definitions) and ModelHTTPError (model returns invalid
@@ -62,7 +62,9 @@ def is_local_model(model: Any) -> bool:
     return type(model).__name__.lower().startswith("ollama")
 
 
-def structured_output(model: Any, output_type: Any) -> Any:
+def structured_output(
+    model: Any, output_type: Any, *, function_tools: bool = False
+) -> Any:
     """The ``output_type`` to give pydantic-ai for *model*.
 
     One rule, which depends on the server and never on the model name: when
@@ -79,9 +81,10 @@ def structured_output(model: Any, output_type: Any) -> Any:
     ``resolve_model`` passes through unresolved (``openai:...``) has no
     profile here and keeps the tool call.
 
-    Not for an agent with function tools on a self-hosted Ollama model: with
-    the schema enforced the model cannot call a tool (two local models made no
-    tool call and answered wrong).
+    *function_tools* is true for an agent that also has function tools. A
+    self-hosted Ollama model then keeps the tool call: with the schema
+    enforced it cannot call a tool (two local models made no tool call and
+    answered wrong). Every other server takes the schema and the tools together.
     """
     from pydantic_ai.output import NativeOutput
 
@@ -89,7 +92,7 @@ def structured_output(model: Any, output_type: Any) -> Any:
 
     resolved = resolve_model(model) if isinstance(model, str) else model
     if type(resolved).__name__ == "OllamaModel":
-        enforced = is_self_hosted_ollama(resolved)
+        enforced = is_self_hosted_ollama(resolved) and not function_tools
     else:
         profile = getattr(resolved, "profile", None)
         enforced = bool(profile and profile.get("supports_json_schema_output", False))

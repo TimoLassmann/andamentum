@@ -43,7 +43,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 
-from ..core.agents import run_agent_with_usage
+from ..core.agents import run_agent_with_usage, structured_output
 from ..core.models import resolve_model
 from .index import IndexedChunk, Index
 from .searchers import HybridRerankSearcher
@@ -437,10 +437,13 @@ class AgentSearcher:
             )
             return text
 
+        resolved = (
+            resolve_model(self.model) if isinstance(self.model, str) else self.model
+        )
         agent: Agent[None, Selection] = Agent(
-            resolve_model(self.model) if isinstance(self.model, str) else self.model,
+            resolved,
             instructions=_LOOP_INSTRUCTIONS.format(max_tool_calls=budget.max_tool_calls),
-            output_type=Selection,
+            output_type=structured_output(resolved, Selection, function_tools=True),
             retries={"tools": 3, "output": 5},
         )
 
