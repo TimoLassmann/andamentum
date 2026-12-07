@@ -303,6 +303,11 @@ class Project:
 _HEADING = re.compile(r"(?m)^(ABSTRACT|\d+ [A-Z][A-Z ,:&-]{3,})$")
 
 
+# PDF conversion leaves a few control characters in a parsed paper; a Word file cannot hold
+# them and every arm opens the paper through one. A space keeps every offset.
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
 def load_doc(data: Path, entry: dict[str, str]) -> Doc:
     kind, name = entry["id"].split("/", 1)
     if kind == "ai_scientist":
@@ -315,7 +320,7 @@ def load_doc(data: Path, entry: dict[str, str]) -> Doc:
             str(p.relative_to(paper)): p.read_text(encoding="utf-8") for p in files if p.exists()
         }
         # The parsed text has bare section lines; mark them as headings for every arm.
-        return Doc(entry["id"], _HEADING.sub(r"## \1", text), sources)
+        return Doc(entry["id"], _HEADING.sub(r"## \1", _CONTROL.sub(" ", text)), sources)
     if kind == "paperaudit":
         venue, number = name.split("/")
         folder = _one(data / "paperaudit" / PA_ROOT / venue, f"{number}-*")

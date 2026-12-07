@@ -338,3 +338,8 @@ def test_write_judge_and_selfcheck_with_stubs(data: Path, tmp_path: Path, monkey
     assert result["passed"]["reference_scores_higher"] is False  # the stub gives both the same form
     assert "self-check" in capsys.readouterr().out
     assert bench.main(["report", str(run), str(check)]) == 0
+
+
+def test_control_characters_of_a_parsed_paper_become_spaces() -> None:
+    text = "a\x03b\x02c\td\ne"
+    assert bench._CONTROL.sub(" ", text) == "a b c\td\ne"
