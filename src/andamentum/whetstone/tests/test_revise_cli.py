@@ -339,7 +339,7 @@ async def test_a_met_condition_writes_text_and_tracked_changes_and_exits_zero(
     assert "earns its keep" in accepted.text
     assert "earns its place" in read_word_text(source).text, "the input is not changed"
     err = capsys.readouterr().err
-    assert FIXED_CONDITION_TEXT["structure"] in err and "condition met" in err
+    assert FIXED_CONDITION_TEXT["structure"][:20] in err and "condition met" in err
 
 
 async def test_an_unmet_condition_still_writes_the_last_kept_text_and_exits_one(
@@ -362,6 +362,32 @@ async def test_an_unmet_condition_still_writes_the_last_kept_text_and_exits_one(
     err = capsys.readouterr().err
     assert "condition not met" in err and "no_gain" in err
     assert "not kept (judge)" in err and "[major] vague" in err
+
+
+async def test_the_round_limit_under_structure_exits_zero(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from andamentum.whetstone.revise.reviser import Revision
+
+    source = tmp_path / "draft.docx"
+    _draft(source)
+    out = tmp_path / "revised.md"
+    monkeypatch.setattr(
+        "andamentum.whetstone.revise.loop.review_document", _Reviews(always=True)
+    )
+
+    async def grow(text: str, findings: list[Finding], **_kw: Any):
+        return Revision(text + " It was checked.", 1, 0.1, 10, 10)
+
+    monkeypatch.setattr("andamentum.whetstone.revise.loop.revise_text", grow)
+    _judge(monkeypatch, "b")
+    code = await _run(
+        ["revise", str(source), "--model", "stub:none", "-o", str(out),
+         "--until-clean", "structure", "--no-references"]
+    )  # fmt: skip
+    assert code == 0
+    err = capsys.readouterr().err
+    assert "rounds done" in err and "rounds_done" in err and "[major] vague" in err
 
 
 async def test_what_a_word_file_cannot_carry_is_printed_as_not_done(

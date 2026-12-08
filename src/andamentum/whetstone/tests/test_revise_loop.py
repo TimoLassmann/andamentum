@@ -111,6 +111,57 @@ async def run(path: Path | str, stub: TextStub, script: Script, mock: AsyncMock,
         )
 
 
+# ── the round limit ───────────────────────────────────────────────────
+
+_MANY = [
+    _finding("Vague claim", "major"),
+    _finding("Loose wording", "moderate"),
+    _finding("Unclear method", "moderate"),
+    _finding("Small slip", "minor"),
+]
+
+
+async def test_structure_at_the_round_limit_is_a_normal_end(tmp_path: Path) -> None:
+    path = _docx(tmp_path / "draft.docx")
+
+    def respond(_instructions: str, prompt: str) -> str:
+        return _document_of(prompt) + " It was checked."
+
+    stub = TextStub(respond)
+    script = Script(_MANY[:3], [*_MANY[:2], _finding("New one", "major")])
+    result = await run(
+        path, stub, script, judge("b"), spec=RevisionSpec(check="structure", max_rounds=2)
+    )
+    assert result.stop == "rounds_done" and result.finished
+    assert not result.condition_met
+    assert result.revisions_kept == 2 and len(stub.calls) == 2
+    assert [f.title for f in result.open_findings] == ["Vague claim", "Loose wording", "New one"]
+    assert "3 major or moderate" in result.reason and "2 revision" in result.reason
+
+
+async def test_a_judged_condition_at_the_round_limit_is_still_cap_reached(
+    tmp_path: Path,
+) -> None:
+    path = _docx(tmp_path / "draft.docx")
+    stub = reviser(("earns its place", "improves the fit of the model"))
+    script = Script([_finding("Flow", "major", "Condition")])
+    result = await run(
+        path, stub, script, judge("b"),
+        spec=RevisionSpec(check="judged", text="the flow is correct", max_rounds=1),
+    )  # fmt: skip
+    assert result.stop == "cap_reached" and not result.finished
+
+
+async def test_a_refused_rewrite_under_structure_is_still_no_gain(tmp_path: Path) -> None:
+    path = _docx(tmp_path / "draft.docx")
+    stub = reviser(("earns its place", "improves the fit of the model"))
+    result = await run(
+        path, stub, Script(_MANY), judge("tie"),
+        spec=RevisionSpec(check="structure", max_rounds=2),
+    )  # fmt: skip
+    assert result.stop == "no_gain" and not result.finished
+
+
 # ── kept, and the condition met ─────────────────────────────────────────
 
 
@@ -293,7 +344,7 @@ async def test_the_cap_counts_revisions_and_the_last_text_is_reviewed(
     result = await run(
         path, stub, script, judge("b"), spec=RevisionSpec(check="structure", max_rounds=1)
     )
-    assert result.stop == "cap_reached"
+    assert result.stop == "rounds_done"
     assert len(stub.calls) == 1, "one revision"
     assert len(script.kwargs) == 2, "and the revised text was reviewed"
     assert result.rounds[-1].gate is None

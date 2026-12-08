@@ -297,6 +297,7 @@ def finding_line(finding: Finding) -> str:
 
 _STOP: dict[str, StopReason] = {
     "condition_met": "goal_met",
+    "rounds_done": "rounds_done",
     "no_gain": "no_progress",
     "cap_reached": "cap_reached",
     "unresolvable": "unresolvable",

@@ -159,7 +159,7 @@ class DraftResult(BaseModel):
     sections: list[str]
     rounds: list[RoundNote]
     stop: str
-    """Why the revise loop stopped: ``condition_met``, ``no_gain``, ``cap_reached``,
+    """Why the revise loop stopped: ``condition_met``, ``rounds_done``, ``no_gain``, ``cap_reached``,
     ``unresolvable``, or ``not_run`` when ``max_rounds`` was 0."""
     stop_reason: str
     citations: int

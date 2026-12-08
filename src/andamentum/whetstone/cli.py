@@ -31,7 +31,8 @@ readability and style check is ``andamentum-proofread``. ``review`` runs the
 reference check as one of its default steps (``--no-references`` skips it).
 
 Exit codes:
-    0 — success
+    0 — success (``revise``: the condition held, or ``--until-clean structure``
+        made its rounds)
     1 — ran, negative result: ``revise`` stopped before its condition held
         (its output is still written); ``verify-provenance`` found no
         marker
@@ -229,9 +230,10 @@ OUTPUT
                     be carried into a Word file; the run lists them as not done)
 
 EXIT CODES
-    0  the condition held
+    0  the condition held, or --until-clean structure made its rounds
     1  stopped before it held (a revision the gate did not keep, the round
-       cap, or a check that cannot be made); the output is the last kept text
+       cap of another check, or a check that cannot be made); the output is
+       the last kept text
     2  usage error: a wrong or missing argument, or a refusal
     3  the input, a --source or a --figure file could not be read
     4  the run failed (model or network error, crash)
@@ -673,7 +675,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Stop when a fixed check comes back clean. 'structure': the "
         "review (see --reviewer, --brief) raises no major or moderate "
         'finding; for "the flow is correct", pair it with --reviewer '
-        "reader. 'citations': the reference check (the same one as "
+        "reader. It makes at most 4 rounds and stops early when the review is "
+        "clean; the rounds ending is a normal end (exit 0), with the findings "
+        "left open listed. 'citations': the reference check (the same one as "
         "`andamentum-references`, no Crossref lookup) finds no problem — "
         "every citation points to an entry and every entry is cited; its "
         "problems go to the rewrite each round. Never whether a citation "
@@ -1494,7 +1498,7 @@ async def _run(args: argparse.Namespace, console: Console) -> int:
     """Resolve the input once, then review it and write every output.
 
     Returns the exit code: 0, or 1 when a ``revise`` run stopped before its
-    condition held (its output is still written).
+    condition held (``rounds_done`` under ``structure`` is a normal end) (its output is still written).
     """
     if args.verbose:
         _log_run_config(console, args)
@@ -2102,7 +2106,7 @@ async def _write_revision(
             final.cleanup()
     _print_revision_outcome(console, revision, written, references=references)
     print(f"\nNote: {DISCLOSURE_REMINDER}", file=sys.stderr)
-    return 0 if revision.condition_met else _EXIT_NEGATIVE
+    return 0 if revision.finished else _EXIT_NEGATIVE
 
 
 def _gate_line(record: Any) -> str:
@@ -2155,13 +2159,17 @@ def _print_revision_outcome(
         lines += [f"  {item}" for item in revision.unhandled]
     if written:
         lines += ["", "Written: " + ", ".join(str(p) for p in written)]
-    met = revision.condition_met
+    met = revision.finished
     from rich.text import Text
 
     console.print(
         Panel(
             Text("\n".join(lines)),  # Text, not markup: a finding's "[major]" is text
-            title="condition met" if met else "condition not met",
+            title=(
+                "rounds done"
+                if revision.stop == "rounds_done"
+                else "condition met" if met else "condition not met"
+            ),
             border_style="green" if met else "yellow",
         )
     )

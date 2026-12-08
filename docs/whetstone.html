@@ -734,8 +734,9 @@ andamentum-whetstone revise draft.docx --model openai:gpt-5.4-nano \
     <thead><tr><th>Stops with</th><th>Meaning</th></tr></thead>
     <tbody>
       <tr><td><code>condition_met</code></td><td>The condition held for the review of the current text. Nothing more is rewritten.</td></tr>
+      <tr><td><code>rounds_done</code></td><td>Only under the <code>structure</code> check: the revisions were made (four by default) and the last text was reviewed once more. A normal end; the major and moderate findings still open are listed for the authors.</td></tr>
       <tr><td><code>no_gain</code></td><td>A rewrite was not kept: a code check refused it (a count went up, the length left its range) or the judge did not prefer it. The text is the last one that was kept.</td></tr>
-      <tr><td><code>cap_reached</code></td><td>Four revisions were made and the review of the last one still finds the condition unmet. Each round is a full review, a rewrite and a judge's comparison; the cap is a preset on the command line (<code>RevisionSpec(max_rounds=...)</code> in Python).</td></tr>
+      <tr><td><code>cap_reached</code></td><td>For the other checks: four revisions were made and the review of the last one still finds the condition unmet. Each round is a full review, a rewrite and a judge's comparison; the cap is a preset on the command line (<code>RevisionSpec(max_rounds=...)</code> in Python).</td></tr>
       <tr><td><code>unresolvable</code></td><td>Checked once, before spending a round: for <code>citations</code>, no reference list and no citation notes, or no way to tell how the document cites; for <code>figures</code>, a named figure never mentioned in the text. No revision is made.</td></tr>
     </tbody>
   </table>

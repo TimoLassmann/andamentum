@@ -22,7 +22,7 @@ RevisionCheck = Literal["judged", "structure", "citations", "figures"]
 # check, so their wording is fixed too. ``judged`` has none — its text is the
 # criterion the review looks for, and only the caller can state it.
 FIXED_CONDITION_TEXT: dict[str, str] = {
-    "structure": "no major or moderate problems remain",
+    "structure": "a fixed number of revisions, stopping early when no major or moderate problem remains",
     "citations": "every citation matches the reference list",
     "figures": "every named figure matches its caption and the text",
 }
@@ -52,7 +52,10 @@ class RevisionSpec(BaseModel):
     by a fixed check, so ``text`` may be left out; it is then filled with the
     check's fixed wording (:data:`FIXED_CONDITION_TEXT`), which is what a
     report says the loop was trying to achieve. ``max_rounds`` is the most
-    revisions the loop makes.
+    revisions the loop makes. Under ``check="structure"`` it is the number of
+    rounds the loop runs (it stops early when no major or moderate finding
+    remains) and reaching it is a normal end; the other checks report
+    ``cap_reached`` there.
     """
 
     model_config = {"frozen": True}
