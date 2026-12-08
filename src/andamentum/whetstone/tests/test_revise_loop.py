@@ -206,6 +206,84 @@ async def test_a_code_check_refusal_stops_and_the_judge_is_not_called(
     assert result.text == result.first_text
 
 
+def _first_attempt_adds_a_number(replacement: str) -> TextStub:
+    """A reviser whose first answer adds a number no source gives; a retry is
+    told the refusal and writes *replacement* instead."""
+
+    def respond(_instructions: str, prompt: str) -> str:
+        text = _document_of(prompt)
+        if "was refused" in prompt:
+            return text.replace("earns its place", replacement)
+        return text.replace("earns its place", "earns its place by 77 percent")
+
+    return TextStub(respond)
+
+
+async def test_a_code_refusal_gets_one_retry_that_is_kept(tmp_path: Path) -> None:
+    path = _docx(tmp_path / "draft.docx")
+    stub = _first_attempt_adds_a_number("improves the fit of the model")
+    out = tmp_path / "rounds"
+    result = await run(path, stub, Script([_finding()], []), judge("b"), out=out)
+    assert result.stop == "condition_met" and result.revisions_kept == 1
+    first = result.rounds[0]
+    assert first.retried and first.gate is not None and first.gate.kept
+    assert first.revise_requests == 2
+    assert len(stub.calls) == 2
+    retry_prompt = stub.calls[1][1]
+    assert "refused: numbers" in retry_prompt and "77" in retry_prompt
+    assert "must not appear" in retry_prompt
+    assert "was refused" not in stub.calls[0][1]
+    assert "improves the fit of the model" in result.text
+    folder = out / "round-01"
+    assert "77 percent" in (folder / "revision-refused.md").read_text()
+    assert '"numbers"' in (folder / "gate-refused.json").read_text()
+    assert "improves the fit" in (folder / "revision.md").read_text()
+    assert '"kept": true' in (folder / "gate.json").read_text()
+    assert not result.rounds[1].retried
+
+
+async def test_a_refused_retry_stops_with_no_gain(tmp_path: Path) -> None:
+    path = _docx(tmp_path / "draft.docx")
+    stub = _first_attempt_adds_a_number("earns its place by 88 percent")
+    mock = judge("b")
+    result = await run(path, stub, Script([_finding()]), mock)
+    assert result.stop == "no_gain" and result.text == result.first_text
+    assert result.rounds[0].retried and not result.rounds[0].gate.kept  # type: ignore[union-attr]
+    assert result.rounds[0].gate.reason == "numbers"  # type: ignore[union-attr]
+    assert len(stub.calls) == 2, "at most one retry per round"
+    mock.assert_not_called()
+
+
+async def test_a_judge_refusal_gets_no_retry(tmp_path: Path) -> None:
+    path = _docx(tmp_path / "draft.docx")
+    stub = reviser(("earns its place", "improves the fit of the model"))
+    result = await run(path, stub, Script([_finding()]), judge("tie"))
+    assert result.stop == "no_gain"
+    assert not result.rounds[0].retried
+    assert len(stub.calls) == 1
+
+
+async def test_the_retry_is_made_once_per_round_not_once_per_run(
+    tmp_path: Path,
+) -> None:
+    path = _docx(tmp_path / "draft.docx")
+
+    def respond(_instructions: str, prompt: str) -> str:
+        text = _document_of(prompt)
+        if "was refused" in prompt:
+            return text + " The sites differ in size."
+        return text + " Twelve sites gave 99 results."
+
+    stub = TextStub(respond)
+    result = await run(
+        path, stub, Script([_finding()]), judge("b"),
+        spec=RevisionSpec(check="structure", max_rounds=2),
+    )  # fmt: skip
+    assert [r.retried for r in result.rounds if r.gate is not None] == [True, True]
+    assert result.revisions_kept == 2
+    assert len(stub.calls) == 4
+
+
 async def test_the_cap_counts_revisions_and_the_last_text_is_reviewed(
     tmp_path: Path,
 ) -> None:
