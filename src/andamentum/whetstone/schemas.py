@@ -520,12 +520,12 @@ class ReviewResult(BaseModel):
     when a caller sets them.
     """
 
-    summary: str = ""  # filled in Phase 4 (Synthesise)
+    summary: str = ""  # one line of counts, written by code
     findings: list[Finding] = Field(default_factory=list)  # post-LLM, Phase 2+
     deterministic_findings: list[Finding] = Field(default_factory=list)
     # Criteria whose reviewer call crashed and contributed nothing — recorded
     # so renderers can flag partial coverage instead of presenting an
-    # incomplete cascade as a complete review.
+    # incomplete review as a complete one.
     failed_criteria: list[str] = Field(default_factory=list)
     # Aggregate-failure flag: set (with a reason) when the soft-failure
     # rate crossed the pipeline's threshold — e.g. most review criteria
@@ -539,8 +539,8 @@ class ReviewResult(BaseModel):
     # Populated only when the editor ran (editor=True); empty otherwise,
     # which is not the same as 'every finding was fixed'.
     declined_findings: list[DeclinedFinding] = Field(default_factory=list)
-    # What the draft claims as new, found on every run and verified on none
-    # of them unless --check-novelty was passed. Empty means the extractor
+    # What the draft claims as new. Filled only when --check-novelty was
+    # passed; empty otherwise. With the flag, empty means the extractor
     # found no assertion of being first/novel/unique — a short story or a
     # tutorial produces an empty list naturally, so no document-type rule
     # is needed.
