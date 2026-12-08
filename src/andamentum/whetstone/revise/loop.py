@@ -16,6 +16,10 @@ the stop is a function of typed state). Each round:
 
 ``max_rounds`` is the most revisions made; the text after the last one is
 reviewed once more, so ``condition_met`` can still be the answer at the cap.
+Under ``check="structure"`` the cap is a normal end: the loop is a fixed number
+of rounds, the gate keeps only a better text, and the findings of the last review
+are left for the authors (``rounds_done``). The other checks end at the cap with
+``cap_reached``, which is a failure to meet the condition.
 A condition that cannot be checked at all (no reference list, a figure the
 text never names) stops before any revision: ``unresolvable``.
 
@@ -48,6 +52,7 @@ from .diff import diff_word_text
 from .gate import LENGTH_SLACK, GateResult, gate
 from .reviser import Revision, revise_text
 from .spec import RevisionSpec
+from .structure import structure_clean
 from .word_text import read_word_text
 
 if TYPE_CHECKING:
@@ -55,7 +60,9 @@ if TYPE_CHECKING:
 
     from ..pipeline.reviewers import ReviewerProfile
 
-StoppedReason = Literal["condition_met", "no_gain", "cap_reached", "unresolvable"]
+StoppedReason = Literal[
+    "condition_met", "rounds_done", "no_gain", "cap_reached", "unresolvable"
+]
 
 
 class RoundRecord(BaseModel):
@@ -104,6 +111,11 @@ class RevisionResult(BaseModel):
     @property
     def condition_met(self) -> bool:
         return self.stop == "condition_met"
+
+    @property
+    def finished(self) -> bool:
+        """True for a normal end: the condition held, or the ``structure`` rounds were done."""
+        return self.stop in ("condition_met", "rounds_done")
 
     @property
     def revisions_kept(self) -> int:
@@ -187,6 +199,11 @@ async def revise_document(
     progress: Callable[[str], None] | None = None,
 ) -> RevisionResult:
     """Review *document*, rewrite it and review it again, until the condition holds.
+
+    Under ``check="structure"`` the loop makes at most ``max_rounds`` revisions and
+    ends there normally (``stop == "rounds_done"``, :attr:`RevisionResult.finished`);
+    the findings still open are ``open_findings``. The other checks end at the
+    limit with ``cap_reached``.
 
     *document* is a path, a URL, markdown text or a document already opened (the
     caller then owns it). *spec* is the condition, fixed for the run; ``None``
@@ -315,6 +332,12 @@ async def _revise(
 
         if holding:
             stop, reason = "condition_met", why
+        elif not _loop_allowed(revisions, spec.max_rounds) and spec.check == "structure":
+            stop, reason = (
+                "rounds_done",
+                f"{revisions} revision(s) made; {structure_clean(review).blocking_count} "
+                "major or moderate finding(s) are left for the authors",
+            )
         elif not _loop_allowed(revisions, spec.max_rounds):
             stop, reason = (
                 "cap_reached",

@@ -191,6 +191,9 @@ def _open_docx(
 _ONE_SECTION_IS_ODD = 20_000
 
 
+_LIST_OR_TABLE_LINE = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|\|)")
+
+
 def _write_baseline_docx(markdown: str) -> Path:
     """Write *markdown* out as a plain .docx: headings and paragraphs.
 
@@ -219,7 +222,15 @@ def _write_baseline_docx(markdown: str) -> Path:
     notes: list[str] = []
 
     document = Document()
+    blocks: list[str] = []
     for block in _BLOCK_BREAK.split(markdown):
+        lines = block.strip().splitlines()
+        # A list or a table is one paragraph per line, not one joined paragraph.
+        if lines and all(_LIST_OR_TABLE_LINE.match(line) for line in lines):
+            blocks.extend(lines)
+        else:
+            blocks.append(block)
+    for block in blocks:
         block = block.strip()
         if not block:
             continue

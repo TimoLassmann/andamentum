@@ -11,7 +11,9 @@ from pydantic import BaseModel, ConfigDict
 # per-sentence verdict under that name (``harness/draft/cite.py``).
 Role = Literal["drafter", "critic", "judge", "reader"]
 ROLE_NAMES: tuple[Role, ...] = ("drafter", "critic", "judge")
-StopReason = Literal["goal_met", "no_progress", "cap_reached", "unresolvable"]
+StopReason = Literal[
+    "goal_met", "rounds_done", "no_progress", "cap_reached", "unresolvable"
+]
 
 
 class Roles(BaseModel):

@@ -190,7 +190,7 @@ andamentum-whetstone revise draft.md --model anthropic:claude-haiku-4-5 \
 
 `-o FILE.md` is the revised text, `.html` the same typeset, and `.docx` the input with every change as a tracked change. A Word file cannot carry a new heading, a table that changes shape or a changed heading level; the rewrite is told not to make them (also when the input is markdown but a `.docx` is among the outputs), and whatever it made anyway is printed as "not done", never dropped. Numbers and intervals the code checks still find in the final text are printed as "left for you".
 
-`--until-clean structure` holds when the review finds no major or moderate problem; pair it with `--reviewer reader` for the flow of the text. `--until-clean citations` holds when every citation matches the reference list. `andamentum-whetstone revise --help` also shows the figure check.
+`--until-clean structure` makes up to 4 rounds of review, rewrite and gate and stops early when the review finds no major or moderate problem; reaching the 4 rounds is a normal end (`rounds_done`, exit 0), and the findings still open are listed for you; pair it with `--reviewer reader` for the flow of the text. `--until-clean citations` holds when every citation matches the reference list. `andamentum-whetstone revise --help` also shows the figure check.
 
 ### proofread: readability and style
 

@@ -43,7 +43,7 @@ class RoundRecord(BaseModel):
 class PaperResult(BaseModel):
     out: Path
     paper: Path  # the final version
-    stop_reason: str  # condition_met, no_gain, cap_reached or unresolvable
+    stop_reason: str  # condition_met, rounds_done, no_gain, cap_reached or unresolvable
     reason: str
     rounds: list[RoundRecord]
     open_findings: list[str]  # the last review's findings, when it was not clean

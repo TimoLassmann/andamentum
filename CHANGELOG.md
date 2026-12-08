@@ -18,7 +18,8 @@
     holds, one whole-document rewrite, then a gate (code checks on order,
     length and the counts of numbers, intervals and placeholders, then a
     judge in both orders) that keeps or refuses the rewrite; it stops with
-    `condition_met`, `no_gain`, `cap_reached` or `unresolvable`. In compose
+    `condition_met`, `rounds_done` (the `structure` check at its round limit),
+    `no_gain`, `cap_reached` or `unresolvable`. In compose
     one `Improve` step replaces `Check` and `Revise`; the reader test, the
     per-sentence grounding check and the model-written summary are gone, and
     the Word draft and `andamentum-paper` (`--depth`) run their text through

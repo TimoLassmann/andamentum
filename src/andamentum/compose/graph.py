@@ -523,7 +523,7 @@ class Finish(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
             ComposeResult(
                 folder=deps.bundle_dir,
                 outputs=outputs,
-                goal_met=stop == "goal_met",
+                goal_met=stop in ("goal_met", "rounds_done"),
                 stop_reason=stop,
                 rounds=rounds,
                 failing_checks=failing,
