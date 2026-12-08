@@ -45,12 +45,14 @@ Two commitments shape the whole package:
 
 **Reviewing your own drafts**
 - `andamentum.whetstone` — review of your own drafts. One command reviews,
-  rewrites as tracked changes, checks the references (with a Crossref
-  lookup) and lists what the draft claims as new; flags turn parts off
-  (`--offline` makes no network call besides the model). Also `revise`
-  (review → edit → re-review until a condition you state, or a fixed check,
-  holds), panel mode, checklist mode (a fixed bank of quota-driven probes →
-  deterministic coverage table), and an opt-in web novelty check
+  rewrites as tracked changes and checks the references (with a Crossref
+  lookup); every review call reads the whole document and the sources you
+  name (`--source`), and flags turn parts off (`--offline` makes no network
+  call besides the model). Also `revise` (review → rewrite the whole
+  document → keep it only if a gate passes, until a condition you state, or a
+  fixed check, holds), panel mode, checklist mode (a fixed bank of
+  quota-driven probes → deterministic coverage table), and an opt-in novelty
+  check of what the draft claims as new
 - `andamentum.references` — reference checking in any citation style
   (numbers in brackets or parentheses, superscript, author-year, footnotes,
   Pandoc keys): citations against the list, then each entry against
