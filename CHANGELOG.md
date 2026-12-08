@@ -4,6 +4,27 @@
 
 ### Added
 
+  - **whetstone: one reviewer and one revise loop, used by compose, paper
+    and the Word draft.** `review_document` reads the whole document and every
+    source in each call: one plain-text call per criterion, each finding
+    quotes the document or a source, and code finds the quote (one repair
+    call; what still has none is dropped). `--depth quick|standard|deep` sets
+    how hard it looks (`deep` adds gap rounds and one refute call per
+    finding), and `--source FILE_OR_URL` (repeatable) names the files the
+    draft was written from; `checklist` takes `--source` too and asks one call
+    per probe over the whole document. The summary is one line counted by
+    code. The list of what the draft claims as new now runs only with
+    `--check-novelty`. `revise` is one loop: review, stop when the condition
+    holds, one whole-document rewrite, then a gate (code checks on order,
+    length and the counts of numbers, intervals and placeholders, then a
+    judge in both orders) that keeps or refuses the rewrite; it stops with
+    `condition_met`, `no_gain`, `cap_reached` or `unresolvable`. In compose
+    one `Improve` step replaces `Check` and `Revise`; the reader test, the
+    per-sentence grounding check and the model-written summary are gone, and
+    the Word draft and `andamentum-paper` (`--depth`) run their text through
+    the same loop. The criterion-cascade graph (gap loop, consolidation, gate,
+    synthesis), the recheck question and `review --decision-record` are
+    removed; `--decision-model` still answers the document-type question.
   - **Document store: keyword search with no model.** `KeywordSearcher`
     ranks chunks by BM25 only (no embedding, no rerank) and keeps `where`,
     `since` and `until`; `Store.open_with_keyword_search(path)` opens a store
