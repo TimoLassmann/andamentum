@@ -102,12 +102,18 @@ def instructions(
     return "\n\n".join(parts)
 
 
-def prompt(text: str, findings: Sequence[Finding], sources: Sequence[Source]) -> str:
+def prompt(
+    text: str,
+    findings: Sequence[Finding],
+    sources: Sequence[Source],
+    refusal: str = "",
+) -> str:
     block = sources_block(sources)
     return (
         (f"{block}\n\n" if block else "")
         + f"<document>\n{text}\n</document>\n\n"
         + f"Findings:\n\n{format_findings(list(findings))}"
+        + (f"\n\n{refusal}" if refusal else "")
     )
 
 
@@ -123,10 +129,15 @@ async def revise_text(
     rules: str = "",
     target_words: tuple[int, int] | None = None,
     max_output_tokens: int = 32_000,
+    refusal: str = "",
 ) -> Revision:
-    """The document again, with *findings* fixed. Raises ``TextCutError`` when cut."""
+    """The document again, with *findings* fixed. Raises ``TextCutError`` when cut.
+
+    *refusal* is the plain statement of why an earlier attempt was refused (the
+    retry of a round); it is added after the findings.
+    """
     answer = await run_text(
-        prompt(text, findings, sources),
+        prompt(text, findings, sources, refusal),
         model=model,
         instructions=instructions(
             word_input=word_input,

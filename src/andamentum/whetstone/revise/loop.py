@@ -10,7 +10,9 @@ the stop is a function of typed state). Each round:
    (:mod:`.reviser`), from the sources, the text and the findings.
 4. **Gate** the revision (:mod:`.gate`): the code checks, then the judge. A
    revision that passes replaces the text and the loop goes back to 1; one that
-   does not stops the loop: ``no_gain``.
+   does not stops the loop: ``no_gain``. When a code check refuses the rewrite
+   the reviser is called once more, told the refusal, and the retry is gated in
+   full; a judge refusal gets no retry.
 
 ``max_rounds`` is the most revisions made; the text after the last one is
 reviewed once more, so ``condition_met`` can still be the answer at the cap.
@@ -44,7 +46,7 @@ from .checks import CHECKS, Check
 from .conditions import extra_criteria, holds, read_condition
 from .diff import diff_word_text
 from .gate import LENGTH_SLACK, GateResult, gate
-from .reviser import revise_text
+from .reviser import Revision, revise_text
 from .spec import RevisionSpec
 from .word_text import read_word_text
 
@@ -70,6 +72,9 @@ class RoundRecord(BaseModel):
     revise_seconds: float = 0.0
     revise_input_tokens: int = 0
     revise_output_tokens: int = 0
+    retried: bool = False
+    """True when a code check refused the first rewrite and a second one was made;
+    ``gate`` and the revise counts then cover both attempts."""
 
 
 class RevisionResult(BaseModel):
@@ -110,7 +115,25 @@ def _loop_allowed(count: int, cap: int) -> bool:
     return count < cap
 
 
-def _write_round(out: Path, record: RoundRecord, revision: str | None) -> None:
+_JUDGE_REASONS = ("judge", "judge_order")
+
+
+def _refusal_statement(verdict: GateResult) -> str:
+    """What the retry is told: the refusal in words and what to do about it."""
+    return (
+        f"Your previous revision of this document was refused: {verdict.reason}"
+        + (f" ({verdict.detail})" if verdict.detail else "")
+        + ". Write the revision again without that defect: a number that is not "
+        "in the previous text or the sources must not appear."
+    )
+
+
+def _write_round(
+    out: Path,
+    record: RoundRecord,
+    revision: str | None,
+    refused: tuple[str, GateResult] | None = None,
+) -> None:
     folder = out / f"round-{record.round:02d}"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "review.json").write_text(
@@ -121,6 +144,11 @@ def _write_round(out: Path, record: RoundRecord, revision: str | None) -> None:
     if record.gate is not None:
         (folder / "gate.json").write_text(
             record.gate.model_dump_json(indent=2), encoding="utf-8"
+        )
+    if refused is not None:
+        (folder / "revision-refused.md").write_text(refused[0], encoding="utf-8")
+        (folder / "gate-refused.json").write_text(
+            refused[1].model_dump_json(indent=2), encoding="utf-8"
         )
 
 
@@ -310,18 +338,45 @@ async def _revise(
                 target_words=target_words, extra_checks=extra_checks,
                 length_slack=length_slack,
             )  # fmt: skip
+            refused: tuple[str, GateResult] | None = None
+            usage = revision
+            if not verdict.kept and verdict.reason not in _JUDGE_REASONS:
+                # A code check refused the rewrite: one more attempt, told why.
+                say(f"round {number}: retry ({verdict.reason})")
+                refused = (revision.text, verdict)
+                retry = await revise_text(
+                    text, review.findings, model=model, sources=sources,
+                    word_input=word_input, markdown=markdown_input,
+                    length_slack=length_slack, rules=instructions,
+                    target_words=target_words, max_output_tokens=max_output_tokens,
+                    refusal=_refusal_statement(verdict),
+                )  # fmt: skip
+                verdict = await gate(
+                    text, retry.text, sources=sources, judge_model=judge_model,
+                    target_words=target_words, extra_checks=extra_checks,
+                    length_slack=length_slack,
+                )  # fmt: skip
+                usage = Revision(
+                    text=retry.text,
+                    requests=revision.requests + retry.requests,
+                    seconds=revision.seconds + retry.seconds,
+                    input_tokens=revision.input_tokens + retry.input_tokens,
+                    output_tokens=revision.output_tokens + retry.output_tokens,
+                )
+                revision = retry
             record = record.model_copy(
                 update={
                     "gate": verdict,
-                    "revise_requests": revision.requests,
-                    "revise_seconds": revision.seconds,
-                    "revise_input_tokens": revision.input_tokens,
-                    "revise_output_tokens": revision.output_tokens,
+                    "retried": refused is not None,
+                    "revise_requests": usage.requests,
+                    "revise_seconds": usage.seconds,
+                    "revise_input_tokens": usage.input_tokens,
+                    "revise_output_tokens": usage.output_tokens,
                 }
             )
             rounds[-1] = record
             if out is not None:
-                _write_round(out, record, revision.text)
+                _write_round(out, record, revision.text, refused)
             if verdict.kept:
                 text = revision.text
                 revisions += 1
