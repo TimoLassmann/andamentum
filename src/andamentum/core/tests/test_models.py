@@ -101,6 +101,13 @@ class TestOllamaTimeouts:
         for name in ("ollama:gemma4:31b-cloud", "ollama:apollo:cloud"):
             assert resolve_model(name).client.timeout.read == 600
 
+    def test_self_hosted_ollama_sends_the_output_limit_as_max_tokens(self, monkeypatch):
+        """The server ignores ``max_completion_tokens``; an ignored limit never stops a call."""
+        monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+        key = "openai_chat_supports_max_completion_tokens"
+        assert resolve_model("ollama:llama3").profile[key] is False
+        assert resolve_model("ollama:gemma4:31b-cloud").profile.get(key, True) is True
+
     def test_which_ollama_models_are_self_hosted(self, monkeypatch):
         from andamentum.core.models import is_self_hosted_ollama
 

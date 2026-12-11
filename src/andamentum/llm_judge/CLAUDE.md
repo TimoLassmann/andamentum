@@ -16,3 +16,4 @@ Moved from the root `CLAUDE.md`, word for word. Claude Code loads this file when
 - The type of `model` sets the mode: one id (`str`) = fast, a list = panel. The first lines of the package docstring and `--help` say so.
 - Errors derive from `JudgeError` (a `ValueError`); a degenerate model list or criteria list raises `InvalidJudgeInputError`.
 - CLI exit codes: 0 success (a "fails" verdict is data, not an error) / 2 usage / 3 criteria file unreadable / 4 run failed.
+- Each judge call sends an output limit (`elicit.MAX_OUTPUT_TOKENS`, 16,000). A verdict is short; the limit stops an answer that does not end, which on a self-hosted model (no read timeout) blocked the caller for an unlimited time (measured: one call of 89 minutes). A cut call raises like any other failed call.

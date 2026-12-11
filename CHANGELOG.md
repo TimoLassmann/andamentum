@@ -85,6 +85,13 @@
 
 ### Fixed
 
+  - **local Ollama models:** the output limit of a call now reaches the
+    server. It was sent as `max_completion_tokens`, which a self-hosted
+    Ollama server ignores, so a call that did not stop ran without end (a
+    local model has no read timeout). It is sent as `max_tokens` now.
+  - **llm_judge:** each judge call has an output limit (16,000 tokens). It
+    had none, so a judge answer that did not end blocked `whetstone revise`
+    and every other caller.
   - **andamentum-word:** a rerun into the same `-o DIR` no longer writes over
     a copy you edited (it was lost before). The tool fingerprints what it
     writes (`state/outputs.json`): an unchanged earlier copy is written over,

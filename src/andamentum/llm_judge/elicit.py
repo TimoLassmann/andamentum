@@ -64,6 +64,12 @@ T = TypeVar("T", bound=BaseModel)
 FAST_TEMPERATURE = 0.0
 PANEL_SAMPLING_TEMPERATURE = 0.7
 
+# The most one judge call may write. A verdict is short, so this is far above
+# a normal answer, thinking included; it stops an answer that does not end (a
+# self-hosted model has no read timeout). A call cut here raises, as any other
+# failed call does.
+MAX_OUTPUT_TOKENS = 16_000
+
 
 # The field descriptions below are not decoration: they are compiled into the
 # JSON schema the model actually fills, and on the PromptedOutput path that
@@ -230,6 +236,7 @@ async def _run(
     """
     resolved = _get_resolved_model(model)
     settings = ModelSettings(
+        max_tokens=MAX_OUTPUT_TOKENS,
         **temperature_settings(temperature, model=resolved),  # type: ignore[typeddict-item]
         **thinking_settings(thinking, model=resolved),  # type: ignore[typeddict-item]
     )

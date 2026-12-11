@@ -11,7 +11,9 @@ read timeout. The libraries' default (wait 10 minutes, then send the same
 request again two times) suits a cloud API, where a long wait means a hung
 server; on a local machine a long answer is normal work, and a repeat throws
 the finished part away and starts it again. The connection timeout stays, so
-a server that is not running still fails at once.
+a server that is not running still fails at once. The output limit of a call
+is what stops a local answer that does not end, so it is sent under the name
+the server obeys (``OLLAMA_SELF_HOSTED``).
 
 Environment variables:
 - OLLAMA_BASE_URL: Ollama API endpoint (default http://localhost:11434/v1)
@@ -70,6 +72,13 @@ CLAUDE_ON_BEDROCK: Any = {
 # read timeout: see the module docstring.
 OLLAMA_CONNECT_TIMEOUT = 5.0
 
+# A self-hosted Ollama server obeys the output limit only under the name
+# ``max_tokens`` and ignores ``max_completion_tokens``, the name pydantic-ai
+# sends by default (measured on Ollama 0.40: a limit of 20 gave 1402 tokens
+# under the default name and 20 under ``max_tokens``). With no read timeout, an
+# ignored limit lets a call that does not stop run without end.
+OLLAMA_SELF_HOSTED: Any = {"openai_chat_supports_max_completion_tokens": False}
+
 
 def is_ollama_cloud(model_name: str, *, base_url: str) -> bool:
     """True when an Ollama model runs on Ollama Cloud, not on the server itself.
@@ -127,6 +136,7 @@ def resolve_model(model: str) -> Any:
         return OllamaModel(
             model_name=model_name,
             provider=OllamaProvider(openai_client=client),
+            profile=OLLAMA_SELF_HOSTED,
         )
 
     if model.startswith("bedrock:"):
