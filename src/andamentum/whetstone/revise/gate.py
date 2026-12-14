@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 
+from ...core.agents import ThinkingLevel
 from ..sources import Source, sources_block
 from .checks import CHECKS, Check
 
@@ -99,6 +100,7 @@ async def gate(
     extra_checks: Sequence[Check] = (),
     judge_criteria: Sequence[JudgeCriterion] | None = None,
     length_slack: float = LENGTH_SLACK,
+    thinking: ThinkingLevel | None = None,
 ) -> GateResult:
     """Decide whether *after* replaces *before*."""
     checks = (*CHECKS, *extra_checks)
@@ -149,6 +151,7 @@ async def gate(
         criteria=list(judge_criteria) if judge_criteria is not None else None,
         context=judge_context(sources),
         model=judge_model,
+        thinking=thinking,
     )
     judged = {
         "judge_winner": verdict.winner,

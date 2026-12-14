@@ -66,6 +66,25 @@ async def run(respond, doc, **kw):
     return result, stub
 
 
+async def test_the_thinking_level_reaches_every_review_call(doc, monkeypatch):
+    from andamentum.whetstone.review import context
+
+    asked = []
+    real = context.run_text
+
+    async def recording(prompt, **kwargs):
+        asked.append(kwargs.get("thinking"))
+        return await real(prompt, **kwargs)
+
+    monkeypatch.setattr(context, "run_text", recording)
+    respond = lambda i, p: block(quote="coverage of 94.1%", criterion="Evidence")  # noqa: E731
+    await run(respond, doc, thinking="none")
+    count = len(asked)
+    await run(respond, doc)
+    assert count >= len(CRITERIA) and asked[:count] == ["none"] * count
+    assert asked[count:] == [None] * count  # no level given: none is asked for
+
+
 async def test_quick_is_one_call_for_all_criteria(doc):
     result, stub = await run(lambda i, p: block(quote="coverage of 94.1%", criterion="Evidence"),
                              doc, depth="quick")  # fmt: skip

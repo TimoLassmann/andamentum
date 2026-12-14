@@ -116,8 +116,9 @@ def stubbed(monkeypatch):
     """The draft call and the loop, stubbed; records what each got."""
     seen: dict = {}
 
-    async def fake_text(prompt, *, model, instructions):
+    async def fake_text(prompt, *, model, instructions, thinking=None):
         seen["draft_prompt"] = prompt
+        seen["draft_thinking"] = thinking
         seen["draft_instructions"] = instructions
         return _answer("# Apollo\n\nThe ratio was 2.63.\n")
 
@@ -179,7 +180,7 @@ async def test_result_json_lists_rounds_and_gate_records(tmp_path, stubbed):
 async def test_a_cut_draft_stops_the_run_and_no_paper_is_written(tmp_path, monkeypatch):
     from andamentum.core.agents import TextCutError
 
-    async def cut(prompt, *, model, instructions):
+    async def cut(prompt, *, model, instructions, thinking=None):
         raise TextCutError("the model stopped at 50 tokens")
 
     monkeypatch.setattr(api, "run_text", cut)
@@ -192,7 +193,7 @@ async def test_a_cut_draft_stops_the_run_and_no_paper_is_written(tmp_path, monke
 def test_a_cut_answer_exits_4(tmp_path, monkeypatch, capsys):
     from andamentum.core.agents import TextCutError
 
-    async def cut(prompt, *, model, instructions):
+    async def cut(prompt, *, model, instructions, thinking=None):
         raise TextCutError("the model stopped at 50 tokens")
 
     monkeypatch.setattr(api, "run_text", cut)
@@ -215,6 +216,24 @@ def test_a_non_empty_out_exits_2_before_any_model_call(tmp_path, capsys):
 def test_a_missing_project_exits_3(tmp_path, capsys):
     code = cli.main([str(tmp_path / "nope"), "-o", str(tmp_path / "o"), "--model", "m"])
     assert code == 3 and "does not exist" in capsys.readouterr().err
+
+
+async def test_the_thinking_level_reaches_the_draft_and_the_loop(tmp_path, stubbed):
+    stubbed["result"] = _revision(rounds=[_round(1, holds=True)])
+    await api.write_paper(
+        _project(tmp_path), out=tmp_path / "out", model="m", thinking="none"
+    )
+    assert stubbed["draft_thinking"] == "none"
+    assert stubbed["kwargs"]["thinking"] == "none"
+
+
+def test_thinking_is_a_flag_with_four_values_and_no_default():
+    parser = cli.build_parser()
+    assert parser.parse_args(["p", "-o", "o", "--model", "m"]).thinking is None
+    args = parser.parse_args(["p", "-o", "o", "--model", "m", "--thinking", "none"])
+    assert args.thinking == "none"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["p", "-o", "o", "--model", "m", "--thinking", "off"])
 
 
 def test_depth_is_a_flag_with_three_values_and_there_is_no_review_flag():

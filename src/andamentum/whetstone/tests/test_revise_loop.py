@@ -489,6 +489,28 @@ async def test_the_loop_passes_length_slack_to_the_gate_and_the_prompt(
     assert (low, high) == (round(now * 0.9), round(now * 1.1))
 
 
+async def test_the_thinking_level_reaches_the_review_the_rewrite_and_the_judge(
+    tmp_path: Path,
+) -> None:
+    from andamentum.whetstone.revise import reviser as reviser_module
+
+    path = _docx(tmp_path / "draft.docx")
+    asked: list[Any] = []
+    real = reviser_module.run_text
+
+    async def recording(prompt: str, **kwargs: Any) -> Any:
+        asked.append(kwargs.get("thinking"))
+        return await real(prompt, **kwargs)
+
+    script, mock = Script([_finding()], []), judge("b")
+    with patch.object(reviser_module, "run_text", recording):
+        await run(path, reviser(("earns", "takes")), script, mock, thinking="none")
+        await run(path, reviser(("earns", "takes")), Script([_finding()], []), judge("b"))
+    assert script.kwargs[0]["thinking"] == "none"
+    assert mock.call_args.kwargs["thinking"] == "none"
+    assert asked == ["none", None]  # no level given: none is asked for
+
+
 async def test_a_judge_win_in_one_order_only_stops_with_its_own_reason(
     tmp_path: Path,
 ) -> None:

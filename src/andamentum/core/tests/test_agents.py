@@ -287,6 +287,34 @@ class TestRunText:
         await run_text("q", model=stub.model, instructions="i", max_tokens=321)
         assert (stub.settings[0] or {}).get("max_tokens") == 321
 
+    async def test_the_thinking_level_is_sent_with_the_output_limit(self, monkeypatch):
+        from andamentum.core import agents
+        from andamentum.core.tests._text_stub import TextStub
+
+        # The stub is not an Ollama or OpenAI model; stand in for one that reads it.
+        monkeypatch.setattr(
+            agents,
+            "thinking_settings",
+            lambda level, *, model: {"openai_reasoning_effort": level} if level else {},
+        )
+        stub = TextStub(lambda instructions, prompt: "ok")
+        await agents.run_text(
+            "q", model=stub.model, instructions="i", max_tokens=321, thinking="none"
+        )
+        await agents.run_text("q", model=stub.model, instructions="i", thinking="low")
+        await agents.run_text("q", model=stub.model, instructions="i")
+        assert stub.settings[0] == {"openai_reasoning_effort": "none", "max_tokens": 321}
+        assert stub.settings[1] == {"openai_reasoning_effort": "low"}
+        assert not stub.settings[2]
+
+    async def test_a_model_that_does_not_read_a_thinking_level_gets_none(self):
+        from andamentum.core.agents import run_text
+        from andamentum.core.tests._text_stub import TextStub
+
+        stub = TextStub(lambda instructions, prompt: "ok")
+        await run_text("q", model=stub.model, instructions="i", thinking="none")
+        assert not stub.settings[0]
+
     async def test_an_answer_cut_at_the_output_limit_raises(self):
         from andamentum.core import CoreError
         from andamentum.core.agents import TextCutError, run_text

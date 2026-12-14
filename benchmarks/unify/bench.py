@@ -773,13 +773,15 @@ async def metered(step: str, log: Path | None, work: Awaitable[Any]) -> tuple[An
     return result, usage
 
 
-async def text_call(model: Any, *, instructions: str, prompt: str) -> str:
+async def text_call(
+    model: Any, *, instructions: str, prompt: str, thinking: Any = None
+) -> str:
     """One plain-text model call. A text cut at the output limit raises."""
     from andamentum.core.agents import run_text
 
     return (
         await run_text(prompt, model=model, instructions=instructions,
-                       max_tokens=MAX_OUTPUT_TOKENS)
+                       max_tokens=MAX_OUTPUT_TOKENS, thinking=thinking)
     ).text.strip()
 
 
@@ -1015,13 +1017,16 @@ def system(name: str) -> Callable[[System], System]:
 
 
 @system("single")
-async def system_single(project: Project, *, model: Any, out: Path | None = None) -> str:
+async def system_single(
+    project: Project, *, model: Any, out: Path | None = None, thinking: Any = None
+) -> str:
     """One draft call, no loop: the baseline anything cleverer must beat."""
     from andamentum.paper.prompts import WRITE_INSTRUCTIONS
 
     return await text_call(
-        model, instructions=WRITE_INSTRUCTIONS, prompt=sources_block(project.sources)
-    )
+        model, instructions=WRITE_INSTRUCTIONS, prompt=sources_block(project.sources),
+        thinking=thinking,
+    )  # fmt: skip
 
 
 def _round_record(record: Any) -> dict[str, Any]:
@@ -1034,8 +1039,9 @@ def _round_record(record: Any) -> dict[str, Any]:
 
 @system("loop")
 async def system_loop(
-    project: Project, *, model: Any, out: Path | None = None, gate_model: Any = None
-) -> tuple[str, dict[str, Any]]:
+    project: Project, *, model: Any, out: Path | None = None, gate_model: Any = None,
+    thinking: Any = None,
+) -> tuple[str, dict[str, Any]]:  # fmt: skip
     """The draft of ``single`` (its file when present, else one call), then the one revise
     loop: ``revise_document(depth="standard", max_rounds=2)``. Returns the final text and
     the round records. The gate's judge is ``gate_model`` (default: the writer's model);
@@ -1044,12 +1050,12 @@ async def system_loop(
 
     first = out / "single" / f"{slug(project.id)}.md" if out is not None else None
     reused = first is not None and first.exists()
-    draft = first.read_text("utf-8") if reused and first else await system_single(project, model=model)
+    draft = first.read_text("utf-8") if reused and first else await system_single(project, model=model, thinking=thinking)
     rounds = out / "loop" / f"{slug(project.id)}.rounds" if out is not None else None
     result = await revise_document(
         draft, model=model, sources=_as_sources(project.sources), depth="standard",
         spec=RevisionSpec(check="structure", max_rounds=2), judge_model=gate_model,
-        confirm_own_draft=True, out=rounds,
+        confirm_own_draft=True, out=rounds, thinking=thinking,
     )  # fmt: skip
     record = {
         "draft_reused_from_single": reused, "draft": draft,
@@ -1062,14 +1068,15 @@ async def system_loop(
 
 async def write_drafts(
     projects: list[Project], systems: list[str], *, model: Any, out: Path,
-    gate_model: Any = None,
-) -> int:
+    gate_model: Any = None, thinking: Any = None,
+) -> int:  # fmt: skip
     async def one(name: str, project: Project) -> None:
         target = out / name / f"{slug(project.id)}.md"
         if target.exists():
             return
         step = f"write:{name}:{project.id}"
-        extra = {"gate_model": gate_model} if name == "loop" else {}
+        extra: dict[str, Any] = {"gate_model": gate_model} if name == "loop" else {}
+        extra["thinking"] = thinking
         made, usage = await metered(
             step, out / "log.jsonl", SYSTEMS[name](project, model=model, out=out, **extra)
         )
@@ -1096,11 +1103,12 @@ async def cmd_write(args: argparse.Namespace) -> int:
     projects = [load_project(args.data, e) for e in entries]
     args.out.mkdir(parents=True, exist_ok=True)
     write_json(args.out / "run.json", {"tier": args.tier, "model": str(args.model),
-                                        "limit": args.limit,
+                                        "limit": args.limit, "thinking": args.thinking,
                                         "gate_model": str(args.gate_model or args.model)})  # fmt: skip
     return await write_drafts(
-        projects, systems, model=args.model, out=args.out, gate_model=args.gate_model
-    )
+        projects, systems, model=args.model, out=args.out, gate_model=args.gate_model,
+        thinking=args.thinking,
+    )  # fmt: skip
 
 
 _SECTIONS = ("abstract", "introduction", "method", "result", "discussion|conclusion")
@@ -1554,6 +1562,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("score").add_argument("run", type=Path, help="folder written by `review`")
     p = add("write", data=True, tier=True, limit=True, out=True, model=True)
     p.add_argument("--gate-model", help="model of the loop's gate judge (default: --model)")
+    p.add_argument("--thinking", choices=("none", "low", "medium", "high"),
+                   help="thinking level asked of the model in every call (default: none asked)")  # fmt: skip
     p.add_argument("--system", action="append", required=True,
                    help=f"one of: {', '.join(SYSTEMS)}")  # fmt: skip
     add("judge", data=True, judge=True).add_argument("run", type=Path, help="folder of `write`")

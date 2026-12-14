@@ -245,6 +245,7 @@ def test_review_offers_exactly_these_flags() -> None:
         "--offline",
         "--check-novelty",
         "--depth",
+        "--thinking",
         "--source",
     }
 
@@ -252,7 +253,7 @@ def test_review_offers_exactly_these_flags() -> None:
 def test_revise_offers_exactly_these_flags() -> None:
     assert _flags("revise") == _COMMON | {
         "--until", "--until-clean", "--figure", "--figure-model",
-        "--brief", "--depth", "--source",
+        "--brief", "--depth", "--thinking", "--source",
         "--references", "--no-references",
         "--offline",
     }
@@ -280,3 +281,13 @@ def test_the_removed_review_flags_are_usage_errors(
 ) -> None:
     assert cli_mod.main(["review", "d.md", "--model", "m", "-o", "r.md", *flag]) == 2
     assert "unrecognized arguments" in capsys.readouterr().err
+
+
+def test_thinking_is_a_flag_of_review_and_revise_with_no_default() -> None:
+    for name in ("review", "revise"):
+        parser = _subparser(name)
+        assert _default(parser, "thinking") is None
+        (action,) = [a for a in parser._actions if a.dest == "thinking"]
+        assert tuple(action.choices) == ("none", "low", "medium", "high")
+    for name in ("panel", "checklist"):
+        assert not [a for a in _subparser(name)._actions if a.dest == "thinking"]

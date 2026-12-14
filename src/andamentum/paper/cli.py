@@ -68,6 +68,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="how thoroughly each round reviews the paper (default: standard)",
     )
     parser.add_argument(
+        "--thinking",
+        choices=("none", "low", "medium", "high"),
+        help="the thinking level asked of the model in every call (default: none "
+        "asked, so the model's own default applies; only Ollama and OpenAI models "
+        "read it; 'none' makes a local model several times faster)",
+    )
+    parser.add_argument(
         "--json", action="store_true", help="print the result as JSON instead of text"
     )
     return parser
@@ -81,6 +88,7 @@ async def _run(args: argparse.Namespace) -> int:
         out=args.out,
         model=args.model,
         depth=args.depth,
+        thinking=args.thinking,
         progress=_progress,
     )
     if args.json:

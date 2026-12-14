@@ -169,6 +169,7 @@ andamentum-whetstone review draft.md --model anthropic:claude-haiku-4-5 \
 - `--brief TEXT` (or `@FILE`) says what to review against, for example a journal's guidelines.
 - `--no-editor` gives comments only, `--no-references` skips the reference check, and `--offline` keeps the reference check but skips the Crossref lookup.
 - `--depth quick|standard|deep` sets how hard the review looks (default `standard`). `quick` is one call for all criteria; `standard` is one call per criterion, each reading the whole draft; `deep` adds gap rounds and one call per finding that checks it against the text.
+- `--thinking none|low|medium|high` asks the model for a thinking level in every call (with `revise`: the review, the rewrite and the judge). Without the flag the model uses its own default. Only Ollama and OpenAI models read it. A local model is several times faster with `--thinking none`: one paper through `revise` took 68 minutes with it and did not complete in 100 minutes without it (one measurement, one 20 GB model, a 64 GB laptop).
 - `--source FILE_OR_URL` (repeatable) names a file the draft was written from, for example a results table. Every call reads all sources, and a finding may quote one: it is listed in the report with the source's name, and in the `.docx` it is in the report body, not a comment. An unreadable source exits 3; a web address is refused with `--offline`.
 - `--decision-model NAME` lets a local decision model answer the document-type question instead of `--model`.
 - Other commands: `checklist` (a fixed set of checks, one call per check, and a coverage table that you can compare between versions; `--source` works as on `review`, and there is no `--depth`), `panel` (several simulated experts), `verify-provenance` (no model).
@@ -238,6 +239,8 @@ Describe the work in `apollo-study/brief.md` (the question, what you expect, the
 andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b-cloud
 andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b-cloud --depth quick --json
 ```
+
+`--thinking none|low|medium|high` works as for `andamentum-whetstone`: it applies to the draft and to every call of the loop.
 
 To work on a Word file you already have, use `andamentum-word draft`.
 

@@ -507,7 +507,7 @@ def _add_typed_flags(
 
 
 def _add_depth_and_source_flags(parser: argparse.ArgumentParser) -> None:
-    """``--depth`` and ``--source``: review and revise."""
+    """``--depth``, ``--thinking`` and ``--source``: review and revise."""
     checks = _group(parser, "what to check")
     checks.add_argument(
         "--depth",
@@ -517,6 +517,15 @@ def _add_depth_and_source_flags(parser: argparse.ArgumentParser) -> None:
         "'standard' (default): one call per criterion, each reading the whole "
         "draft and every --source. 'deep': also gap rounds (until one finds "
         "nothing new) and one call per finding that checks it against the text.",
+    )
+    checks.add_argument(
+        "--thinking",
+        choices=("none", "low", "medium", "high"),
+        default=None,
+        help="The thinking level asked of the model in the review calls and, "
+        "with revise, in the rewrite and the judge calls. Default: none asked, "
+        "so the model's own default applies. Only Ollama and OpenAI models read "
+        "it; 'none' makes a local model several times faster.",
     )
     _add_source_flag(
         parser,
@@ -1365,6 +1374,8 @@ def _next_steps(args: argparse.Namespace, result: Any) -> list[str]:
         parts += ["--source", shlex.quote(source)]
     if getattr(args, "depth", "standard") != "standard":
         parts += ["--depth", args.depth]
+    if getattr(args, "thinking", None):
+        parts += ["--thinking", args.thinking]
     if args.offline:
         parts.append("--offline")
     if not args.references:
@@ -1693,6 +1704,7 @@ async def _review_and_write(
                     figure_model=args.figure_model,
                 ),
                 depth=args.depth,
+                thinking=getattr(args, "thinking", None),
                 # _validate_args parses the name; derived again for a caller
                 # that built the namespace itself (the tests do).
                 reviewer=PROFILES[
@@ -1773,6 +1785,7 @@ async def _review_and_write(
                     novelty_research=novelty_research if index == 0 else None,
                     sources=sources or (),
                     depth=args.depth,
+                    thinking=getattr(args, "thinking", None),
                     # The profile is resolved inside the pipeline, not
                     # here: the document type it resolves against is
                     # only known once the classifier has run, and

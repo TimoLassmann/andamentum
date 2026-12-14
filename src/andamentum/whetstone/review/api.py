@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
+from ...core.agents import ThinkingLevel
 from ..pipeline.criteria import Criterion
 from ..reviewed_document import ReviewedDocument, open_source
 from ..schemas import (
@@ -80,6 +81,7 @@ async def review_text(
     max_input_chars: int = 400_000,
     max_output_tokens: int = 32_000,
     brief: str = "",
+    thinking: ThinkingLevel | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> ReviewResult:
     """Review *document* against *criteria*, with every call seeing the whole text and sources.
@@ -100,7 +102,7 @@ async def review_text(
     ctx = make_input(
         document, model=model, sources=sources, criteria=criteria,
         max_input_chars=max_input_chars, max_output_tokens=max_output_tokens,
-        brief=brief, progress=progress,
+        brief=brief, progress=progress, thinking=thinking,
     )  # fmt: skip
     found = await _find(ctx, depth, max_gap_rounds)
     findings = await repair(ctx, found)
@@ -149,6 +151,7 @@ async def review_document(
     max_gap_rounds: int = 3,
     max_input_chars: int = 400_000,
     max_output_tokens: int = 32_000,
+    thinking: ThinkingLevel | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> ReviewResult:
     """Review a draft: the main entry point of whetstone.
@@ -197,6 +200,10 @@ async def review_document(
         max_input_chars: Text longer than this, with the sources, is read in
             pieces.
         max_output_tokens: The most one call may write.
+        thinking: The thinking level asked of the model in each review call
+            (``none``, ``low``, ``medium``, ``high``). ``None`` asks for none,
+            so the model's own default applies. Only Ollama and OpenAI models
+            read it.
         progress: Receives one line for each finding dropped and each call
             that failed.
 
@@ -233,7 +240,7 @@ async def review_document(
             extra_findings=extra_findings, patch_author=patch_author,
             decision_model=decision_model, max_gap_rounds=max_gap_rounds,
             max_input_chars=max_input_chars, max_output_tokens=max_output_tokens,
-            progress=progress,
+            thinking=thinking, progress=progress,
         )  # fmt: skip
     finally:
         if owned:
@@ -262,6 +269,7 @@ async def _review_opened(
     max_gap_rounds: int,
     max_input_chars: int,
     max_output_tokens: int,
+    thinking: ThinkingLevel | None,
     progress: Callable[[str], None] | None,
 ) -> ReviewResult:
     from .._confidentiality import check_confidentiality
@@ -317,7 +325,8 @@ async def _review_opened(
     result = await review_text(
         document, model=model, sources=sources, criteria=active, depth=depth,
         max_gap_rounds=max_gap_rounds, max_input_chars=max_input_chars,
-        max_output_tokens=max_output_tokens, brief=resolved.brief, progress=progress,
+        max_output_tokens=max_output_tokens, brief=resolved.brief,
+        thinking=thinking, progress=progress,
     )  # fmt: skip
 
     novelty_claims: list[NoveltyClaim] = []

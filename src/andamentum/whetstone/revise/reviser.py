@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from andamentum.core.agents import run_text
+from andamentum.core.agents import ThinkingLevel, run_text
 
 from ..review.lines import format_findings
 from ..schemas import Finding
@@ -130,6 +130,7 @@ async def revise_text(
     target_words: tuple[int, int] | None = None,
     max_output_tokens: int = 32_000,
     refusal: str = "",
+    thinking: ThinkingLevel | None = None,
 ) -> Revision:
     """The document again, with *findings* fixed. Raises ``TextCutError`` when cut.
 
@@ -148,6 +149,7 @@ async def revise_text(
             target_words=target_words,
         ),
         max_tokens=max_output_tokens,
+        thinking=thinking,
     )
     return Revision(
         text=_bare(answer.text),

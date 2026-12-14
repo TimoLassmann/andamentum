@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ...chunker import chunk
-from ...core.agents import run_text
+from ...core.agents import ThinkingLevel, run_text
 from ..errors import InputTooLongError
 from ..pipeline.criteria import Criterion
 from ..pipeline.model import Section
@@ -33,6 +33,7 @@ class ReviewInput:
     criteria: list[Criterion]
     max_output_tokens: int
     brief: str = ""  # the reviewer's stance, at the top of every finding call
+    thinking: ThinkingLevel | None = None  # None: the model's own default
     progress: Callable[[str], None] | None = None
     requests: int = 0
     failed: list[str] = field(default_factory=list)  # criteria whose call failed
@@ -50,6 +51,7 @@ class ReviewInput:
             model=self.model,
             instructions=instructions,
             max_tokens=self.max_output_tokens,
+            thinking=self.thinking,
         )
         self.requests += result.requests
         return result.text
@@ -89,6 +91,7 @@ def make_input(
     max_output_tokens: int,
     brief: str,
     progress: Callable[[str], None] | None,
+    thinking: ThinkingLevel | None = None,
 ) -> ReviewInput:
     pieces, block = split_input(document.text, sources, max_input_chars=max_input_chars)
     return ReviewInput(
@@ -101,4 +104,5 @@ def make_input(
         max_output_tokens=max_output_tokens,
         brief=brief,
         progress=progress,
+        thinking=thinking,
     )

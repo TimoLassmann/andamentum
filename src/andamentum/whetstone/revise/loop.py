@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 
+from ...core.agents import ThinkingLevel
 from ..pipeline.criteria import Criterion
 from ..reviewed_document import ReviewedDocument, open_source
 from ..review import Depth, review_document
@@ -195,6 +196,7 @@ async def revise_document(
     extra_checks: Sequence[Check] = (),
     decision_model: DecisionModel | None = None,
     max_output_tokens: int = 32_000,
+    thinking: ThinkingLevel | None = None,
     out: Path | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> RevisionResult:
@@ -223,7 +225,10 @@ async def revise_document(
 
     Raises ``ConfidentialityMarkerError`` for a text that looks like peer-review
     material, and whatever the model calls raise (a revision cut at
-    *max_output_tokens* raises ``TextCutError``).
+    *max_output_tokens* raises ``TextCutError``). *thinking* is the thinking
+    level asked of the model in the review calls, the rewrite and the judge
+    calls of the gate; ``None`` asks for none, so each model's own default
+    applies.
     """
     spec = spec if spec is not None else RevisionSpec(check="structure")
     owned = not isinstance(document, ReviewedDocument)
@@ -237,7 +242,8 @@ async def revise_document(
             judge_model=judge_model or model, length_slack=length_slack,
             word_output=word_output, extra_findings=extra_findings,
             extra_checks=extra_checks, decision_model=decision_model,
-            max_output_tokens=max_output_tokens, out=out, progress=progress,
+            max_output_tokens=max_output_tokens, thinking=thinking, out=out,
+            progress=progress,
         )  # fmt: skip
     finally:
         if owned:
@@ -265,6 +271,7 @@ async def _revise(
     extra_checks: Sequence[Check],
     decision_model: DecisionModel | None,
     max_output_tokens: int,
+    thinking: ThinkingLevel | None,
     out: Path | None,
     progress: Callable[[str], None] | None,
 ) -> RevisionResult:
@@ -314,7 +321,7 @@ async def _revise(
                 editor=False, extra_findings=added,
                 extra_criteria=extra_criteria(spec),
                 decision_model=decision_model, max_output_tokens=max_output_tokens,
-                progress=progress,
+                thinking=thinking, progress=progress,
             )  # fmt: skip
         finally:
             current.cleanup()
@@ -354,12 +361,13 @@ async def _revise(
                 text, review.findings, model=model, sources=sources,
                 word_input=word_input, markdown=markdown_input, length_slack=length_slack, rules=instructions,
                 target_words=target_words, max_output_tokens=max_output_tokens,
+                thinking=thinking,
             )  # fmt: skip
             say(f"round {number}: gate")
             verdict = await gate(
                 text, revision.text, sources=sources, judge_model=judge_model,
                 target_words=target_words, extra_checks=extra_checks,
-                length_slack=length_slack,
+                length_slack=length_slack, thinking=thinking,
             )  # fmt: skip
             refused: tuple[str, GateResult] | None = None
             usage = revision
@@ -372,12 +380,12 @@ async def _revise(
                     word_input=word_input, markdown=markdown_input,
                     length_slack=length_slack, rules=instructions,
                     target_words=target_words, max_output_tokens=max_output_tokens,
-                    refusal=_refusal_statement(verdict),
+                    refusal=_refusal_statement(verdict), thinking=thinking,
                 )  # fmt: skip
                 verdict = await gate(
                     text, retry.text, sources=sources, judge_model=judge_model,
                     target_words=target_words, extra_checks=extra_checks,
-                    length_slack=length_slack,
+                    length_slack=length_slack, thinking=thinking,
                 )  # fmt: skip
                 usage = Revision(
                     text=retry.text,

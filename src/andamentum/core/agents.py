@@ -524,12 +524,15 @@ async def run_text(
     model: Any,
     instructions: str,
     max_tokens: int | None = None,
+    thinking: ThinkingLevel | None = None,
 ) -> TextResult:
     """One model call that returns plain text: no schema, no tools, no retry.
 
     *model* is a model id or a pydantic-ai model object. *max_tokens* is the
     output limit sent to the server; ``None`` sends none, so the server's own
-    limit applies. The text is returned as the model wrote it.
+    limit applies. *thinking* is the thinking level asked of the model
+    (``thinking_settings``); ``None`` asks for none, so the model's own default
+    applies. The text is returned as the model wrote it.
 
     Raises :class:`TextCutError` when the last response stopped at the output
     limit (pydantic-ai's ``finish_reason == "length"``), whether some text
@@ -540,13 +543,17 @@ async def run_text(
     from pydantic_ai.exceptions import UnexpectedModelBehavior
     from pydantic_ai.messages import ModelResponse
 
+    resolved = _resolved_for_text(model)
     agent = Agent(
-        _resolved_for_text(model),
+        resolved,
         instructions=instructions,
         output_type=str,
         retries=0,
     )
-    settings = cast(Any, {"max_tokens": max_tokens}) if max_tokens is not None else None
+    asked: dict[str, Any] = dict(thinking_settings(thinking, model=resolved))
+    if max_tokens is not None:
+        asked["max_tokens"] = max_tokens
+    settings = cast(Any, asked) if asked else None
     limit = (
         "the server's output limit" if max_tokens is None else f"{max_tokens} tokens"
     )

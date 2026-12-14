@@ -4,6 +4,13 @@
 
 ### Added
 
+  - **`--thinking none|low|medium|high`** on `andamentum-whetstone review`,
+    `andamentum-whetstone revise` and `andamentum-paper` (Python:
+    `thinking=` on `review_document`, `revise_document`, `write_paper` and
+    `core.agents.run_text`). It asks the model for a thinking level in the
+    review calls, the rewrite and the judge calls. Without it nothing
+    changes: the model uses its own default. A local model is several times
+    faster with `none`.
   - **whetstone: one reviewer and one revise loop, used by compose, paper
     and the Word draft.** `review_document` reads the whole document and every
     source in each call: one plain-text call per criterion, each finding

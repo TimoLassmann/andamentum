@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from andamentum.core.agents import run_text
+from andamentum.core.agents import ThinkingLevel, run_text
 from andamentum.whetstone import unmatched_numbers
 
 from .project import PaperError, read_project
@@ -75,11 +75,15 @@ async def write_paper(
     model: str,
     depth: Depth = "standard",
     max_rounds: int = DEFAULT_MAX_ROUNDS,
+    thinking: ThinkingLevel | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> PaperResult:
     """Write a paper from *project* into the new folder *out* with *model*.
 
     *depth* is the review depth of the loop: ``quick``, ``standard`` or ``deep``.
+    *thinking* is the thinking level asked of the model in every call
+    (``none``, ``low``, ``medium``, ``high``); ``None`` asks for none, so the
+    model's own default applies.
     """
     from andamentum.whetstone import ReviewedDocument, RevisionSpec, revise_document
 
@@ -92,7 +96,10 @@ async def write_paper(
 
     say("draft: writing the whole paper")
     drafted = await run_text(
-        inputs.as_prompt(), model=model, instructions=WRITE_INSTRUCTIONS
+        inputs.as_prompt(),
+        model=model,
+        instructions=WRITE_INSTRUCTIONS,
+        thinking=thinking,
     )
     draft = drafted.text.strip()
     (folder / "draft.md").write_text(draft, encoding="utf-8")
@@ -107,6 +114,7 @@ async def write_paper(
             spec=RevisionSpec(check="structure", max_rounds=max_rounds),
             instructions=RULES,
             depth=depth,
+            thinking=thinking,
             confirm_own_draft=True,  # the authors' own draft
             out=folder / "rounds",
             progress=say,
