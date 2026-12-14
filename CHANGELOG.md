@@ -92,6 +92,11 @@
 
 ### Fixed
 
+  - **whetstone review:** a review call whose answer stops at the output
+    limit is sent again, up to 3 more times, before its criterion is recorded
+    in `failed_criteria`. A review answer is short, so a cut answer is a
+    failed call (for example a local model whose thinking did not end), and
+    the same request usually completes on the next attempt.
   - **local Ollama models:** the output limit of a call now reaches the
     server. It was sent as `max_completion_tokens`, which a self-hosted
     Ollama server ignores, so a call that did not stop ran without end (a

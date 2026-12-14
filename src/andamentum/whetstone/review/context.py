@@ -7,12 +7,19 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ...chunker import chunk
-from ...core.agents import ThinkingLevel, run_text
+from ...core.agents import TextCutError, ThinkingLevel, run_text
 from ..errors import InputTooLongError
 from ..pipeline.criteria import Criterion
 from ..pipeline.model import Section
 from ..reviewed_document import ReviewedDocument
 from ..sources import Source, sources_block
+
+
+# How many more times a call is sent when its answer stops at the output limit.
+# Measured on one local model whose thinking sometimes does not end: 2 to 4 of
+# 15 review calls of a run stopped at the limit with no text, at 32,000 tokens
+# and at 64,000 tokens alike, and the same request completed in the other calls.
+CUT_RETRIES = 3
 
 
 @dataclass(frozen=True)
@@ -45,16 +52,29 @@ class ReviewInput:
     dropped: int = 0
 
     async def ask(self, prompt: str, *, instructions: str) -> str:
-        """One plain-text call, counted."""
-        result = await run_text(
-            prompt,
-            model=self.model,
-            instructions=instructions,
-            max_tokens=self.max_output_tokens,
-            thinking=self.thinking,
-        )
-        self.requests += result.requests
-        return result.text
+        """One plain-text call, counted. A cut answer is asked for again.
+
+        An answer of a review call is short, so one that stops at the output
+        limit is a failed call, not a long one. The same request is sent up to
+        ``CUT_RETRIES`` more times; the last ``TextCutError`` is raised.
+        """
+        for attempt in range(CUT_RETRIES + 1):
+            try:
+                result = await run_text(
+                    prompt,
+                    model=self.model,
+                    instructions=instructions,
+                    max_tokens=self.max_output_tokens,
+                    thinking=self.thinking,
+                )
+            except TextCutError as exc:
+                if attempt == CUT_RETRIES:
+                    raise
+                self.note(f"call cut, asked again ({attempt + 1} of {CUT_RETRIES}): {exc}")
+                continue
+            self.requests += result.requests
+            return result.text
+        raise AssertionError("unreachable")
 
     def note(self, line: str) -> None:
         self.log.append(line)

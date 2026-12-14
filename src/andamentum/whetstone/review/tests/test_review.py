@@ -191,6 +191,45 @@ async def test_a_cut_answer_marks_the_criterion_failed(doc):
     assert sorted(result.failed_criteria) == ["Clarity", "Evidence"] and result.degraded
 
 
+def _cut_first(monkeypatch, cuts: int):
+    """Each distinct request is cut *cuts* times, then answered; returns the attempt counts."""
+    from andamentum.whetstone.review import context
+
+    seen: dict[str, int] = {}
+    real = context.run_text
+
+    async def flaky(prompt, **kwargs):
+        seen[prompt] = seen.get(prompt, 0) + 1
+        if seen[prompt] <= cuts:
+            raise TextCutError("the model stopped at 32000 tokens before it wrote any text")
+        return await real(prompt, **kwargs)
+
+    monkeypatch.setattr(context, "run_text", flaky)
+    return seen
+
+
+async def test_a_cut_call_is_asked_again_and_the_criterion_is_not_failed(doc, monkeypatch):
+    from andamentum.whetstone.review.context import CUT_RETRIES
+
+    seen = _cut_first(monkeypatch, CUT_RETRIES)
+    log = []
+    result, _ = await run(lambda i, p: block(quote="coverage of 94.1%"), doc,
+                          depth="quick", progress=log.append)  # fmt: skip
+    assert result.failed_criteria == [] and not result.degraded
+    assert len(result.findings) == 1
+    assert set(seen.values()) == {CUT_RETRIES + 1}
+    assert sum("asked again" in line for line in log) == CUT_RETRIES
+
+
+async def test_a_call_cut_on_every_attempt_marks_the_criterion_failed(doc, monkeypatch):
+    from andamentum.whetstone.review.context import CUT_RETRIES
+
+    seen = _cut_first(monkeypatch, CUT_RETRIES + 1)
+    result, _ = await run(lambda i, p: block(quote="coverage of 94.1%"), doc)
+    assert sorted(result.failed_criteria) == ["Clarity", "Evidence"] and result.degraded
+    assert set(seen.values()) == {CUT_RETRIES + 1}  # no fifth attempt
+
+
 async def test_deep_stops_when_a_gap_round_adds_nothing(doc):
     rounds = []
 
