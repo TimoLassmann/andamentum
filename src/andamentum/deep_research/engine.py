@@ -558,8 +558,8 @@ async def research(
 ) -> ResearchResult:
     """Research *question* and return the evidence table with a verified report.
 
-    ``mode`` picks the sources: ``web`` (the isolated Chrome, ``sources.browser``,
-    or SearxNG, ``sources.searxng_url``; one of them is required), ``scholarly``
+    ``mode`` picks the sources: ``web`` (through the isolated Chrome;
+    ``sources.browser`` is required), ``scholarly``
     (``sources.scholarly``) or ``both``. ``model`` is the language model (a
     pydantic-ai model id or object); it is the only model the engine uses.
 

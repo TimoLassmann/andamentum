@@ -881,8 +881,8 @@ def test_a_keyless_source_configuration_never_looks_a_key_up(
 ) -> None:
     monkeypatch.setenv("OPENALEX_API_KEY", "not-a-real-key")
     monkeypatch.setenv("SEMANTIC_SCHOLAR_API_KEY", "not-a-real-key")
-    keyed = bench_cli._source_config(None)  # type: ignore[attr-defined]
-    keyless = bench_cli._source_config(None, keyless=True)  # type: ignore[attr-defined]
+    keyed = bench_cli._source_config()  # type: ignore[attr-defined]
+    keyless = bench_cli._source_config(keyless=True)  # type: ignore[attr-defined]
     assert keyed.openalex_api_key == "not-a-real-key"
     assert keyless.openalex_api_key is None
     assert keyless.semantic_scholar_api_key is None

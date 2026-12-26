@@ -41,7 +41,11 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         return _result()
 
     monkeypatch.setattr(cli, "research", research)
-    for name in ("OPENALEX_API_KEY", "OPENALEX_EMAIL", "SEMANTIC_SCHOLAR_API_KEY"):
+    for name in (
+        "OPENALEX_API_KEY",
+        "OPENALEX_EMAIL",
+        "SEMANTIC_SCHOLAR_API_KEY",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(cli, "load_secrets", lambda: None)
     return seen
@@ -61,8 +65,6 @@ def test_flags_become_the_research_arguments(
             "ollama:gemma4:31b-cloud",
             "--store",
             str(store),
-            "--searxng-url",
-            "http://127.0.0.1:4070",
             "--browser",
             "--tdm-host",
             "journals.example",
@@ -80,7 +82,6 @@ def test_flags_become_the_research_arguments(
     sources: SourceConfig = call["sources"]
     assert sources.scholarly == ("openalex", "europepmc", "arxiv")
     assert sources.local_corpus is None
-    assert sources.searxng_url == "http://127.0.0.1:4070"
     assert sources.browser is True
     assert sources.tdm_allowed_hosts == frozenset({"journals.example"})
     assert sources.openalex_api_key is None
@@ -310,15 +311,13 @@ def test_ask_offers_exactly_these_flags() -> None:
     flags = {f for a in _ask_parser()._actions for f in a.option_strings}
     assert flags == {
         "-h", "--help", "--mode", "--model", "-o", "--out", "--json", "--depth",
-        "--store", "--cache", "--searxng-url", "--browser", "--cdp-url", "--mailto",
+        "--store", "--cache", "--browser", "--cdp-url", "--mailto",
         "--local-corpus", "--tdm-host", "--quiet",
     }  # fmt: skip
 
 
 @pytest.mark.parametrize("depth", ["quick", "standard", "deep"])
-def test_depth_picks_its_budget(
-    depth: str, calls: list[dict[str, Any]]
-) -> None:
+def test_depth_picks_its_budget(depth: str, calls: list[dict[str, Any]]) -> None:
     cli.main(["q", "--mode", "scholarly", "--model", "m", "--depth", depth, "--quiet"])
     assert calls[0]["budget"] == Budget.for_depth(depth)  # type: ignore[arg-type]
 
@@ -396,16 +395,14 @@ def test_the_default_command_leaves_flags_and_other_commands_alone(
     assert cli.main([]) == cli.EXIT_USAGE
 
 
-def test_the_help_says_web_mode_needs_an_address(
+def test_the_help_says_web_mode_needs_a_chrome(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     for argv in (["--help"], ["ask", "--help"]):
         with pytest.raises(SystemExit):
             cli.main(argv)
         text = " ".join(capsys.readouterr().out.split())
-        assert "--searxng-url URL or --browser" in text or (
-            "--searxng-url" in text and "--browser" in text and "web" in text
-        )
+        assert "--browser or --cdp-url" in text
     with pytest.raises(SystemExit) as stop:
         cli.main(["q", "--mode", "web", "--model", "m"])
     assert stop.value.code == 2

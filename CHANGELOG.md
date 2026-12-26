@@ -137,6 +137,10 @@
 
 ### Removed
 
+  - **SearxNG.** `--searxng-url` (research, its MCP server, compose, word,
+    epistemic, serve) and the Python `searxng_url` arguments are gone. Web
+    search needs `--browser`; `andamentum-research` also takes `--cdp-url`,
+    the address of a Chrome that is already running.
   - **`andamentum-whetstone apply-patches`** is removed, with
     `finalize_reviewed_document` and `PatchDocxEditor`, which only it used.
 

@@ -1,15 +1,23 @@
-"""Web source: SearxNG search and safe fetch, and build_sources."""
+"""Web source: search and safe fetch, and build_sources."""
 
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import httpx
 import pytest
+from pydantic import JsonValue
 
 from andamentum.core import fetch_gate, url_safety
 from andamentum.deep_research.browser import BrowserSession
+from andamentum.deep_research.browser_search import (
+    SearchEnginesBlocked,
+    SearchPage,
+    UnresponsiveEngine,
+)
 from andamentum.deep_research.sources import browser_fetch
+from andamentum.deep_research.sources import web as web_module
 from andamentum.deep_research.sources.browser_fetch import BrowserPage
 from andamentum.deep_research.sources import (
     ArxivSource,
@@ -27,84 +35,97 @@ from andamentum.deep_research.sources.base import (
 )
 from andamentum.references import Work
 
-from .source_stub import SourceKit, ok
+from .source_stub import SourceKit
 
-SEARX = "http://127.0.0.1:4070"
+CDP = "http://127.0.0.1:9222"
+CHROME = BrowserSession(cdp_url=CDP, container="c")
+ROWS: list[dict[str, JsonValue]] = [
+    {
+        "url": "https://www.example.org/apollo?utm_source=x",
+        "title": "Apollo lattice overview",
+        "content": "An overview of the Apollo lattice and how it is sampled.",
+    },
+    {
+        "url": "https://docs.example.net/saltlog",
+        "title": "SaltLog documentation",
+        "content": "How SaltLog stores its records.",
+    },
+    {"url": "https://example.org/apollo", "title": "The same page", "content": ""},
+    {"url": "https://example.org/untitled", "title": "", "content": "no title"},
+]
 
 
-def results(request: httpx.Request) -> httpx.Response:
-    if request.url.path != "/search":
-        return httpx.Response(404)
-    if request.url.params.get("pageno", "1") != "1":
-        return ok("searxng_empty.json")
-    return ok("searxng_results.json")
+def nothing(_request: httpx.Request) -> httpx.Response:
+    return httpx.Response(404)
 
 
-def web(kit: SourceKit, url: str | None = SEARX) -> WebSource:
-    return WebSource(searxng_url=url, client=kit.client)
+def web(kit: SourceKit) -> WebSource:
+    return WebSource(browser=CHROME, client=kit.client)
 
 
-async def test_search_returns_unique_pages_in_rank_order() -> None:
-    kit = SourceKit(results)
-    found = await web(kit).search("apollo lattice", limit=10)
-    request = kit.requests[0]
-    assert request.url.params["q"] == "apollo lattice"
-    assert request.url.params["format"] == "json"
+@pytest.fixture
+def asked(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Stands in for ``browser_query``: ``answer`` is returned or raised."""
+    seen: dict[str, Any] = {"answer": SearchPage(results=ROWS), "calls": []}
+
+    async def query(_client: object, cdp_url: str, text: str, **kw: Any) -> SearchPage:
+        seen["calls"].append((cdp_url, text, kw))
+        if isinstance(seen["answer"], Exception):
+            raise seen["answer"]
+        return seen["answer"]
+
+    monkeypatch.setattr(web_module, "browser_query", query)
+    return seen
+
+
+async def test_search_returns_unique_pages_in_rank_order(asked: dict[str, Any]) -> None:
+    source = WebSource(browser=CHROME, client=SourceKit(nothing).client)
+    found = await source.search("apollo lattice", limit=10)
+    assert asked["calls"] == [(CDP, "apollo lattice", {})]
     assert [c.work.title for c in found] == [
         "Apollo lattice overview",
         "SaltLog documentation",
     ]
     first = found[0]
-    assert (
-        first.work.url == "https://example.org/apollo"
-    )  # the work holds the canonical URL
-    assert first.work.year == 2023 and first.work.venue == "example.org"
-    assert first.work.access == "metadata"
+    assert first.work.venue == "example.org" and first.work.access == "metadata"
     assert first.snippet.startswith("An overview of the Apollo lattice")
     assert first.sources == ["web"] and first.queries == ["apollo lattice"]
     assert [c.rank for c in found] == [0, 1]
-    assert found[1].work.year is None
 
 
-async def test_search_asks_for_more_pages_only_while_short_of_the_limit() -> None:
-    kit = SourceKit(results)
-    await web(kit).search("apollo lattice", limit=1)
-    assert len(kit.requests) == 1
-    await web(kit).search("apollo lattice", limit=5)
-    # page 1 is in the cache from the first search; only page 2 is asked for
-    assert [r.url.params["pageno"] for r in kit.requests[1:]] == ["2"]
+async def test_the_limit_is_kept(asked: dict[str, Any]) -> None:
+    assert len(await web(SourceKit(nothing)).search("apollo", limit=1)) == 1
 
 
-async def test_no_results_with_dead_engines_is_an_error_and_is_not_cached() -> None:
-    kit = SourceKit(lambda _r: ok("searxng_unanswered.json"))
-    with pytest.raises(SourceError) as caught:
-        await web(kit).search("apollo", limit=5)
-    assert "google (timeout)" in caught.value.reason
-    assert "bing (HTTP error 429)" in caught.value.reason
-    assert list(kit.store.iter_cache()) == []
-
-
-async def test_no_results_from_healthy_engines_is_an_honest_empty_list() -> None:
-    kit = SourceKit(lambda _r: ok("searxng_empty.json"))
-    assert await web(kit).search("zzzz qqqq", limit=5) == []
-
-
-async def test_a_searxng_that_refuses_json_raises() -> None:
-    kit = SourceKit(lambda _r: httpx.Response(403, text="forbidden"))
-    with pytest.raises(SourceError) as caught:
-        await web(kit).search("apollo", limit=5)
-    assert caught.value.status == 403
-
-
-def test_web_search_needs_an_address() -> None:
-    kit = SourceKit(results)
-    with pytest.raises(SourceError) as caught:
-        web(kit, url=None)
-    assert caught.value.kind == "config"
-    assert (
-        WebSource(searxng_url=SEARX + "/", client=kit.client)._endpoint
-        == f"{SEARX}/search"
+async def test_no_usable_answer_is_an_error_that_names_the_engines(
+    asked: dict[str, Any],
+) -> None:
+    asked["answer"] = SearchEnginesBlocked(
+        (UnresponsiveEngine("duckduckgo", "bot check"),)
     )
+    with pytest.raises(SourceError) as caught:
+        await web(SourceKit(nothing)).search("apollo", limit=5)
+    assert caught.value.kind == "rate_limited"
+    assert "duckduckgo (bot check)" in caught.value.reason
+
+
+async def test_an_honest_empty_answer_is_an_empty_list(asked: dict[str, Any]) -> None:
+    asked["answer"] = SearchPage()
+    assert await web(SourceKit(nothing)).search("zzzz qqqq", limit=5) == []
+
+
+async def test_an_engine_that_failed_before_is_a_warning_once(
+    asked: dict[str, Any],
+) -> None:
+    asked["answer"] = SearchPage(
+        results=ROWS, unresponsive=(UnresponsiveEngine("duckduckgo", "bot check"),)
+    )
+    source = web(SourceKit(nothing))
+    await source.search("apollo", limit=1)
+    await source.search("apollo", limit=1)
+    [warning] = source.take_warnings()
+    assert "duckduckgo (bot check)" in warning
+    assert source.take_warnings() == []
 
 
 async def test_a_page_is_fetched_through_the_gate_and_returned_as_text(
@@ -145,7 +166,7 @@ def names(sources: object) -> list[str]:
 
 
 def test_scholarly_mode_searches_the_scholarly_sources_only() -> None:
-    kit = SourceKit(results)
+    kit = SourceKit(nothing)
     built = build_sources(
         SourceConfig(), store=kit.store, mode="scholarly", client=kit.client
     )
@@ -160,28 +181,34 @@ def test_scholarly_mode_searches_the_scholarly_sources_only() -> None:
     assert built.client is kit.client
 
 
-def test_web_mode_needs_an_address_and_searches_the_web_alone() -> None:
-    kit = SourceKit(results)
-    with pytest.raises(SourceError, match="SearxNG"):
+def test_web_mode_needs_the_browser_and_searches_the_web_alone() -> None:
+    kit = SourceKit(nothing)
+    with pytest.raises(SourceError, match="SourceConfig.browser"):
         build_sources(SourceConfig(), store=kit.store, mode="web", client=kit.client)
     built = build_sources(
-        SourceConfig(searxng_url=SEARX), store=kit.store, mode="web", client=kit.client
+        SourceConfig(browser=True),
+        store=kit.store,
+        mode="web",
+        client=kit.client,
+        browser=CHROME,
     )
     assert names(built.search) == ["web"]
     assert names(built.text)[-1] == "web"
 
 
 def test_both_mode_searches_everything_with_the_web_last() -> None:
-    kit = SourceKit(results)
-    config = SourceConfig(searxng_url=SEARX, scholarly=("openalex", "semantic_scholar"))
-    built = build_sources(config, store=kit.store, mode="both", client=kit.client)
+    kit = SourceKit(nothing)
+    config = SourceConfig(browser=True, scholarly=("openalex", "semantic_scholar"))
+    built = build_sources(
+        config, store=kit.store, mode="both", client=kit.client, browser=CHROME
+    )
     assert names(built.search) == ["openalex", "semantic_scholar", "web"]
     assert names(built.expand) == ["openalex", "semantic_scholar"]
     assert all(isinstance(s, Source) for s in built.search)
 
 
 def test_the_config_reaches_the_adapters() -> None:
-    kit = SourceKit(results)
+    kit = SourceKit(nothing)
     config = SourceConfig(
         openalex_api_key="OA",
         mailto="me@example.org",
@@ -203,7 +230,7 @@ def test_the_config_reaches_the_adapters() -> None:
 
 
 def test_the_protocols_tell_what_an_adapter_can_do() -> None:
-    kit = SourceKit(results)
+    kit = SourceKit(nothing)
     built = build_sources(
         SourceConfig(), store=kit.store, mode="scholarly", client=kit.client
     )
@@ -213,47 +240,8 @@ def test_the_protocols_tell_what_an_adapter_can_do() -> None:
     assert isinstance(openalex, TextSource) and isinstance(openalex, ExpandingSource)
 
 
-# -- engines that did not answer ------------------------------------------------
-
-_RATE_LIMITED = b'{"results": [], "unresponsive_engines": [["brave", "Suspended: too many requests"], ["duckduckgo", "CAPTCHA"]]}'
-_PARTIAL = (
-    b'{"results": [{"url": "https://example.org/a", "title": "A page", "content": "x"}],'
-    b' "unresponsive_engines": [["brave", "Suspended: too many requests"]]}'
-)
-
-
-async def test_rate_limited_engines_are_retried_with_backoff_then_raise() -> None:
-    kit = SourceKit(lambda _r: httpx.Response(200, content=_RATE_LIMITED))
-    with pytest.raises(SourceError) as caught:
-        await web(kit).search("apollo", limit=5)
-    assert caught.value.kind == "rate_limited"
-    assert "brave (Suspended: too many requests)" in caught.value.reason
-    assert len(kit.requests) == 3
-    assert kit.time.sleeps == [5.0, 15.0]
-    assert list(kit.store.iter_cache()) == []
-
-
-async def test_a_partial_answer_is_returned_with_a_warning() -> None:
-    kit = SourceKit(lambda _r: httpx.Response(200, content=_PARTIAL))
-    source = web(kit)
-    found = await source.search("apollo", limit=1)
-    assert [c.work.title for c in found] == ["A page"]
-    [warning] = source.take_warnings()
-    assert "brave (Suspended: too many requests)" in warning
-    assert source.take_warnings() == []
-
-
-async def test_web_queries_are_spaced_by_the_shared_interval() -> None:
-    kit = SourceKit(results, intervals={"web": 1.5})
-    reader = web(kit)
-    await reader.search("one", limit=1)
-    await reader.search("two", limit=1)
-    assert kit.time.sleeps == [1.5]
-
-
 # -- the Chrome fallback of fetch_text --------------------------------------------
 
-CDP = "http://127.0.0.1:9222"
 PAGE = "https://docs.example.net/apollo"
 PAGE_TEXT = "Apollo lattices are sampled sparsely in practice. " * 8
 
@@ -301,14 +289,11 @@ def chrome_web(
     kit: SourceKit,
     browser: FakeBrowser,
     monkeypatch: pytest.MonkeyPatch,
-    *,
-    cdp: str | None = CDP,
 ) -> WebSource:
     monkeypatch.setattr(url_safety, "is_safe_url", lambda url, **_kw: (True, ""))
     fetch_gate._robots_cache_clear()
     monkeypatch.setattr(browser_fetch, "browser_page_text", browser)
-    session = BrowserSession(cdp_url=cdp, container="c") if cdp else None
-    return WebSource(searxng_url=SEARX, browser=session, client=kit.client)
+    return web(kit)
 
 
 def apollo_page(url: str = PAGE) -> Work:
@@ -414,17 +399,6 @@ async def test_a_pdf_never_goes_to_the_browser(
     assert caught.value.status == 403 and browser.urls == []
 
 
-async def test_no_browser_is_configured_so_the_plain_error_stands(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    kit = SourceKit(page_handler(403))
-    browser = FakeBrowser()
-    source = chrome_web(kit, browser, monkeypatch, cdp=None)
-    with pytest.raises(SourceError) as caught:
-        await source.fetch_text(apollo_page())
-    assert caught.value.status == 403 and browser.urls == []
-
-
 async def test_a_rate_limit_and_a_gate_refusal_never_go_to_the_browser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -496,26 +470,6 @@ async def test_a_plain_fetch_that_hangs_is_cut_and_the_browser_is_tried(
     fetched = await source.fetch_text(apollo_page())
     assert fetched is not None and fetched.text == PAGE_TEXT
     assert browser.urls == [PAGE]
-
-
-async def test_a_hanging_plain_fetch_without_a_browser_is_a_transport_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from andamentum.deep_research.sources import web
-
-    kit = SourceKit(page_handler(200))
-    source = chrome_web(kit, FakeBrowser(), monkeypatch, cdp=None)
-
-    async def hang(*_args: object, **_kwargs: object) -> object:
-        await asyncio.sleep(60)
-
-    monkeypatch.setattr(kit.client, "fetch_document", hang)
-    monkeypatch.setattr(web, "PLAIN_FETCH_TIMEOUT_S", 0.01)
-    with pytest.raises(SourceError) as caught:
-        await source.fetch_text(apollo_page())
-    assert (
-        caught.value.kind == "transport" and "no answer within" in caught.value.reason
-    )
 
 
 async def test_a_host_that_showed_a_bot_check_is_not_asked_again_in_the_browser(

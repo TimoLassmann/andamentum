@@ -56,7 +56,7 @@ _ASK = (
 _VERIFY = (
     'andamentum-epistemic verify "Restored salt marshes store more carbon than '
     f'bare mudflats." \\\n      {_M} {_E} \\\n'
-    "      --searxng-url http://127.0.0.1:4070 --json"
+    "      --browser --json"
 )
 
 
@@ -86,17 +86,11 @@ def _add_embedding_model(parser: argparse.ArgumentParser) -> None:
 
 def _add_search(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--searxng-url",
-        default=None,
-        help="Address of a SearXNG instance for web search, for example http://127.0.0.1:4070",
-    )
-    parser.add_argument(
         "--browser",
         action="store_true",
         help=(
             "Search the web through an isolated Chrome in an Apple container "
-            "(started and removed per run) instead of SearXNG. One of "
-            "--searxng-url and --browser is required"
+            "(started and removed per run). Required"
         ),
     )
 
@@ -213,7 +207,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=_epilog(
             f"andamentum-epistemic preflight {_M} --browser",
             f"andamentum-epistemic preflight {_M} --providers biomedical \\\n"
-            "      --searxng-url http://127.0.0.1:4070",
+            "      --browser",
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -228,14 +222,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     pf_parser.add_argument(
-        "--searxng-url",
-        default=None,
-        help="Address of a SearXNG instance to check for web search",
-    )
-    pf_parser.add_argument(
         "--browser",
         action="store_true",
-        help="Check Apple's container tool (for the isolated Chrome) instead of SearXNG",
+        help="Check Apple's container tool (for the isolated Chrome of web search)",
     )
     pf_parser.add_argument("--verbose", action="store_true", help="Print extra details")
 
@@ -322,11 +311,8 @@ def _parse_kwargs(raw: list[str]) -> dict[str, str]:
 
 
 def _require_search(args: argparse.Namespace) -> None:
-    if not (args.searxng_url or args.browser):
-        raise _UsageError(
-            "web search needs an address: pass --searxng-url (a SearXNG "
-            "instance) or --browser (the isolated Chrome)"
-        )
+    if not args.browser:
+        raise _UsageError("web search needs --browser (the isolated Chrome)")
 
 
 def _existing_database(folder: str) -> Path:
@@ -363,7 +349,6 @@ async def _preflight(args: argparse.Namespace) -> int:
         model=args.model,
         providers=providers,
         verbose=args.verbose,
-        searxng_url=args.searxng_url,
         browser=args.browser,
     )
 
@@ -450,7 +435,6 @@ async def _ask(args: argparse.Namespace) -> int:
         verbose=args.verbose,
         mode=mode,
         provider=args.provider,
-        searxng_url=args.searxng_url,
         browser=args.browser,
     )
 
@@ -505,7 +489,6 @@ async def _stage(args: argparse.Namespace) -> int:
         start_at=stage.entry,
         stop_after=stage.exit_after,
         output_dir=out,
-        searxng_url=args.searxng_url,
         browser=args.browser,
     )
 

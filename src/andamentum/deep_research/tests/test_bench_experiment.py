@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
 
 from andamentum.deep_research.bench.experiment import (
@@ -16,10 +15,8 @@ from andamentum.deep_research.bench.experiment import (
     load_experiment,
 )
 from andamentum.deep_research.bench.health import (
-    SearxDown,
-    check_searxng,
+    WebSearchDown,
     require_browser,
-    require_searxng,
 )
 from andamentum.deep_research.bench.subsets import select_subset
 from andamentum.deep_research.bench.verdicts import (
@@ -381,65 +378,7 @@ def test_a_paired_rule_without_a_reference_is_an_error() -> None:
         judge_rule(rule(), arm=items([1.0]), reference=None, resamples=10, seed=0)
 
 
-# -- the SearxNG health check ----------------------------------------------------
-
-
-def client_for(handler: object) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler))  # type: ignore[arg-type]
-
-
-async def test_a_searxng_that_answers_is_healthy() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.params["format"] == "json"
-        return httpx.Response(200, json={"results": [{"url": "https://a.example/x"}]})
-
-    async with client_for(handler) as client:
-        health = await check_searxng("http://searx.test", client=client)
-    assert health.ok and health.n_results == 1
-
-
-async def test_no_results_with_dead_engines_is_an_outage() -> None:
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "results": [],
-                "unresponsive_engines": [
-                    ["duckduckgo", "timeout"],
-                    ["brave", "blocked"],
-                ],
-            },
-        )
-
-    async with client_for(handler) as client:
-        health = await check_searxng("http://searx.test", client=client)
-        assert not health.ok
-        assert "duckduckgo (timeout)" in health.detail
-        with pytest.raises(SearxDown, match="duckduckgo"):
-            await require_searxng("http://searx.test", client=client)
-
-
-async def test_an_unreachable_or_broken_searxng_is_not_healthy() -> None:
-    def refuse(_request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connection refused")
-
-    async with client_for(refuse) as client:
-        health = await check_searxng("http://searx.test", client=client)
-    assert not health.ok and "ConnectError" in health.detail
-
-    async with client_for(lambda _r: httpx.Response(503)) as client:
-        assert (
-            "HTTP 503" in (await check_searxng("http://s.test", client=client)).detail
-        )
-    async with client_for(lambda _r: httpx.Response(200, content=b"<html>")) as client:
-        assert (
-            "not JSON" in (await check_searxng("http://s.test", client=client)).detail
-        )
-
-
-async def test_web_work_without_a_url_is_refused() -> None:
-    with pytest.raises(SearxDown, match="--searxng-url"):
-        await require_searxng(None)
+# -- the web search check ----------------------------------------------------
 
 
 async def test_a_browser_whose_image_exists_is_healthy_and_a_missing_container_tool_is_down(
@@ -452,14 +391,13 @@ async def test_a_browser_whose_image_exists_is_healthy_and_a_missing_container_t
         return "andamentum-chrome:abc"
 
     monkeypatch.setattr(health_module, "ensure_image", present)
-    health = await require_browser()
-    assert health.ok and "andamentum-chrome:abc" in health.detail
+    assert await require_browser() == "andamentum-chrome:abc"
 
     async def missing(*, progress: Any = None) -> str:
         raise BrowserUnavailable("the isolated browser needs Apple's")
 
     monkeypatch.setattr(health_module, "ensure_image", missing)
-    with pytest.raises(SearxDown, match="needs Apple's"):
+    with pytest.raises(WebSearchDown, match="needs Apple's"):
         await require_browser()
 
 

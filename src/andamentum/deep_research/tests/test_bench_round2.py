@@ -22,7 +22,7 @@ from andamentum.deep_research.bench.experiment_run import (
     Services,
     run_experiment,
 )
-from andamentum.deep_research.bench.health import SearxDown, SearxHealth
+from andamentum.deep_research.bench.health import WebSearchDown
 from andamentum.deep_research.bench.metrics import Cost
 from andamentum.deep_research.bench.registry import (
     RunRecord,
@@ -250,20 +250,19 @@ def _services(arm: ScriptedArm, probe: object = None) -> Services:
     return Services(
         answer_arm=lambda *_: arm,
         grader=StubGrader(),  # type: ignore[arg-type]
-        check_searxng=probe,  # type: ignore[arg-type]
+        check_web=probe,  # type: ignore[arg-type]
     )
 
 
 async def test_an_outage_cell_of_a_record_arm_is_failed_not_zero(
     tmp_path: Path, dirs: DataDirs
 ) -> None:
-    probes: list[str | None] = []
+    probes: list[int] = []
 
-    async def probe(url: str | None) -> SearxHealth:
-        probes.append(url)
+    async def probe() -> None:
+        probes.append(1)
         if len(probes) in (2, 4):
-            raise SearxDown("engines are suspended")
-        return SearxHealth(url=url or "", ok=True, n_results=3)
+            raise WebSearchDown("engines are suspended")
 
     exp = _experiment([_arm("a", outage="record")])
     arm = ScriptedArm("a", correct_behaviour)
@@ -284,12 +283,12 @@ async def test_an_outage_cell_of_a_record_arm_is_failed_not_zero(
 async def test_an_outage_stops_the_run_unless_the_arm_records_it(
     tmp_path: Path, dirs: DataDirs
 ) -> None:
-    async def probe(url: str | None) -> SearxHealth:
-        raise SearxDown("engines are suspended")
+    async def probe() -> None:
+        raise WebSearchDown("engines are suspended")
 
     exp = _experiment([_arm("a")])
     arm = ScriptedArm("a", correct_behaviour)
-    with pytest.raises(SearxDown):
+    with pytest.raises(WebSearchDown):
         await run_experiment(
             exp, out_dir=tmp_path / "out", dirs=dirs, services=_services(arm, probe)
         )
@@ -306,7 +305,7 @@ async def test_failed_searches_inside_a_record_arms_cell_are_recorded_too(
     def blocked(question: str, call: int) -> ArmOutput:
         out = correct_behaviour(question, call)
         if call == 1:
-            out.degraded = ["searxng search failed for 'x': engines blocked"]
+            out.degraded = ["web search failed for 'x': engines blocked"]
         return out
 
     exp = _experiment([_arm("a", outage="record")])
@@ -477,10 +476,9 @@ async def test_the_failed_runs_table_counts_outages_apart_from_other_errors(
 ) -> None:
     calls = iter(range(100))
 
-    async def probe(url: str | None) -> SearxHealth:
+    async def probe() -> None:
         if next(calls) == 0:
-            raise SearxDown("blocked")
-        return SearxHealth(url=url or "", ok=True, n_results=1)
+            raise WebSearchDown("blocked")
 
     def flaky(question: str, call: int) -> ArmOutput:
         if call == 1:

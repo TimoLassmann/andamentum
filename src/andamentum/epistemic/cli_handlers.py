@@ -144,7 +144,6 @@ async def handle_ask(
     force_quick: bool = False,
     mode: Literal["verify", "research"] = "research",
     provider: str = "all",
-    searxng_url: Optional[str] = None,
     browser: bool = False,
 ) -> AskResult:
     """Run ``ask`` / ``verify`` and print the progress and the findings.
@@ -271,7 +270,6 @@ async def handle_ask(
             mode=mode,
             model=model,
             embedding_model=embedding_model,
-            searxng_url=searxng_url,
             browser=browser,
             database=database,
             report=report,

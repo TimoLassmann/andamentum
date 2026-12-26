@@ -13,12 +13,11 @@ the dedicated providers handle better.
 Unlike the legacy fallback, this is a pure retrieval provider matching the
 provider contract (CONTRIBUTING.md): no LLM synthesis, ``quality_score=None``
 always, returns ``list[GatheredEvidence]`` (empty on error, never raises). It
-composes the model-free ``deep_research`` web source (SearXNG or the isolated
+composes the model-free ``deep_research`` web source (the isolated
 Chrome search, safe page fetch/extract), which carries SSRF protection, robots/paywall
 gating and safe redirects.
 
-API docs: a SearXNG instance (``searxng_url``), or the isolated Chrome
-(``browser``); one of the two is required to gather
+API docs: the isolated Chrome (``browser``), required to gather
 Authentication: none
 
 Architecture: Layer 1 (standalone; depends on deep_research, an allowed
@@ -41,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 
 class WebSearchProvider:
-    """Dispatch evidence provider backed by SearXNG web search.
+    """Dispatch evidence provider backed by web search.
 
     Pure retrieval: searches the web, fetches and extracts the top pages, and
     returns them as evidence. The dispatch agent decides per-claim whether to
@@ -63,8 +62,7 @@ class WebSearchProvider:
     )
 
     query_guidance = (
-        "The query is sent to a local SearXNG instance, which aggregates results "
-        "from general web search engines. Use natural-language keyword queries — "
+        "The query is sent to a general web search engine. Use natural-language keyword queries — "
         "the strongest signal is a tight set of the claim's distinctive terms, "
         "not a full sentence. Supported styles that all work:\n"
         "- Plain keywords: electric vehicle adoption Europe 2024\n"
@@ -114,32 +112,26 @@ class WebSearchProvider:
     def __init__(
         self,
         *,
-        searxng_url: str | None = None,
         browser: bool = False,
         max_results: int = 8,
         max_pages: int = 4,
     ) -> None:
         """Args:
-        searxng_url: Base URL of a SearXNG instance. With neither this nor
-            ``browser``, ``gather`` and ``check_health`` raise
-            ``ValueError`` (a configuration error is not a failed search).
         browser: Search through the isolated Chrome (an Apple container each
-            call starts and removes) instead of SearXNG.
+            call starts and removes). Without it ``gather`` and
+            ``check_health`` raise ``ValueError`` (a configuration error
+            is not a failed search).
         max_results: Search results to request.
         max_pages: Top results to fetch + extract full content from (the rest
             contribute their snippet only).
         """
-        self.searxng_url = searxng_url
         self.browser = browser
         self.max_results = max_results
         self.max_pages = max_pages
 
     def _require_address(self) -> None:
-        if not self.searxng_url and not self.browser:
-            raise ValueError(
-                "web search needs a SearXNG instance (searxng_url) or the "
-                "isolated browser (browser=True)"
-            )
+        if not self.browser:
+            raise ValueError("web search needs the isolated browser (browser=True)")
 
     async def _open(self, stack: AsyncExitStack) -> Any:
         """A web source over an in-memory store (and the isolated Chrome when
@@ -153,7 +145,7 @@ class WebSearchProvider:
         session = (
             await stack.enter_async_context(browser_session()) if self.browser else None
         )
-        return WebSource(searxng_url=self.searxng_url, browser=session, client=client)
+        return WebSource(browser=session, client=client)
 
     async def check_health(self) -> "CheckResult":
         """Probe search reachability via the same search path ``gather`` uses."""
@@ -168,11 +160,10 @@ class WebSearchProvider:
             source = await self._open(stack)
             await source.search("health check", limit=1)
             elapsed = (time.monotonic() - t0) * 1000
-            where = "isolated Chrome" if self.browser else "SearXNG"
             return CheckResult(
                 name="WebSearchProvider",
                 status="pass",
-                message=f"{where} reachable ({elapsed:.0f}ms)",
+                message=f"isolated Chrome reachable ({elapsed:.0f}ms)",
                 elapsed_ms=elapsed,
             )
         except Exception as e:  # noqa: BLE001

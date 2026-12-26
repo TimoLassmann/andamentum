@@ -9,7 +9,7 @@ When a language model researches a question it can cite pages it never read, quo
 The model plans (one sub-question when the question asks one thing, at most four when it has parts) and then, per sub-question, repeats a round until it judges the question answered or the round cap (three by default) is reached:
 
 1. it writes search queries;
-2. the engine searches the web (a Chrome you start with `--remote-debugging-port`, or a SearxNG instance) and, in scholarly mode, OpenAlex, Europe PMC and arXiv, and merges the results by work identity;
+2. the engine searches the web (through an isolated Chrome) and, in scholarly mode, OpenAlex, Europe PMC and arXiv, and merges the results by work identity;
 3. the model chooses which results to read from their titles, sites and snippets;
 4. each page is read (through the same Chrome when the plain fetch fails), cut to its most relevant characters, and the model notes findings, each a claim with a verbatim quote;
 5. the model judges whether the findings answer the question.
@@ -38,7 +38,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-`mode` is `web`, `scholarly` or `both`. Web mode needs the isolated browser (`browser=True`: a Chrome in an Apple container the run starts and removes; Apple's `container` tool is required (a Mac with Apple silicon) and the image is built on first use) or a SearxNG instance (`searxng_url`; the library does not start it). `model` is the one language model the engine uses. A runnable version is `examples/deep_research/quickstart.py`.
+`mode` is `web`, `scholarly` or `both`. Web mode needs the isolated browser (`browser=True`: a Chrome in an Apple container the run starts and removes; Apple's `container` tool is required (a Mac with Apple silicon) and the image is built on first use). A search asks DuckDuckGo; when that gives no usable answer it asks Bing. `model` is the one language model the engine uses. A runnable version is `examples/deep_research/quickstart.py`.
 
 ## What it provides
 
@@ -55,7 +55,7 @@ andamentum-research ask "Who wrote the novel Middlemarch?" --mode web \
   --model ollama:inkling-2-mini --browser
 ```
 
-`--model` is required. `--depth quick|standard|deep` (default `standard`) sets how hard the run searches: standard is 3 rounds per sub-question, 3 queries and 5 pages a round, at most 200 model calls and an hour; quick is 1 round, 2 queries and 3 pages, at most 60 calls and 15 minutes; deep is 5 rounds, 4 queries and 8 pages, a wider page window, at most 500 calls and 2 hours (the quick and deep values are starting points, not measured). The scholarly sources are OpenAlex, Europe PMC and arXiv; `--local-corpus PATH` adds your own documents to them. The other flags: `--store`, `--cache`, `--searxng-url`, `--browser`, `--mailto`, `--tdm-host`, `--json`, `-o DIR`, `--quiet`; every finer setting (each `Budget` field, the source list, Semantic Scholar, the OpenAlex search mode, results per query) is an argument of the Python `research()`. Without `-o` the report goes to stdout and no file is written; with `-o DIR` the folder gets `report.md` (or `report.json`), `log.md` and `log.jsonl`. `andamentum-research mcp --store PATH` serves the engine and its store to an agent over MCP; `cache info` and `cache prune` look at and trim an HTTP cache. Exit codes: 0 clean, 1 finished degraded (result still written), 2 usage error, 3 an input could not be read, 4 the run failed.
+`--model` is required. `--depth quick|standard|deep` (default `standard`) sets how hard the run searches: standard is 3 rounds per sub-question, 3 queries and 5 pages a round, at most 200 model calls and an hour; quick is 1 round, 2 queries and 3 pages, at most 60 calls and 15 minutes; deep is 5 rounds, 4 queries and 8 pages, a wider page window, at most 500 calls and 2 hours (the quick and deep values are starting points, not measured). The scholarly sources are OpenAlex, Europe PMC and arXiv; `--local-corpus PATH` adds your own documents to them. The other flags: `--store`, `--cache`, `--browser`, `--cdp-url`, `--mailto`, `--tdm-host`, `--json`, `-o DIR`, `--quiet`; every finer setting (each `Budget` field, the source list, Semantic Scholar, the OpenAlex search mode, results per query) is an argument of the Python `research()`. Without `-o` the report goes to stdout and no file is written; with `-o DIR` the folder gets `report.md` (or `report.json`), `log.md` and `log.jsonl`. `andamentum-research mcp --store PATH` serves the engine and its store to an agent over MCP; `cache info` and `cache prune` look at and trim an HTTP cache. Exit codes: 0 clean, 1 finished degraded (result still written), 2 usage error, 3 an input could not be read, 4 the run failed.
 
 With `-o DIR` a run also writes a Markdown log and a JSONL log of what happened at each step, including the text the model saw. `uv run python -m andamentum.deep_research.bench experiment losses ...` reads those logs and says, for each wrong answer, at which stage the right one was lost.
 

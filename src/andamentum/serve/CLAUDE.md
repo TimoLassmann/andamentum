@@ -2,7 +2,7 @@
 
 ## Overview
 
-`andamentum.serve` is a small HTTP server for another program on the same machine (the first caller is a home service that forwards calls for agents). It is a thin layer over the Python functions, with no logic of its own: every route calls one library function. Public surface: `create_app` and `ServeError` (`__all__`, served by a lazy `__getattr__` so `import andamentum.serve` works without the `serve` extra and the command can report it missing). Command: `andamentum-serve -o DIR [--port 8765] [--store PATH --embedding-model M --reranker-model R] [--searxng-url URL | --browser]`. Needs the `serve` extra (FastAPI, uvicorn).
+`andamentum.serve` is a small HTTP server for another program on the same machine (the first caller is a home service that forwards calls for agents). It is a thin layer over the Python functions, with no logic of its own: every route calls one library function. Public surface: `create_app` and `ServeError` (`__all__`, served by a lazy `__getattr__` so `import andamentum.serve` works without the `serve` extra and the command can report it missing). Command: `andamentum-serve -o DIR [--port 8765] [--store PATH --embedding-model M --reranker-model R] [--browser]`. Needs the `serve` extra (FastAPI, uvicorn).
 
 ## The shared secret
 
@@ -16,7 +16,7 @@ Every request, on every route, must send `Authorization: Bearer <secret>`; anyth
 - `POST /library/search` `{query, limit, where, since, until}` → hits with `doc_id`, `key`, `title`, `rev`, `start`, `end`, `heading_path`, `text`, `score`. `POST /library/read` `{doc_id, start, end, where}` → the stored markdown, or a span of it. `where` is an optional metadata filter, the same JSON object as `andamentum-docstore search --where`: the search returns only matching documents, and a read of a document that does not match is answered 403. `since` (inclusive) and `until` (exclusive) bound the time a document was first put (`Store.list(since=, until=)`); they are pydantic `AwareDatetime`, so a bare date or a time without a zone is a 422, and `since >= until` is a 422 too. `POST /library/list` `{where, since, until, limit=50 (≤200), cursor}` → `{"documents": [{doc_id, key, title, rev, created_at, updated_at, metadata}], "cursor"}`, newest first; `cursor` is `null` when the page is shorter than `limit`, and a cursor the store did not issue is a 422. All three answer 503 when the server was started without `--store`. `/library/list` calls no model and takes no queue slot.
 - `POST /procedure/review_document` `{note, model, reviewer, depth}` (`depth`: `quick`, `standard` (default) or `deep`) → `ReviewResult` as JSON; every edit carries its `id`.
 - `POST /procedure/accept_edits` `{note, edits}` → `AcceptedEdits` (`text`, `applied`, `not_applied`). No model.
-- `POST /procedure/research` `{question, mode, depth, model}` → the research result. Web modes are refused (422) unless the server was started with `--searxng-url` or `--browser`.
+- `POST /procedure/research` `{question, mode, depth, model}` → the research result. Web modes are refused (422) unless the server was started with `--browser`.
 
 Rules every route keeps:
 

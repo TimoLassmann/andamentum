@@ -43,9 +43,6 @@ from andamentum.core.url_safety import (
 from andamentum.deep_research.content_extractor import (
     ExtractionError,
 )
-from andamentum.deep_research.searxng_search import (
-    SEARXNG_MIN_INTERVAL_S,
-)
 from andamentum.references import Work
 
 from ..errors import ResearchError
@@ -79,7 +76,10 @@ ErrorKind = Literal[
 
 # The environment variables the sources read their API keys from (a command
 # reads them after ``core.secrets.load_secrets``; the library never does).
-API_KEY_NAMES = ("OPENALEX_API_KEY", "SEMANTIC_SCHOLAR_API_KEY")
+API_KEY_NAMES = (
+    "OPENALEX_API_KEY",
+    "SEMANTIC_SCHOLAR_API_KEY",
+)
 
 # Smallest gap between two network requests to one source, in seconds.
 # OpenAlex and Crossref allow bursts; arXiv's API terms ask for one request in
@@ -94,7 +94,7 @@ DEFAULT_INTERVAL_S: dict[str, float] = {
     "europepmc": 0.2,
     "arxiv": 3.0,
     "semantic_scholar": 1.1,
-    "web": SEARXNG_MIN_INTERVAL_S,  # SearxNG: its upstream engines suspend a fast caller
+    "web": 1.5,  # a search engine bot-checks a fast caller
 }
 # arxiv.org's robots.txt asks for a 15 second crawl delay on its pages and
 # PDFs (the API host, export.arxiv.org, disallows everything to robots), so a
@@ -158,9 +158,8 @@ class SourceConfig(BaseModel):
     ``scholarly`` names the sources a scholarly run searches; Crossref is not
     among them because it verifies rather than discovers. ``browser`` makes web
     search and page reads go through the isolated Chrome (an Apple container the
-    run starts and removes, ``deep_research.browser``) instead of SearxNG.
-    Web mode needs ``browser`` or ``searxng_url``. ``openalex_search`` picks the OpenAlex endpoint:
-    both cost credits (about ten per call), so ``keyword`` is the default and
+    run starts and removes, ``deep_research.browser``); web mode needs it.
+    ``openalex_search`` picks the OpenAlex endpoint: both cost credits (about ten per call), so ``keyword`` is the default and
     ``semantic`` or ``both`` is a choice. ``arxiv_query`` joins the words of an
     arXiv query by AND (``all_terms``) or OR (``any_term``). ``expand_with``
     names the sources whose citation links are followed (``None``: every source
@@ -180,7 +179,6 @@ class SourceConfig(BaseModel):
     mailto: str | None = None
     openalex_api_key: str | None = None
     semantic_scholar_api_key: str | None = None
-    searxng_url: str | None = None
     browser: bool = False
     tdm_allowed_hosts: frozenset[str] = frozenset()
     scholarly: tuple[

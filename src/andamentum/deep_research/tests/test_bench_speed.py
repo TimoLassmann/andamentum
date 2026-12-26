@@ -217,9 +217,7 @@ def test_the_cli_refuses_concurrency_for_a_local_model(
 
 
 def test_the_cli_defaults_are_the_bench_settings() -> None:
-    config = cli._source_config("http://x")  # noqa: SLF001
+    config = cli._source_config()  # noqa: SLF001
     assert config.pdf_extraction == "fast"
-    run = cli.build_parser().parse_args(
-        ["experiment", "run", "f.yaml", "--out", "o"]
-    )
+    run = cli.build_parser().parse_args(["experiment", "run", "f.yaml", "--out", "o"])
     assert run.concurrency == 1 and run.pdf_extraction == "fast"

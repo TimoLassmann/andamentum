@@ -25,9 +25,15 @@ from andamentum.deep_research.store import (
 )
 from andamentum.references import LICENCE_NO_REDISTRIBUTE
 
-from .engine_world import QUESTION, SEARXNG, World, world_llm
+from .engine_world import (
+    QUESTION,
+    World,
+    world_llm,
+)
 
-SOURCES = SourceConfig(searxng_url=SEARXNG, scholarly=("openalex",))
+pytestmark = pytest.mark.usefixtures("world_chrome")
+
+SOURCES = SourceConfig(browser=True, scholarly=("openalex",))
 
 
 class Clock:

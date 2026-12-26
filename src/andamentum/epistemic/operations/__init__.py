@@ -196,7 +196,6 @@ def create_operations(
     embedding_model: Optional[str] = None,
     *,
     judge_model: Optional[str] = None,
-    searxng_url: Optional[str] = None,
     browser: bool = False,
 ) -> dict[str, BaseOperation]:
     """Create all operation instances.
@@ -218,9 +217,8 @@ def create_operations(
             — three same-typed model ids (``model``, ``embedding_model``,
             ``judge_model``) sit on this signature, and the ``*`` is what makes
             a transposition a pyright error rather than a silent swap.
-        searxng_url, browser: Where the default gatherer's web search
-            goes (a SearXNG instance, or the isolated Chrome); one is
-            required when a default gatherer is created.
+        browser: The default gatherer searches the web through the
+            isolated Chrome; required when a default gatherer is created.
 
     Returns:
         Dict mapping operation name to instance
@@ -232,7 +230,6 @@ def create_operations(
         evidence_gatherer = get_default_gatherer(
             model=model,
             providers=providers,
-            searxng_url=searxng_url,
             browser=browser,
         )
 

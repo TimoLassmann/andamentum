@@ -109,16 +109,11 @@ class DraftParams(BaseModel):
         description="with --research: search the web, scholarly databases or "
         "both, instead of the genre's choice",
     )
-    searxng_url: str | None = Field(
-        default=None,
-        description="with --research: your SearxNG address (web search needs "
-        "this or --browser)",
-    )
     browser: bool = Field(
         default=False,
         description="with --research: search the web and read pages through an "
         "isolated Chrome in an Apple container (started for the research, "
-        "removed after) instead of SearxNG",
+        "removed after); web search needs this",
     )
 
 
@@ -152,7 +147,6 @@ def _research_setup(params: DraftParams) -> ResearchSetup | None:
         return None
     return research_setup(
         mailto=params.mailto,
-        searxng_url=params.searxng_url,
         browser=params.browser,
         mode=params.research_mode,
     )
@@ -201,7 +195,6 @@ def _refuse_idle_flags(params: DraftParams) -> None:
             flag
             for flag, on in (
                 ("research_mode", params.research_mode is not None),
-                ("--searxng-url", params.searxng_url is not None),
                 ("--browser", params.browser),
             )
             if on

@@ -28,7 +28,7 @@ SECRET_ENV = "ANDAMENTUM_SERVE_SECRET"
 
 _EPILOG = """\
 examples:
-  andamentum-serve --out records/ --port 8800 --searxng-url http://127.0.0.1:8888
+  andamentum-serve --out records/ --port 8800 --browser
   andamentum-serve --out records/ --store library.db \\
       --embedding-model nomic-embed-text --reranker-model BAAI/bge-reranker-v2-m3
   andamentum-serve --out records/ --store library.db --index keyword
@@ -106,11 +106,7 @@ def build_parser() -> argparse.ArgumentParser:
     web = parser.add_argument_group(
         "web research (needed for research with mode web or both)"
     )
-    choice = web.add_mutually_exclusive_group()
-    choice.add_argument(
-        "--searxng-url", metavar="URL", help="a SearxNG instance to search the web"
-    )
-    choice.add_argument(
+    web.add_argument(
         "--browser",
         action="store_true",
         help="search the web with an isolated Chrome in an Apple container, started per research call",
@@ -159,7 +155,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             index=args.index,
             embedding_model=args.embedding_model,
             reranker_model=args.reranker_model,
-            searxng_url=args.searxng_url,
             browser=args.browser,
         )
     except ServeError as exc:

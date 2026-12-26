@@ -201,7 +201,6 @@ async def _run(
     mode: Literal["verify", "research"],
     model: str,
     embedding_model: str,
-    searxng_url: Optional[str],
     browser: bool,
     database: Optional[str | Path],
     report: Optional[str | Path],
@@ -227,7 +226,6 @@ async def _run(
             progress_callback=progress_callback,
             provider=provider,
             quality_scorer=OpenAlexQualityScorer(),
-            searxng_url=searxng_url,
             browser=browser,
         )
         store = await open_store(db_file)
@@ -290,7 +288,6 @@ async def ask(
     *,
     model: str,
     embedding_model: str,
-    searxng_url: Optional[str] = None,
     browser: bool = False,
     database: Optional[str | Path] = None,
     report: Optional[str | Path] = None,
@@ -310,8 +307,8 @@ async def ask(
         model: LLM model id, for example ``anthropic:claude-haiku-4-5``.
         embedding_model: Ollama embedding model for routing and passage
             extraction.
-        searxng_url, browser: Where web search goes: a SearXNG instance, or the
-            isolated Chrome in an Apple container. One is required.
+        browser: Search the web through the isolated Chrome in an Apple
+            container. Required.
         database: Path of the ``.db`` file to keep the run in. Without it the
             run uses a temporary folder that is removed afterwards.
         report: Path to write the HTML report to.
@@ -336,7 +333,6 @@ async def ask(
         mode="research",
         model=model,
         embedding_model=embedding_model,
-        searxng_url=searxng_url,
         browser=browser,
         database=database,
         report=report,
@@ -353,7 +349,6 @@ async def verify(
     *,
     model: str,
     embedding_model: str,
-    searxng_url: Optional[str] = None,
     browser: bool = False,
     database: Optional[str | Path] = None,
     report: Optional[str | Path] = None,
@@ -372,7 +367,6 @@ async def verify(
         mode="verify",
         model=model,
         embedding_model=embedding_model,
-        searxng_url=searxng_url,
         browser=browser,
         database=database,
         report=report,

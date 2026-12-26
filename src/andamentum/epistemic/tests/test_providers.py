@@ -904,7 +904,7 @@ class TestCompositeGathererErrorPaths:
 
         failing1 = _MockProvider(error=RuntimeError("API 1 down"))
         failing2 = _MockProvider(error=ValueError("API 2 broken"))
-        web_search = _MockWebSearch(error=ConnectionError("SearXNG down"))
+        web_search = _MockWebSearch(error=ConnectionError("web search down"))
 
         gatherer = CompositeGatherer(
             web_search=web_search,
@@ -921,7 +921,7 @@ class TestCompositeGathererErrorPaths:
         """WebSearchGatherer throws → verify graceful handling for unknown source_type."""
         from andamentum.epistemic.evidence_gathering import CompositeGatherer
 
-        web_search = _MockWebSearch(error=RuntimeError("SearXNG not running"))
+        web_search = _MockWebSearch(error=RuntimeError("web search not running"))
 
         gatherer = CompositeGatherer(
             web_search=web_search,
@@ -930,7 +930,7 @@ class TestCompositeGathererErrorPaths:
 
         # For an unknown source_type with no matching provider, CompositeGatherer
         # falls through to web_search.gather() which is NOT wrapped in try/except
-        with pytest.raises(RuntimeError, match="SearXNG not running"):
+        with pytest.raises(RuntimeError, match="web search not running"):
             await gatherer.gather("web_search", "test query")
 
     async def test_provider_fails_raises(self):
@@ -1432,9 +1432,6 @@ def _install_fake_source(monkeypatch, *, results, pages, search_error=None):
     return built
 
 
-SEARX = "http://searx.test"
-
-
 class TestWebSearchProvider:
     async def test_gather_returns_evidence_quality_none(self, monkeypatch):
         from ..providers.web_search import WebSearchProvider
@@ -1449,7 +1446,7 @@ class TestWebSearchProvider:
         }
         _install_fake_source(monkeypatch, results=results, pages=pages)
 
-        out = await WebSearchProvider(searxng_url=SEARX, max_pages=2).gather(
+        out = await WebSearchProvider(browser=True, max_pages=2).gather(
             "some general claim"
         )
         assert len(out) == 2
@@ -1470,7 +1467,7 @@ class TestWebSearchProvider:
         pages = {"https://a.test/x": RuntimeError("blocked")}
         _install_fake_source(monkeypatch, results=results, pages=pages)
 
-        out = await WebSearchProvider(searxng_url=SEARX, max_pages=1).gather("claim")
+        out = await WebSearchProvider(browser=True, max_pages=1).gather("claim")
         assert len(out) == 1
         assert "snippet only" in out[0].content
         assert out[0].structured_data["fetched_full_content"] is False
@@ -1479,15 +1476,15 @@ class TestWebSearchProvider:
         from ..providers.web_search import WebSearchProvider
 
         _install_fake_source(monkeypatch, results=[], pages={})
-        assert await WebSearchProvider(searxng_url=SEARX).gather("claim") == []
+        assert await WebSearchProvider(browser=True).gather("claim") == []
 
     async def test_search_error_returns_empty_not_raises(self, monkeypatch):
         from ..providers.web_search import WebSearchProvider
 
         _install_fake_source(
-            monkeypatch, results=[], pages={}, search_error=RuntimeError("searxng down")
+            monkeypatch, results=[], pages={}, search_error=RuntimeError("search down")
         )
-        assert await WebSearchProvider(searxng_url=SEARX).gather("claim") == []
+        assert await WebSearchProvider(browser=True).gather("claim") == []
 
     async def test_source_receives_the_search_address(self, monkeypatch):
         from ..providers.web_search import WebSearchProvider
@@ -1507,10 +1504,7 @@ class TestWebSearchProvider:
 
         monkeypatch.setattr(research_browser, "browser_session", fake_session)
         built = _install_fake_source(monkeypatch, results=[], pages={})
-        await WebSearchProvider(searxng_url="http://searx.test", browser=True).gather(
-            "claim"
-        )
-        assert built[0]["searxng_url"] == "http://searx.test"
+        await WebSearchProvider(browser=True).gather("claim")
         assert built[0]["browser"].cdp_url == "http://chrome.test"
         assert events == ["started", "stopped"]
 
@@ -1520,23 +1514,21 @@ class TestWebSearchProvider:
         from ..providers.web_search import WebSearchProvider
 
         _install_fake_source(monkeypatch, results=[], pages={})
-        with pytest.raises(ValueError, match="searxng_url"):
+        with pytest.raises(ValueError, match="browser=True"):
             await WebSearchProvider().gather("claim")
-        with pytest.raises(ValueError, match="searxng_url"):
+        with pytest.raises(ValueError, match="browser=True"):
             await WebSearchProvider().check_health()
 
     async def test_check_health_passes_and_fails(self, monkeypatch):
         from ..providers.web_search import WebSearchProvider
 
         _install_fake_source(monkeypatch, results=[], pages={})
-        assert (
-            await WebSearchProvider(searxng_url=SEARX).check_health()
-        ).status == "pass"
+        assert (await WebSearchProvider(browser=True).check_health()).status == "pass"
 
         _install_fake_source(
             monkeypatch, results=[], pages={}, search_error=RuntimeError("down")
         )
-        failed = await WebSearchProvider(searxng_url=SEARX).check_health()
+        failed = await WebSearchProvider(browser=True).check_health()
         assert failed.status == "fail"
         assert "down" in failed.message
 

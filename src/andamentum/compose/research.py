@@ -51,8 +51,8 @@ class ResearchSetupError(ComposeError, ValueError):
 class ResearchSetup:
     """Everything ``--research`` needs besides the language model, explicit.
 
-    ``sources`` carries the web search address (a SearxNG instance or a Chrome
-    over CDP, for web and both) and the contact mail or keys of the scholarly
+    ``sources`` carries whether the web is searched through the isolated Chrome
+    (``browser``, needed for web and both) and the contact mail or keys of the scholarly
     sources. ``mode`` overrides the genre's mode. ``budget`` bounds the run
     (``None``: the engine's default).
     """
@@ -84,11 +84,10 @@ async def run_research(
     from andamentum.deep_research import Budget, research
 
     mode = research_mode(genre, setup)
-    if mode != "scholarly" and not (setup.sources.searxng_url or setup.sources.browser):
+    if mode != "scholarly" and not setup.sources.browser:
         raise ResearchSetupError(
             f"research mode {mode!r} (genre {genre.name!r}) searches the web and "
-            "needs a SearxNG address (--searxng-url) or the isolated browser "
-            "(--browser); pass one"
+            "needs the isolated browser: pass --browser"
         )
     progress(f"Research: {mode} search")
     return await research(
@@ -247,7 +246,6 @@ def degraded_notes(result: ResearchResult) -> list[str]:
 def research_setup(
     *,
     mailto: str | None,
-    searxng_url: str | None,
     browser: bool,
     mode: Literal["web", "scholarly", "both"] | None,
 ) -> ResearchSetup:
@@ -262,7 +260,6 @@ def research_setup(
             mailto=mailto or os.environ.get("OPENALEX_EMAIL") or None,
             openalex_api_key=os.environ.get("OPENALEX_API_KEY") or None,
             semantic_scholar_api_key=os.environ.get("SEMANTIC_SCHOLAR_API_KEY") or None,
-            searxng_url=searxng_url,
             browser=browser,
         ),
         mode=mode,

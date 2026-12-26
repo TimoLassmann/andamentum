@@ -2,8 +2,8 @@
 
 Everything is synthetic: two topics (the Apollo cache and SaltLog logging),
 six scholarly works served in OpenAlex's shape, one of them retracted in
-Crossref, one found only as a citation, and four web pages behind a SearxNG
-endpoint. ``World.handler`` answers every HTTP request the engine makes;
+Crossref, one found only as a citation, and four web pages behind a search
+engine (``world_chrome`` stands in for the Chrome that asks it). ``World.handler`` answers every HTTP request the engine makes;
 ``world_llm`` answers every language-model call of the new loop (plan, queries, choose, notes, reflect,
 write) by reading the prompt the way a model would; No network, no real model.
 The stand-ins at the end replace the reading, writing, verifying and ranking
@@ -13,8 +13,18 @@ modules for the tests of the loop alone.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
-from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
 import httpx
@@ -23,7 +33,9 @@ from pydantic import BaseModel
 
 from andamentum.references import ReferenceHttp, Work
 
-from .. import fusion
+from .. import browser_search, engine, fusion
+from ..browser import BrowserSession
+from ..browser_search import Engine, SearchPage
 from ..ask import MODEL_ERRORS, Asker, BudgetExhausted, fence
 from ..read import ReadDeps
 from ..sources.base import SourceClient
@@ -45,7 +57,8 @@ from .llm_stub import ScriptedLLM
 QUESTION = "How do the Apollo cache and SaltLog logging affect request latency?"
 SUBQ_APOLLO = "How much does the Apollo cache reduce median request latency?"
 SUBQ_SALTLOG = "How much overhead does SaltLog logging add per request?"
-SEARXNG = "http://searx.test"
+SEARCH_URL = "http://search.test/"
+CHROME = BrowserSession(cdp_url="http://chrome.test")
 TOPICS = ("apollo", "saltlog")
 
 
@@ -173,9 +186,9 @@ def _topic(text: str) -> str:
 
 @dataclass
 class World:
-    """The HTTP side of the world. ``searxng_down`` makes SearxNG answer 500."""
+    """The HTTP side of the world. ``search_down`` makes the search engine answer 500."""
 
-    searxng_down: bool = False
+    search_down: bool = False
     requests: list[httpx.Request] = field(default_factory=list)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -200,11 +213,9 @@ class World:
             return httpx.Response(200, json={"message": message})
         if host == "doi.org":
             return httpx.Response(200)
-        if host == "searx.test":
-            if self.searxng_down:
-                return httpx.Response(500, text="searxng is down")
-            if url.params.get("pageno") != "1":
-                return httpx.Response(200, json={"results": []})
+        if host == "search.test":
+            if self.search_down:
+                return httpx.Response(500, text="the search engine is down")
             results = [
                 {"url": u, "title": title, "content": text[:160]}
                 for u, (title, text) in PAGES.items()
@@ -273,6 +284,35 @@ class World:
             sleep=no_sleep,
             extractor=plain,
         )
+
+
+@pytest.fixture
+def world_chrome(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Web search without a Chrome: a search page is one request to the world's
+    search engine through the run's own client, so spacing, cache and errors are
+    the client's, as for the real one."""
+
+    async def ask(
+        client: SourceClient,
+        _cdp_url: str,
+        _engine: Engine,
+        query: str,
+        *,
+        use_cache: bool,
+    ) -> SearchPage:
+        reply = await client.get(
+            "web", SEARCH_URL, params={"q": query}, ttl_s=3600, cache=use_cache
+        )
+        return SearchPage(
+            results=json.loads(reply.body)["results"], from_cache=reply.from_cache
+        )
+
+    @asynccontextmanager
+    async def session(**_kw: object) -> AsyncIterator[BrowserSession]:
+        yield CHROME
+
+    monkeypatch.setattr(browser_search, "_ask_in_chrome", ask)
+    monkeypatch.setattr(engine, "browser_session", session)
 
 
 # -- the language model ------------------------------------------------------------

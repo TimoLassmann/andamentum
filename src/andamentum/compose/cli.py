@@ -92,14 +92,10 @@ def _research_options(parser: argparse.ArgumentParser, *, enable: bool) -> None:
             "proposal)",
         )
     group.add_argument(
-        "--searxng-url",
-        help="your SearxNG address (web search needs this or --browser)",
-    )
-    group.add_argument(
         "--browser",
         action="store_true",
         help="search the web through an isolated Chrome in an Apple container "
-        "instead of SearxNG",
+        "(web search needs this)",
     )
     group.add_argument(
         "--mailto",
@@ -356,7 +352,6 @@ def _research(  # noqa: ANN202
     idle = [
         flag
         for flag, on in (
-            ("--searxng-url", args.searxng_url is not None),
             ("--browser", args.browser),
             ("--mailto", args.mailto is not None),
         )
@@ -373,7 +368,6 @@ def _research(  # noqa: ANN202
         return None
     return research_setup(
         mailto=args.mailto,
-        searxng_url=args.searxng_url,
         browser=args.browser,
         mode=mode,  # type: ignore[arg-type]  # argparse choices / the record
     )

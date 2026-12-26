@@ -475,7 +475,7 @@ def _build_reproduction_command(
     return (
         f"andamentum-epistemic {mode_args} "
         f"--model {model_name} "
-        f"--embedding-model EMBEDDING_MODEL --searxng-url ADDRESS "
+        f"--embedding-model EMBEDDING_MODEL --browser "
         "--out DIR"
     )
 

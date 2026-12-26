@@ -38,7 +38,6 @@ from ..types import Budget, Candidate, Mode, ResearchResult, RunLog
 from . import engine_world
 from .engine_world import (
     QUESTION,
-    SEARXNG,
     World,
     install_stand_ins,
     respond,
@@ -78,7 +77,9 @@ def _public_names(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def reader(monkeypatch: pytest.MonkeyPatch) -> engine_world.StandInReader:
+def reader(
+    monkeypatch: pytest.MonkeyPatch, world_chrome: None
+) -> engine_world.StandInReader:
     return install_stand_ins(monkeypatch)
 
 
@@ -122,7 +123,7 @@ async def run(
         model=model.model,
         store=store,
         budget=budget or Budget(),
-        sources=SourceConfig(searxng_url=SEARXNG, scholarly=SCHOLARLY_ONLY),
+        sources=SourceConfig(browser=True, scholarly=SCHOLARLY_ONLY),
         source_client=world.client(store),
         **kwargs,  # type: ignore[arg-type]
     )
@@ -227,7 +228,7 @@ async def test_the_log_survives_a_jsonl_round_trip_with_every_event_of_the_catal
     for mode in ("web", "scholarly", "both"):
         runs.append((await run(mode))[0])
     # a dead source degrades, a spent budget is a result
-    runs.append((await run("both", world=World(searxng_down=True)))[0])
+    runs.append((await run("both", world=World(search_down=True)))[0])
     runs.append((await run("scholarly", budget=Budget(max_llm_calls=9)))[0])
     # an unreadable page
     reader.unreadable = ("apollo-docs",)
@@ -423,7 +424,7 @@ async def test_no_candidates_still_gives_a_result_without_model_calls_for_nothin
 ):
     class Empty(World):
         def handler(self, request: httpx.Request) -> httpx.Response:
-            if request.url.host == "searx.test":
+            if request.url.host == "search.test":
                 return httpx.Response(200, json={"results": []})
             return super().handler(request)
 
@@ -608,7 +609,7 @@ async def test_a_failing_plan_searches_the_question_as_one_subquestion() -> None
 
 
 async def test_a_dead_source_degrades_the_run_but_does_not_empty_it() -> None:
-    result, _, _, _ = await run("both", world=World(searxng_down=True))
+    result, _, _, _ = await run("both", world=World(search_down=True))
 
     assert any(
         "search failed for" in d and d.startswith("web") for d in result.degraded
@@ -705,7 +706,7 @@ async def _parallel_run(concurrency: int) -> tuple[ResearchResult, dict[str, int
         model=_slow_model(gauge),
         store=store,
         budget=Budget(concurrency=concurrency),
-        sources=SourceConfig(searxng_url=SEARXNG, scholarly=SCHOLARLY_ONLY),
+        sources=SourceConfig(browser=True, scholarly=SCHOLARLY_ONLY),
         source_client=World().client(store),
     )
     return result, gauge
@@ -762,7 +763,7 @@ async def test_finding_ids_do_not_depend_on_which_subquestion_finishes_first() -
             mode="both",
             model=FunctionModel(answer),
             store=store,
-            sources=SourceConfig(searxng_url=SEARXNG, scholarly=SCHOLARLY_ONLY),
+            sources=SourceConfig(browser=True, scholarly=SCHOLARLY_ONLY),
             source_client=World().client(store),
         )
 

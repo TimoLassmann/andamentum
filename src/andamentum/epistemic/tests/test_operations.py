@@ -514,7 +514,7 @@ class TestExtractRequiresGatherer:
             async def gather(
                 self, source_type: str, query: str
             ) -> list[GatheredEvidence]:
-                raise ConnectionError("SearXNG not running")
+                raise ConnectionError("web search not running")
 
         obj = Objective(
             entity_id="obj-gf",

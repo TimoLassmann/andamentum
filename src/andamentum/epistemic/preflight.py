@@ -1,6 +1,6 @@
 """Preflight checks for epistemic research runs.
 
-Validates that all required services (LLM, SearXNG, external APIs) are
+Validates that all required services (LLM, web search, external APIs) are
 reachable before starting a potentially expensive research run. Each
 component advertises its own health check via ``check_health()`` — the
 preflight system discovers and calls these.
@@ -76,7 +76,6 @@ async def preflight(
     model: str,
     providers: ProviderRegistry | None = None,
     verbose: bool = False,
-    searxng_url: str | None = None,
     browser: bool = False,
 ) -> PreflightResult:
     """Run preflight checks on LLM, web search, and evidence providers.
@@ -89,9 +88,8 @@ async def preflight(
         providers: Optional dict of named evidence providers. Each value
             that has a ``check_health()`` method will be checked.
         verbose: If True, log progress.
-        searxng_url: The SearXNG instance web search is checked at.
-        browser: Web search goes through the isolated Chrome; Apple's container tool is checked
-            instead of SearXNG. With neither, web search is not
+        browser: Web search goes through the isolated Chrome; Apple's container tool is checked.
+            Without it, web search is not
             checked (and the run that follows must say where it searches).
 
     Returns:
@@ -121,16 +119,14 @@ async def preflight(
             ]
         )
 
-    # 2. Web search (the isolated Chrome when set, else SearXNG); without an address
+    # 2. Web search (the isolated Chrome); without it
     # there is nothing to check, and a run would refuse to start.
     skipped: list[CheckResult] = []
-    if searxng_url or browser:
+    if browser:
         try:
             from .evidence_gathering import WebSearchGatherer
 
-            web = WebSearchGatherer(
-                model=model, searxng_url=searxng_url, browser=browser
-            )
+            web = WebSearchGatherer(model=model, browser=browser)
             tasks.append(("WebSearch", web))
         except ImportError:
             pass
@@ -139,7 +135,7 @@ async def preflight(
             CheckResult(
                 name="WebSearch",
                 status="skip",
-                message="no address given (--searxng-url or --browser)",
+                message="not asked for (--browser)",
                 elapsed_ms=0.0,
             )
         )

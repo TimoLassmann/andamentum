@@ -67,7 +67,7 @@ def test_draft_offers_exactly_these_flags():
     assert flags == {
         "--help", "--out", "--model", "--into", "--genre", "--source",
         "--results", "--library", "--zotero", "--store", "--template", "--offline",
-        "--confirm-own-sources", "--mailto", "--research", "--searxng-url",
+        "--confirm-own-sources", "--mailto", "--research",
         "--browser", "--json",
     }  # fmt: skip
 

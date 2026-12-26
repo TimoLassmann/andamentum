@@ -26,7 +26,7 @@ from andamentum.references import LICENCE_NO_REDISTRIBUTE, Work
 
 from .engine_world import (
     RETRACTED_DOI,
-    SEARXNG,
+    CHROME,
     SUBQ_APOLLO,
     World,
     world_llm,
@@ -52,6 +52,9 @@ def _public_names(monkeypatch: pytest.MonkeyPatch) -> None:
     fetch_gate._robots_cache_clear()
 
 
+pytestmark = pytest.mark.usefixtures("world_chrome")
+
+
 @pytest.fixture
 def store() -> ResearchStore:
     return ResearchStore.in_memory()
@@ -60,7 +63,7 @@ def store() -> ResearchStore:
 def serve(
     *,
     model: bool = True,
-    searxng: bool = True,
+    browser: bool = True,
     world: World | None = None,
 ):
     """Run an async test with a connected in-memory client as its first argument.
@@ -76,11 +79,10 @@ def serve(
             tools = mcp_server.ResearchTools(
                 store,
                 model=world_llm().model if model else None,
-                sources=SourceConfig(
-                    searxng_url=SEARXNG if searxng else None, scholarly=("openalex",)
-                ),
+                sources=SourceConfig(browser=browser, scholarly=("openalex",)),
                 client=here.client(store),
             )
+            tools.browser = CHROME if browser else None
             server = mcp_server.build_server(tools)
             async with create_connected_server_and_client_session(server) as session:
                 await test(session, *args, store=store, **kwargs)
@@ -144,8 +146,8 @@ async def test_search_works_keeps_the_works_in_the_store(
     assert {w.doi for w in store.iter_works()} == dois
 
 
-@serve(world=World(searxng_down=True))
-async def test_search_web_reports_a_dead_searxng_as_an_error(
+@serve(world=World(search_down=True))
+async def test_search_web_reports_a_dead_search_engine_as_an_error(
     client: ClientSession, store: ResearchStore
 ):
     result = await client.call_tool("search_web", {"query": "apollo"})
@@ -161,11 +163,13 @@ async def test_search_web_keeps_results_as_works(
     assert all(w["url"].startswith("https://") for w in result["works"])
 
 
-@serve(searxng=False)
-async def test_search_web_needs_an_address(client: ClientSession, store: ResearchStore):
+@serve(browser=False)
+async def test_search_web_needs_the_browser(
+    client: ClientSession, store: ResearchStore
+):
     result = await client.call_tool("search_web", {"query": "apollo"})
     text = message(result)
-    assert result.isError and "--searxng-url" in text and "--browser" in text
+    assert result.isError and "--browser" in text
 
 
 @serve()
@@ -474,20 +478,15 @@ def test_main_opens_the_store_at_the_given_path(
     async def fake_serve(tools: mcp_server.ResearchTools) -> None:
         opened["path"] = tools.store.path
         opened["model"] = tools.model
-        opened["searxng"] = tools.config.searxng_url
         opened["browser"] = tools.config.browser
         await tools.aclose()
 
     monkeypatch.setattr(mcp_server, "serve_stdio", fake_serve)
     path = tmp_path / "lab" / "research.db"
-    _run_mcp(
-        ["--store", str(path), "--model", "m", "--searxng-url", "http://searx.test"]
-        + ["--browser"]
-    )
+    _run_mcp(["--store", str(path), "--model", "m", "--browser"])
     assert opened == {
         "path": path,
         "model": "m",
-        "searxng": "http://searx.test",
         "browser": True,
     }
     assert path.exists()

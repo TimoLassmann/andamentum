@@ -28,7 +28,13 @@ SRC = ROOT / "src" / "andamentum"
 HEAVY = ("torch", "transformers", "sentence_transformers", "docling", "mlx")
 
 #: Output flags other than -o/--out that the rules forbid.
-FORBIDDEN_OUTPUT_FLAGS = {"--output", "--output-dir", "--out-dir", "--output-file", "--outdir"}
+FORBIDDEN_OUTPUT_FLAGS = {
+    "--output",
+    "--output-dir",
+    "--out-dir",
+    "--output-file",
+    "--outdir",
+}
 
 #: Environment variables the code may read: credentials and provider settings
 #: that each provider documents, never andamentum configuration.
@@ -114,7 +120,9 @@ def test_parser_follows_the_flag_rules(name):
             f"{tool.command} needs a model but has no --model"
         )
     else:  # "some": a model flag for the uses that need one, named by its job
-        assert model_flags, f"{tool.command} needs a model for some uses but has no model flag"
+        assert model_flags, (
+            f"{tool.command} needs a model for some uses but has no model flag"
+        )
 
 
 #: Commands whose --out names a folder; -o is optional there because a
@@ -232,6 +240,7 @@ def test_the_allow_list_names_real_commands():
 
 # --- --version, help vocabulary, usage errors --------------------------------------
 
+
 @pytest.mark.parametrize("name", TOOL_IDS)
 def test_version_prints_the_package_version(name, capsys):
     """Mutation: print a hard-coded or empty version and this fails."""
@@ -264,7 +273,9 @@ def test_help_uses_no_internal_words(name):
     tool = next(t for t in TOOLS if t.name == name)
     hits = []
     for p in _parsers(_build_parser(tool)):
-        hits += [(p.prog, m.group(0)) for m in _INTERNAL_WORDS.finditer(p.format_help())]
+        hits += [
+            (p.prog, m.group(0)) for m in _INTERNAL_WORDS.finditer(p.format_help())
+        ]
     assert not hits, hits
 
 
@@ -282,7 +293,10 @@ def test_an_unknown_flag_is_a_usage_error(name):
 
 # --- nothing is written into the current folder -------------------------------------
 
-def test_no_model_free_tool_writes_into_the_current_folder(tmp_path, monkeypatch, capsys):
+
+def test_no_model_free_tool_writes_into_the_current_folder(
+    tmp_path, monkeypatch, capsys
+):
     """Each case runs from an empty folder with its outputs pointed at another one.
     Mutation: make a command write to a relative or default path (for example drop
     ``-o`` handling and write ``out.json`` / ``.cache`` beside the cwd) and the
@@ -300,7 +314,9 @@ def test_no_model_free_tool_writes_into_the_current_folder(tmp_path, monkeypatch
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     doc = work / "in.md"
-    doc.write_text("# Title\n\nA short synthetic paragraph about salt.\n\n## Part\n\nAnother sentence.\n")
+    doc.write_text(
+        "# Title\n\nA short synthetic paragraph about salt.\n\n## Part\n\nAnother sentence.\n"
+    )
     db = work / "s.db"
     monkeypatch.chdir(cwd)
     cases = [
@@ -349,7 +365,9 @@ def test_the_listed_main_function_exists(name):
 DEFAULT_COMMAND = {"research": "ask", "figures": "plot", "whetstone": "review"}
 
 
-def _subparser_map(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+def _subparser_map(
+    parser: argparse.ArgumentParser,
+) -> dict[str, argparse.ArgumentParser]:
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             return dict(action.choices)
@@ -382,7 +400,12 @@ def _examples(parser: argparse.ArgumentParser, command: str) -> list[list[str]]:
 def _with_default(tool: Tool, argv: list[str]) -> list[str]:
     parser = _build_parser(tool)
     default = DEFAULT_COMMAND.get(tool.name)
-    if default and argv and argv[0] not in _subparser_map(parser) and not argv[0].startswith("-"):
+    if (
+        default
+        and argv
+        and argv[0] not in _subparser_map(parser)
+        and not argv[0].startswith("-")
+    ):
         return [default, *argv]
     return argv
 
@@ -410,7 +433,9 @@ def test_the_default_commands_match_the_tools():
     for name, default in DEFAULT_COMMAND.items():
         tool = next(t for t in TOOLS if t.name == name)
         cli = importlib.import_module(tool.cli)
-        assert default in cli._COMMANDS and default in _subparser_map(_build_parser(tool))
+        assert default in cli._COMMANDS and default in _subparser_map(
+            _build_parser(tool)
+        )
 
 
 @pytest.mark.parametrize("name", TOOL_IDS)

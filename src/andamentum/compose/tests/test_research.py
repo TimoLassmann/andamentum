@@ -40,7 +40,7 @@ from ._research_helpers import (
 )
 from .test_integration import SOURCE, Loop, Script
 
-WEB = ResearchSetup(sources=SourceConfig(searxng_url="http://searx.test"))
+WEB = ResearchSetup(sources=SourceConfig(browser=True))
 
 
 # -- the mode follows the genre -----------------------------------------------------
@@ -233,7 +233,9 @@ def script(monkeypatch: pytest.MonkeyPatch):
 
     s = Counting()
     monkeypatch.setattr("andamentum.compose._call.run_agent_with_usage", s)
-    monkeypatch.setattr("andamentum.compose.improve.revise_document", Loop(rewrite=False))
+    monkeypatch.setattr(
+        "andamentum.compose.improve.revise_document", Loop(rewrite=False)
+    )
     return s
 
 
@@ -332,12 +334,12 @@ async def test_a_failed_research_run_cannot_be_resumed_without_its_settings(
     assert done.stop_reason == "goal_met"
 
 
-async def test_web_research_without_a_search_address_is_refused(
+async def test_web_research_without_the_browser_is_refused(
     tmp_path: Path, script, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = FakeResearch()
     monkeypatch.setattr("andamentum.deep_research.research", fake)
-    with pytest.raises(ResearchSetupError, match="SearxNG.*browser"):
+    with pytest.raises(ResearchSetupError, match="--browser"):
         await _write(tmp_path, research=ResearchSetup(sources=SourceConfig()))
     assert fake.calls == []
 
@@ -353,7 +355,7 @@ async def test_the_isolated_browser_is_enough_for_web_research(
     assert fake.calls[0]["sources"] == chrome.sources
 
 
-async def test_the_mode_can_be_overridden_and_scholarly_needs_no_searxng(
+async def test_the_mode_can_be_overridden_and_scholarly_needs_no_browser(
     tmp_path: Path, script, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = FakeResearch()

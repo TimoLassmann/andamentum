@@ -239,7 +239,7 @@ class Research(BaseNode[ComposeState, ComposeDeps, ComposeResult]):
                 raise ResearchSetupError(
                     "this folder was started with research and the research did "
                     "not finish; give the research settings again (research= in "
-                    "Python; on the command line, --searxng-url or --browser)"
+                    "Python; on the command line, --browser)"
                 )
             result = await run_research(
                 deps.task,

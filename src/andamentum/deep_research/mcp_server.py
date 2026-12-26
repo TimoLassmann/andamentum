@@ -6,7 +6,7 @@ Tools:
 
 - ``search_works`` and ``expand_citations`` find scholarly works (OpenAlex and
   the other adapters) and one-hop references or citations; ``search_web``
-  searches the web (needs ``--searxng-url`` or ``--browser``). All
+  searches the web (needs ``--browser``). All
   three merge duplicates and keep the works in the store.
 - ``read_work`` returns a stored work with its passages. With ``fetch`` it first
   checks Crossref for a retraction, loads the text (full text where open,
@@ -311,10 +311,9 @@ class ResearchTools:
         return {"works": self._keep(found), "source_errors": errors}
 
     async def search_web(self, params: SearchWebParams) -> JsonObject:
-        if not (self.config.searxng_url or self.config.browser):
+        if not self.config.browser:
             raise ValueError(
-                "search_web needs a SearxNG instance or the isolated browser: start "
-                "the server with --searxng-url or --browser"
+                "search_web needs the isolated browser: start the server with --browser"
             )
         (web,) = self._sources("web").search
         found = await web.search(params.query, limit=params.limit)
@@ -360,11 +359,7 @@ class ResearchTools:
                 )
             async with self._model_lock:
                 asker = await self._asker(run_id)
-                sources = self._sources(
-                    "both"
-                    if self.config.searxng_url or self.config.browser
-                    else "scholarly"
-                )
+                sources = self._sources("both" if self.config.browser else "scholarly")
                 deps = ReadDeps(
                     asker=asker,
                     crossref=sources.crossref,
@@ -519,7 +514,7 @@ _TOOLS: dict[str, tuple[type[_Params], Handler, str]] = {
     "search_web": (
         SearchWebParams,
         lambda t, p: t.search_web(p),
-        "Search the web (Chrome over CDP or SearxNG). Results are kept in the store as works.",
+        "Search the web (through the isolated Chrome). Results are kept in the store as works.",
     ),
     "expand_citations": (
         ExpandCitationsParams,
@@ -653,7 +648,6 @@ def run(args: argparse.Namespace) -> int:
         mailto=args.mailto or os.environ.get("OPENALEX_EMAIL") or None,
         openalex_api_key=os.environ.get("OPENALEX_API_KEY") or None,
         semantic_scholar_api_key=os.environ.get("SEMANTIC_SCHOLAR_API_KEY") or None,
-        searxng_url=args.searxng_url,
         browser=args.browser,
     )
     tools = ResearchTools(store, model=args.model, sources=sources)

@@ -86,7 +86,6 @@ async def run_research_question(
     provider: str = "all",
     providers: Optional[dict[str, Any]] = None,
     quality_scorer: Optional[Any] = None,
-    searxng_url: Optional[str] = None,
     browser: bool = False,
 ) -> PipelineResult:
     """Run a research question through the epistemic pipeline.
@@ -124,9 +123,8 @@ async def run_research_question(
         providers: Optional dict of named EvidenceProvider instances to inject.
             Overrides the default provider setup when given.
         quality_scorer: Optional QualityScorer instance for evidence quality scoring.
-        searxng_url: The SearXNG instance web search goes to.
         browser: Search the web through the isolated Chrome (an Apple
-            container) instead of SearXNG. One of the two is required.
+            container). Required for web search.
 
     Returns:
         PipelineResult with execution summary
@@ -145,6 +143,5 @@ async def run_research_question(
         provider=provider,
         providers=providers,
         quality_scorer=quality_scorer,
-        searxng_url=searxng_url,
         browser=browser,
     )

@@ -279,14 +279,10 @@ def build_parser() -> argparse.ArgumentParser:
         "article, grant, report; web for memo, email, howto; both for proposal)",
     )
     draft.add_argument(
-        "--searxng-url",
-        help="with --research: your SearxNG address (web search needs this or --browser)",
-    )
-    draft.add_argument(
         "--browser",
         action="store_true",
         help="with --research: search the web through an isolated Chrome in an "
-        "Apple container instead of SearxNG",
+        "Apple container (web search needs this)",
     )
     _json(draft)
 
@@ -493,7 +489,6 @@ async def _dispatch(args: argparse.Namespace) -> int:
             mailto=args.mailto,
             research=args.research is not None,
             research_mode=None if args.research == "auto" else args.research,
-            searxng_url=args.searxng_url,
             browser=args.browser,
             progress=lambda line: print(line, file=sys.stderr, flush=True),
         )

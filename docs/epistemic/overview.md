@@ -726,14 +726,14 @@ result = await run_epistemic_graph(
     question="...",
     database="results/epistemic.db",  # the file the run reads and writes
     mode="research",  # or "verify"
-    searxng_url="http://127.0.0.1:4070",  # or browser=True
+    browser=True,  # the isolated Chrome searches the web
     model="anthropic:claude-haiku-4-5",
     embedding_model="ollama:embeddinggemma-2:latest",
     ibe_agreement_k=2,  # default; raise for stricter agreement
 )
 ```
 
-The CLI `andamentum-epistemic ask "<question>"` wraps this. `verify "<claim>"` sets `Objective.claim_to_verify` and skips decomposition. Both require `--model` and `--embedding-model` on the command line (no environment variable, no default). `--out DIR` keeps the run's database (`epistemic.db`) and `report.html` in that folder; without it the run uses a temporary folder that is removed afterwards. `--json` prints the typed `AskResult`. The command always makes the full run (clarification and conceptual analysis included) and shows the reasoning trace as a timeline; there is no `--quick` or `--trace`. In Python, `await andamentum.epistemic.ask(question, model=..., embedding_model=..., searxng_url=...)` and `verify(claim, ...)` return it.
+The CLI `andamentum-epistemic ask "<question>"` wraps this. `verify "<claim>"` sets `Objective.claim_to_verify` and skips decomposition. Both require `--model` and `--embedding-model` on the command line (no environment variable, no default). `--out DIR` keeps the run's database (`epistemic.db`) and `report.html` in that folder; without it the run uses a temporary folder that is removed afterwards. `--json` prints the typed `AskResult`. The command always makes the full run (clarification and conceptual analysis included) and shows the reasoning trace as a timeline; there is no `--quick` or `--trace`. In Python, `await andamentum.epistemic.ask(question, model=..., embedding_model=..., browser=True)` and `verify(claim, ...)` return it.
 
 ### Stage runners
 
@@ -781,6 +781,6 @@ Providers retrieve and structure evidence. They never assess quality (`quality_s
 | `open_targets` | Open Targets | drug-target evidence |
 | `openalex` | OpenAlex | cross-disciplinary scholarly |
 | `pubmed` | PubMed / NCBI | biomedical literature |
-| `web_search` | SearxNG web search | general-domain fallback |
+| `web_search` | web search (isolated Chrome) | general-domain fallback |
 
 Total: 11 providers. Default runs offer all 11 to the dispatch agent (`get_all_providers()`); `get_biomedical_providers()` returns the 10 domain APIs without `web_search` for biomedical runs that need the precision of the specialist set. There is no separate provider-selection tournament: the description-driven dispatch agent (section 9) is invoked once per provider and each either commits native-syntax queries or abstains.

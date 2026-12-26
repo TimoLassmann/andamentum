@@ -431,7 +431,6 @@ async def run_single_test(
     test: PathwayTest,
     model: str,
     embedding_model: str,
-    searxng_url: str,
     keep: bool = False,
     db_dir: str | None = None,
 ) -> tuple[bool, list[str], str]:
@@ -446,7 +445,7 @@ async def run_single_test(
             test.question,
             model=model,
             embedding_model=embedding_model,
-            searxng_url=searxng_url,
+            browser=True,
             database=Path(actual_db_dir) / f"{project_name}.db",
             verbose=False,
             trace="none",
@@ -503,7 +502,6 @@ async def main() -> None:
     )
     parser.add_argument("--model", help="LLM model (e.g., openai:gpt-5.4-mini)")
     parser.add_argument("--embedding-model", help="Ollama embedding model")
-    parser.add_argument("--searxng-url", help="Address of a SearXNG instance")
     parser.add_argument(
         "--tradition", help="Run only this tradition (e.g., doyle, peirce)"
     )
@@ -524,10 +522,8 @@ async def main() -> None:
         print()
         return
 
-    if not (args.model and args.embedding_model and args.searxng_url):
-        parser.error(
-            "--model, --embedding-model and --searxng-url are required when running tests"
-        )
+    if not (args.model and args.embedding_model):
+        parser.error("--model and --embedding-model are required when running tests")
 
     tests = PATHWAY_TESTS
     if args.tradition:
@@ -553,7 +549,6 @@ async def main() -> None:
             test,
             args.model,
             args.embedding_model,
-            args.searxng_url,
             keep=args.keep,
             db_dir=args.db_dir,
         )
