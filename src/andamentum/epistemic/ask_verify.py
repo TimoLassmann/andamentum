@@ -311,7 +311,7 @@ async def ask(
         embedding_model: Ollama embedding model for routing and passage
             extraction.
         searxng_url, browser: Where web search goes: a SearXNG instance, or the
-            isolated Chrome in a podman container. One is required.
+            isolated Chrome in an Apple container. One is required.
         database: Path of the ``.db`` file to keep the run in. Without it the
             run uses a temporary folder that is removed afterwards.
         report: Path to write the HTML report to.

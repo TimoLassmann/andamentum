@@ -12,7 +12,7 @@
 
 ``ask`` is the default: when the first argument is not a command or a flag it
 is taken to be the question. ``--mode web`` and ``--mode both`` need a search
-address: ``--searxng-url URL``, ``--browser`` (an isolated Chrome in a podman
+address: ``--searxng-url URL``, ``--browser`` (an isolated Chrome in an Apple
 container the run starts) or ``--cdp-url URL`` (a Chrome that is already
 running, for example inside the same container as the run). ``--depth`` picks one of three
 named budgets (``Budget.for_depth``); ``standard``, the default, is ``Budget()``.
@@ -201,8 +201,8 @@ def _add_ask(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
     ask.add_argument(
         "--browser",
         action="store_true",
-        help="search the web and read pages through an isolated Chrome in a podman "
-        "container the run starts and removes, instead of SearxNG (needs podman; "
+        help="search the web and read pages through an isolated Chrome in an "
+        "Apple container the run starts and removes, instead of SearxNG (needs Apple's container tool; "
         "the image is built on first use); --mode web and --mode both need "
         "this or --searxng-url",
     )
@@ -212,7 +212,7 @@ def _add_ask(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
         metavar="URL",
         help="search the web and read pages through a Chrome that is already "
         "running, at this DevTools address (e.g. http://127.0.0.1:9222), "
-        "instead of starting the podman Chrome; you start and stop that Chrome, "
+        "instead of starting the isolated Chrome; you start and stop that Chrome, "
         "and it has whatever network reach its machine has",
     )
     ask.add_argument(
@@ -272,7 +272,7 @@ def _add_mcp(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
         "--browser",
         action="store_true",
         help="search the web (and read pages a plain fetch cannot) through an "
-        "isolated Chrome in a podman container the server starts and removes, "
+        "isolated Chrome in an Apple container the server starts and removes, "
         "instead of SearxNG",
     )
     mcp.add_argument(

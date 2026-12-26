@@ -5,6 +5,9 @@ creates a new browser context (its own cookies, storage and cache), denies
 downloads in it, opens one tab in that context and, when the block ends, closes
 the tab and disposes the context. Nothing one page sets (a cookie, local storage)
 is visible to the next page, whatever Chrome it talks to.
+
+A Chrome's address is ``http://host:port``, or ``unix:///path`` for one reached
+through a Unix socket (the isolated Chrome of ``browser.container``).
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ if TYPE_CHECKING:
 
 CONNECT_TIMEOUT_S = 10.0
 CLEANUP_TIMEOUT_S = 10.0
+UNIX = "unix://"
 
 
 class CdpError(Exception):
@@ -76,6 +80,14 @@ class IsolatedPage:
             return False
         return True
 
+    async def navigate(self, url: str) -> None:
+        """Open *url*. ``CdpError`` when Chrome could not load it: the tab then
+        shows Chrome's own error page, which must not be read as the site's."""
+        await self.call("Page.enable")
+        answer = await self.call("Page.navigate", url=url)
+        if answer.get("errorText"):
+            raise CdpError(f"{url} did not load: {answer['errorText']}")
+
     async def evaluate(self, script: str) -> object:
         answer = await self.call(
             "Runtime.evaluate", expression=script, returnByValue=True
@@ -108,6 +120,29 @@ async def _call(
             on_event(message)
 
 
+def _socket_path(cdp_url: str) -> str | None:
+    """The socket's path in a ``unix://`` address, ``None`` for any other."""
+    return cdp_url.removeprefix(UNIX) if cdp_url.startswith(UNIX) else None
+
+
+async def websocket_address(cdp_url: str, *, timeout: float) -> str:
+    """The WebSocket address of the Chrome at *cdp_url*, from its
+    ``/json/version``; ``CdpError`` when no Chrome answers there."""
+    socket_path = _socket_path(cdp_url)
+    if socket_path is None:
+        base, transport = cdp_url.rstrip("/"), None
+    else:
+        base, transport = "http://localhost", httpx.AsyncHTTPTransport(uds=socket_path)
+    try:
+        async with httpx.AsyncClient(timeout=timeout, transport=transport) as http:
+            version = (await http.get(f"{base}/json/version")).json()
+        return str(version["webSocketDebuggerUrl"])
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        raise CdpError(
+            f"no Chrome answers at {cdp_url} ({type(exc).__name__})"
+        ) from exc
+
+
 @asynccontextmanager
 async def isolated_page(cdp_url: str) -> AsyncIterator[IsolatedPage]:
     """A new tab in a new browser context of the Chrome at *cdp_url*.
@@ -117,17 +152,15 @@ async def isolated_page(cdp_url: str) -> AsyncIterator[IsolatedPage]:
     """
     import websockets
 
-    base = cdp_url.rstrip("/")
-    try:
-        async with httpx.AsyncClient(timeout=CONNECT_TIMEOUT_S) as http:
-            version = (await http.get(f"{base}/json/version")).json()
-        endpoint = version["webSocketDebuggerUrl"]
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-        raise CdpError(
-            f"no Chrome answers at {cdp_url} ({type(exc).__name__})"
-        ) from exc
+    endpoint = await websocket_address(cdp_url, timeout=CONNECT_TIMEOUT_S)
+    socket_path = _socket_path(cdp_url)
+    opening = (
+        websockets.connect(endpoint, max_size=None)
+        if socket_path is None
+        else websockets.unix_connect(socket_path, endpoint, max_size=None)
+    )
     ids = itertools.count(1)
-    async with websockets.connect(endpoint, max_size=None) as socket:
+    async with opening as socket:
         context_id: str | None = None
         target_id: str | None = None
         try:

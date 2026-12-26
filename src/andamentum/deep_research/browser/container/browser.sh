@@ -1,8 +1,7 @@
 #!/bin/sh
-# Headless Chromium binds its debugging port to 127.0.0.1 only (it ignores
-# --remote-debugging-address in headless mode); socat forwards the published
-# port 9222 to it.
-socat TCP-LISTEN:9222,fork,reuseaddr,bind=0.0.0.0 TCP:127.0.0.1:9223 &
+# The debugging port is on the container's own loopback only; the host reaches it
+# with `container exec ... socat` (browser/container.py), so nothing listens on
+# the network.
 # Headless Chromium announces itself as "HeadlessChrome" and DuckDuckGo then
 # answers every search with a bot check. The user agent is the installed
 # version's ordinary desktop one.

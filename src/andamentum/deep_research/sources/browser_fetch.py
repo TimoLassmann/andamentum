@@ -107,8 +107,7 @@ async def _read_in_new_tab(cdp_url: str, url: str) -> BrowserPage:
     try:
         async with isolated_page(cdp_url) as page:
             async with asyncio.timeout(PAGE_LOAD_TIMEOUT_S):
-                await page.call("Page.enable")
-                await page.call("Page.navigate", url=url)
+                await page.navigate(url)
                 await page.wait_loaded(timeout=LOAD_WAIT_S)  # else read what shows
                 await _settle(page.evaluate)
                 raw = await page.evaluate(_READ_SCRIPT)

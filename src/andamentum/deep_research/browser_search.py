@@ -1,7 +1,7 @@
 """Web search through a real Chrome, over the Chrome DevTools Protocol (CDP).
 
 The alternative to SearxNG when its upstream engines suspend it: the isolated
-Chrome (``deep_research.browser``, a podman container started for the run) opens
+Chrome (``deep_research.browser``, an Apple container started for the run) opens
 the search page of an engine, and one JavaScript expression reads the result list.
 No language model is involved and nothing is clicked: a search page has a
 fixed structure, so reading it is code.
@@ -16,6 +16,9 @@ reads the results of either unchanged:
 - a page with neither a result list nor the engine's own "no results" note is
   a bot check, never an empty result; when every engine shows one,
   :class:`SearchEnginesBlocked` is raised (``retryable``), as for SearxNG;
+- a page whose results do not match the query is refused like a bot check
+  (:func:`matches_query`): Bing answers a Chrome it takes for a robot with
+  a normal-looking page about something else;
 - queries are spaced by the shared client's limiter under the same key as
   SearxNG (``SEARXNG_SOURCE``), and an answer is cached for
   ``SEARXNG_CACHE_TTL_S`` in the client's store (keyed by the engine's URL);
@@ -39,6 +42,7 @@ from urllib.parse import parse_qs, quote_plus, urlparse
 from pydantic import JsonValue
 
 from .browser.cdp import CdpError, isolated_page
+from .lexical import lexical_terms
 from .searxng_search import (
     SEARXNG_CACHE_TTL_S,
     SEARXNG_SOURCE,
@@ -52,6 +56,13 @@ if TYPE_CHECKING:
 
 PAGE_LOAD_TIMEOUT_S = 30.0  # a search page that has not loaded by then is a failure
 BOT_CHECK = "captcha or bot check: no result list on the page"
+MISMATCH = "captcha or bot check: the results do not match the query"
+# A result page matches its query when its results show, on average, at least this
+# many of the query's distinct words (title, snippet, address). Measured on 59 pages of
+# 30 queries (2026-12-26): 31 pages about the query had 1.8 or more, 28 pages about
+# something else 1.1 or less. A query of fewer words than MATCH_MIN_TERMS is not judged.
+MATCH_MIN_MEAN = 1.5
+MATCH_MIN_TERMS = 3
 
 PageState = Literal["results", "empty", "blocked"]
 
@@ -159,6 +170,16 @@ def read_page(raw: str) -> tuple[PageState, list[dict[str, JsonValue]]]:
     return state, results
 
 
+def matches_query(query: str, results: list[dict[str, JsonValue]]) -> bool:
+    """Whether a page of results is about *query*, by its words."""
+    terms = set(lexical_terms(query))
+    if len(terms) < MATCH_MIN_TERMS or not results:
+        return True
+    shown = [f"{r['title']} {r['content']} {r['url']}".casefold() for r in results]
+    hits = sum(term in text for text in shown for term in terms)
+    return hits / len(results) >= MATCH_MIN_MEAN
+
+
 async def _evaluate_in_new_tab(
     cdp_url: str, *, url: str, script: str, source: str = SEARXNG_SOURCE
 ) -> str:
@@ -173,8 +194,7 @@ async def _evaluate_in_new_tab(
     try:
         async with isolated_page(cdp_url) as page:
             async with asyncio.timeout(PAGE_LOAD_TIMEOUT_S):
-                await page.call("Page.enable")
-                await page.call("Page.navigate", url=url)
+                await page.navigate(url)
                 await page.wait_loaded()
                 value = await page.evaluate(script)
     except CdpError as exc:
@@ -211,7 +231,8 @@ async def browser_query(
     """Search *query* in the Chrome at *cdp_url* (its address; the isolated
     Chrome's session provides it) and return the page.
 
-    Raises :class:`SearchEnginesBlocked` when every engine showed a bot check,
+    Raises :class:`SearchEnginesBlocked` when every engine showed a bot check or
+    results that do not match the query,
     and ``SourceError`` when Chrome does not answer, a page fails to load or
     its reading is not usable (``kind='offline'`` for an offline client's miss).
     """
@@ -248,6 +269,9 @@ async def browser_query(
             ) from exc
         if state == "blocked":
             unresponsive.append(UnresponsiveEngine(engine.name, BOT_CHECK))
+            continue
+        if not matches_query(query, results):
+            unresponsive.append(UnresponsiveEngine(engine.name, MISMATCH))
             continue
         if use_cache:
             client.store.cache_put(

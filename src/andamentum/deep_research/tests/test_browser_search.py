@@ -19,6 +19,7 @@ from andamentum.deep_research.browser_search import (
     BING,
     DUCKDUCKGO,
     browser_query,
+    matches_query,
     read_page,
     unwrap,
 )
@@ -134,6 +135,61 @@ async def test_a_bot_check_everywhere_raises_and_is_not_an_empty_result(
         await browser_query(client(), "http://127.0.0.1:9222", "apollo ferry")
     assert caught.value.retryable
     assert [e.engine for e in caught.value.engines] == [DUCKDUCKGO.name, BING.name]
+
+
+UNRELATED = [
+    ("Free Online Games", "https://games.example/"),
+    ("Apollo Casino", "https://casino.example/"),
+]
+FERRY_QUERY = "apollo ferry timetable harbour"
+FERRY_ROWS = [
+    ("Apollo ferry timetable", "https://example.org/timetable"),
+    ("The harbour ferry", "https://example.org/harbour"),
+]
+
+
+async def test_a_page_about_something_else_is_refused_and_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chrome = FakeChrome(
+        {
+            "duckduckgo": reading("results", UNRELATED),
+            "bing": reading("results", FERRY_ROWS),
+        }
+    )
+    monkeypatch.setattr(browser_search, "_evaluate_in_new_tab", chrome)
+    shared = client()
+    page = await browser_query(shared, "http://127.0.0.1:9222", FERRY_QUERY)
+    assert [r["url"] for r in page.results] == [href for _title, href in FERRY_ROWS]
+    assert "duckduckgo" in page.warning and "do not match" in page.warning
+
+
+async def test_unrelated_pages_everywhere_raise_and_are_not_cached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chrome = FakeChrome(
+        {
+            "duckduckgo": reading("blocked", []),
+            "bing": reading("results", UNRELATED),
+        }
+    )
+    monkeypatch.setattr(browser_search, "_evaluate_in_new_tab", chrome)
+    shared = client()
+    for _ in range(2):
+        with pytest.raises(SearchEnginesBlocked, match="do not match") as caught:
+            await browser_query(shared, "http://127.0.0.1:9222", FERRY_QUERY)
+        assert caught.value.retryable
+    assert chrome.opened == ["duckduckgo", "bing"] * 2
+
+
+def test_a_short_query_is_not_judged_and_a_word_may_sit_in_the_address() -> None:
+    _state, rows = read_page(reading("results", UNRELATED))
+    assert matches_query("saturn moons", rows)  # two words
+    assert not matches_query("saturn moons atmosphere", rows)
+    _state, rows = read_page(
+        reading("results", [("Page", "https://example.org/saturn-moons")])
+    )
+    assert matches_query("saturn moons atmosphere", rows)
 
 
 async def test_no_results_is_an_answer_and_bing_is_not_asked(

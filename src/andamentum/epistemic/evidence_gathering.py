@@ -42,11 +42,14 @@ def _searxng_is_healthy(url: str, timeout: float = 3.0) -> bool:
 
 
 def _browser_is_available() -> bool:
-    """Check that podman, which runs the isolated Chrome, is installed."""
-    from andamentum.deep_research.browser import BrowserUnavailable, require_podman
+    """Check that Apple's container tool, which runs the isolated Chrome, is installed."""
+    from andamentum.deep_research.browser import (
+        BrowserUnavailable,
+        require_container_tool,
+    )
 
     try:
-        require_podman()
+        require_container_tool()
     except BrowserUnavailable:
         return False
     return True
@@ -64,7 +67,7 @@ class WebSearchGatherer:
     ``None``: the engine gives no per-finding relevance score, and a number made up here
     would be a hidden judgement, so the downstream scorer decides.
 
-    Search goes through the isolated Chrome (``browser``: a podman container
+    Search goes through the isolated Chrome (``browser``: an Apple container
     each ``gather`` starts and removes) when it is set, else through the SearXNG
     at ``searxng_url``. One of the two is required.
     """
@@ -86,13 +89,13 @@ class WebSearchGatherer:
         self.browser = browser
 
     async def check_health(self) -> "CheckResult":
-        """Test that the search can start (podman for the browser, else SearXNG)."""
+        """Test that the search can start (the container tool for the browser, else SearXNG)."""
         from .preflight import CheckResult
 
         t0 = time.monotonic()
         if self.browser:
             healthy = _browser_is_available()
-            where = "podman for the isolated Chrome"
+            where = "the container tool for the isolated Chrome"
         else:
             assert self.searxng_url is not None  # __init__ requires one address
             healthy = _searxng_is_healthy(self.searxng_url, timeout=5.0)
@@ -361,7 +364,7 @@ def get_default_gatherer(
             by source_type and falls back to web search.
         use_web_search: False for providers only (requires ``providers``).
         searxng_url: The address of a SearXNG instance for web search.
-        browser: Search the web through the isolated Chrome (a podman
+        browser: Search the web through the isolated Chrome (an Apple
             container) instead of SearXNG. With ``use_web_search`` one of the
             two is required (``ValueError`` otherwise).
 

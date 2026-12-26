@@ -116,7 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--browser",
         action="store_true",
-        help="search the web through the isolated Chrome (a podman container each "
+        help="search the web through the isolated Chrome (an Apple container each "
         "run starts and removes) instead of SearxNG, for every arm",
     )
     run.add_argument(

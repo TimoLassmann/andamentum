@@ -98,7 +98,7 @@ def _research_options(parser: argparse.ArgumentParser, *, enable: bool) -> None:
     group.add_argument(
         "--browser",
         action="store_true",
-        help="search the web through an isolated Chrome in a podman container "
+        help="search the web through an isolated Chrome in an Apple container "
         "instead of SearxNG",
     )
     group.add_argument(

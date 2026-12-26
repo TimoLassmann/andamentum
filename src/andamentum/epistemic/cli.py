@@ -94,7 +94,7 @@ def _add_search(parser: argparse.ArgumentParser) -> None:
         "--browser",
         action="store_true",
         help=(
-            "Search the web through an isolated Chrome in a podman container "
+            "Search the web through an isolated Chrome in an Apple container "
             "(started and removed per run) instead of SearXNG. One of "
             "--searxng-url and --browser is required"
         ),
@@ -235,7 +235,7 @@ def build_parser() -> argparse.ArgumentParser:
     pf_parser.add_argument(
         "--browser",
         action="store_true",
-        help="Check podman (for the isolated Chrome) instead of SearXNG",
+        help="Check Apple's container tool (for the isolated Chrome) instead of SearXNG",
     )
     pf_parser.add_argument("--verbose", action="store_true", help="Print extra details")
 

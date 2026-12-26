@@ -38,7 +38,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-`mode` is `web`, `scholarly` or `both`. Web mode needs the isolated browser (`browser=True`: a Chrome in a podman container the run starts and removes; podman is required and the image is built on first use) or a SearxNG instance (`searxng_url`; the library does not start it). `model` is the one language model the engine uses. A runnable version is `examples/deep_research/quickstart.py`.
+`mode` is `web`, `scholarly` or `both`. Web mode needs the isolated browser (`browser=True`: a Chrome in an Apple container the run starts and removes; Apple's `container` tool is required (a Mac with Apple silicon) and the image is built on first use) or a SearxNG instance (`searxng_url`; the library does not start it). `model` is the one language model the engine uses. A runnable version is `examples/deep_research/quickstart.py`.
 
 ## What it provides
 

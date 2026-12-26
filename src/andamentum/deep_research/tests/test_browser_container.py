@@ -1,10 +1,12 @@
-"""The isolated Chrome's container: image, run arguments, lifecycle. Podman is a
-stub here; the live proof (a real container, the isolation) is
+"""The isolated Chrome's container: image, run arguments, lifecycle. The container tool
+is a stub here; the live proof (a real container, the isolation) is
 ``test_browser_container_live.py`` under the ``browser_container`` marker."""
 
 from __future__ import annotations
 
 import asyncio
+import socket
+import tempfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,8 +19,10 @@ from ..browser.container import (
     BrowserSession,
     BrowserUnavailable,
     browser_session,
+    connect_arguments,
+    ensure_image,
     image_tag,
-    require_podman,
+    require_container_tool,
     run_arguments,
 )
 from ..engine import research
@@ -51,21 +55,101 @@ def test_the_run_arguments_isolate_the_container() -> None:
     joined = " ".join(args)
     assert args[-1] == "t:1" and "--rm" in args and "--read-only" in args
     assert f"--label {container.LABEL}" in joined
-    assert "127.0.0.1::9222" in args  # loopback only, random host port
-    assert "--cap-drop=ALL" in args and "no-new-privileges" in args
+    assert "--cap-drop ALL" in joined
+    # no port, no socket and nothing of the host's is given to the container
+    for given in ("--publish", "-p", "--publish-socket", "--volume", "--mount"):
+        assert given not in args
     assert not any(a.startswith("--network") for a in args)
-    assert sum(a.startswith("--tmpfs") for a in args) == 3
+    assert args.count("--tmpfs") == 3
 
 
-def test_a_missing_podman_is_an_error_that_names_podman(
+def test_nothing_in_the_container_listens_on_the_network() -> None:
+    script = (container.CONTAINER_DIR / "browser.sh").read_text()
+    assert "TCP-LISTEN" not in script
+    assert f"--remote-debugging-port={container.DEBUG_PORT}" in script
+    arguments = connect_arguments(name="n")
+    assert arguments[-1] == f"TCP:127.0.0.1:{container.DEBUG_PORT}"
+    assert arguments[arguments.index("--user") + 1] == "10001"
+
+
+def test_a_missing_container_tool_is_an_error_that_names_it_and_the_other_way(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(container.shutil, "which", lambda _name: None)
-    with pytest.raises(BrowserUnavailable, match="podman"):
-        require_podman()
+    with pytest.raises(BrowserUnavailable, match="container system start.*--cdp-url"):
+        require_container_tool()
 
 
-class FakePodman:
+async def test_a_stopped_container_service_is_an_error_that_names_the_command(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def stopped(*args: str, timeout: float = 120.0) -> tuple[int, str, str]:
+        assert args[1:] == ("system", "status")  # nothing is built or started
+        return 1, "", "not running"
+
+    monkeypatch.setattr(container, "require_container_tool", lambda: "container")
+    monkeypatch.setattr(container, "_run", stopped)
+    with pytest.raises(BrowserUnavailable, match="container system start"):
+        await ensure_image()
+
+
+# -- the bridge: a socket whose connections are a command's input and output ------
+
+
+async def test_the_bridge_carries_bytes_both_ways_and_ends_with_the_command() -> None:
+    with tempfile.TemporaryDirectory() as folder:  # short: a socket path has a limit
+        path = Path(folder) / "s"
+        bridge = container._Bridge(["head", "-c", "6"], path=path)
+        await bridge.start()
+        try:
+            for word in (b"apollo", b"saturn"):  # one command per connection
+                reader, writer = await asyncio.open_unix_connection(path)
+                writer.write(word)
+                assert await asyncio.wait_for(reader.read(), 5) == word
+                writer.close()
+        finally:
+            bridge.stop()
+
+
+async def test_the_bridge_works_while_the_callers_event_loop_stands_still() -> None:
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "s"
+        bridge = container._Bridge(["head", "-c", "6"], path=path)
+        await bridge.start()
+        try:
+            # a blocking client on the loop's own thread: the loop runs nothing
+            with socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(5)
+                client.connect(str(path))
+                client.sendall(b"apollo")
+                assert client.recv(6) == b"apollo"
+        finally:
+            bridge.stop()
+
+
+async def test_a_socket_that_cannot_be_opened_is_an_error() -> None:
+    bridge = container._Bridge(["cat"], path=Path("/nowhere/s"))
+    with pytest.raises(OSError):
+        await bridge.start()
+    bridge.stop()
+
+
+async def test_stopping_the_bridge_ends_a_connection_that_is_still_open() -> None:
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "s"
+        bridge = container._Bridge(["cat"], path=path)
+        await bridge.start()
+        reader, writer = await asyncio.open_unix_connection(path)
+        writer.write(b"x")
+        assert await asyncio.wait_for(reader.read(1), 5) == b"x"
+        bridge.stop()
+        assert await asyncio.wait_for(reader.read(), 5) == b""
+        writer.close()
+        with pytest.raises(OSError):
+            await asyncio.open_unix_connection(path)
+
+
+class FakeTool:
     """Stands in for the subprocess calls of ``container``."""
 
     def __init__(self, *, start_code: int = 0, ready: bool = True) -> None:
@@ -80,23 +164,21 @@ class FakePodman:
             return 0, "", ""
         if verb == "run":
             self.started.append(args[args.index("--name") + 1])
-            return self.start_code, "id", "no such machine" if self.start_code else ""
-        if verb == "port":
-            return 0, "127.0.0.1:43210\n", ""
+            return self.start_code, "id", "no such image" if self.start_code else ""
         return 0, "", ""
 
-    def remove(self, _podman: str, name: str) -> None:
+    def remove(self, _tool: str, name: str) -> None:
         self.removed.append(name)
 
 
 @pytest.fixture
-def podman(monkeypatch: pytest.MonkeyPatch) -> FakePodman:
-    fake = FakePodman()
-    monkeypatch.setattr(container, "require_podman", lambda: "podman")
+def tool(monkeypatch: pytest.MonkeyPatch) -> FakeTool:
+    fake = FakeTool()
+    monkeypatch.setattr(container, "require_container_tool", lambda: "container")
     monkeypatch.setattr(container, "_run", fake.run)
     monkeypatch.setattr(container, "_remove", fake.remove)
 
-    async def ready(url: str, *, podman: str, name: str) -> None:
+    async def ready(url: str, *, tool: str, name: str) -> None:
         if not fake.ready:
             raise BrowserUnavailable("Chrome did not answer")
 
@@ -104,27 +186,29 @@ def podman(monkeypatch: pytest.MonkeyPatch) -> FakePodman:
     return fake
 
 
-async def test_the_session_names_the_published_port_and_removes_the_container(
-    podman: FakePodman,
+async def test_the_session_names_a_private_socket_and_removes_the_container(
+    tool: FakeTool,
 ) -> None:
     async with browser_session() as session:
-        assert session.cdp_url == "http://127.0.0.1:43210"
-        assert session.container == podman.started[0]
-        assert podman.removed == []
-    assert podman.removed == podman.started
+        path = Path(session.cdp_url.removeprefix("unix://"))
+        assert path.is_socket()
+        assert path.parent.stat().st_mode & 0o077 == 0  # this user only
+        assert session.container == tool.started[0]
+        assert tool.removed == []
+    assert tool.removed == tool.started and not path.parent.exists()
 
 
 async def test_the_container_is_removed_when_the_block_raises(
-    podman: FakePodman,
+    tool: FakeTool,
 ) -> None:
     with pytest.raises(RuntimeError, match="boom"):
         async with browser_session():
             raise RuntimeError("boom")
-    assert podman.removed == podman.started
+    assert tool.removed == tool.started
 
 
 async def test_the_container_is_removed_when_the_task_is_cancelled(
-    podman: FakePodman,
+    tool: FakeTool,
 ) -> None:
     inside = asyncio.Event()
 
@@ -138,25 +222,25 @@ async def test_the_container_is_removed_when_the_task_is_cancelled(
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert podman.removed == podman.started and len(podman.removed) == 1
+    assert tool.removed == tool.started and len(tool.removed) == 1
 
 
 async def test_a_chrome_that_never_answers_leaves_no_container(
-    podman: FakePodman,
+    tool: FakeTool,
 ) -> None:
-    podman.ready = False
+    tool.ready = False
     with pytest.raises(BrowserUnavailable, match="did not answer"):
         async with browser_session():
             pytest.fail("the session must not open")
-    assert podman.removed == podman.started
+    assert tool.removed == tool.started
 
 
-async def test_a_failed_start_says_why_and_removes_the_name(podman: FakePodman) -> None:
-    podman.start_code = 125
-    with pytest.raises(BrowserUnavailable, match="no such machine"):
+async def test_a_failed_start_says_why_and_removes_the_name(tool: FakeTool) -> None:
+    tool.start_code = 125
+    with pytest.raises(BrowserUnavailable, match="no such image"):
         async with browser_session():
             pytest.fail("the session must not open")
-    assert podman.removed == podman.started
+    assert tool.removed == tool.started
 
 
 # -- the engine and the source set ------------------------------------------------

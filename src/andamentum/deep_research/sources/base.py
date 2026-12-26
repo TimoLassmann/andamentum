@@ -157,7 +157,7 @@ class SourceConfig(BaseModel):
 
     ``scholarly`` names the sources a scholarly run searches; Crossref is not
     among them because it verifies rather than discovers. ``browser`` makes web
-    search and page reads go through the isolated Chrome (a podman container the
+    search and page reads go through the isolated Chrome (an Apple container the
     run starts and removes, ``deep_research.browser``) instead of SearxNG.
     Web mode needs ``browser`` or ``searxng_url``. ``openalex_search`` picks the OpenAlex endpoint:
     both cost credits (about ten per call), so ``keyword`` is the default and

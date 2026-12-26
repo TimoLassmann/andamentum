@@ -123,7 +123,7 @@ class WebSearchProvider:
         searxng_url: Base URL of a SearXNG instance. With neither this nor
             ``browser``, ``gather`` and ``check_health`` raise
             ``ValueError`` (a configuration error is not a failed search).
-        browser: Search through the isolated Chrome (a podman container each
+        browser: Search through the isolated Chrome (an Apple container each
             call starts and removes) instead of SearXNG.
         max_results: Search results to request.
         max_pages: Top results to fetch + extract full content from (the rest
