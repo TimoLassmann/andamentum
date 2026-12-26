@@ -131,7 +131,6 @@ def create_app(
     index: Literal["hybrid", "keyword"] = "hybrid",
     embedding_model: str | None = None,
     reranker_model: str | None = None,
-    browser: bool = False,
 ) -> FastAPI:
     """The andamentum HTTP server as an ASGI app; ``andamentum-serve`` runs it.
 
@@ -142,8 +141,7 @@ def create_app(
     *index* chooses its search: ``"hybrid"`` (keywords and embeddings,
     reranked) needs *embedding_model* and *reranker_model*, the models its
     index was built with (no defaults); ``"keyword"`` searches words only, in
-    keyword-score order, and calls no model, so it takes neither. *browser*
-    lets research search the web. Raises :class:`ServeError` for a
+    keyword-score order, and calls no model, so it takes neither. Raises :class:`ServeError` for a
     secret shorter than :data:`MIN_SECRET_LENGTH` characters, a hybrid store
     without both models, or a keyword store given a model.
     """
@@ -364,16 +362,9 @@ def create_app(
 
     @app.post("/procedure/research")
     async def procedure_research(request: Request, body: ResearchBody) -> Any:
-        if body.mode in ("web", "both") and not browser:
-            raise Refused(
-                422,
-                f"mode {body.mode} needs web search: start the server with "
-                "--browser, or ask with mode scholarly",
-            )
-
         async def run() -> Any:
             async with queue.hold_for([body.model]):
-                return await _research(body, browser=browser)
+                return await _research(body)
 
         return await _record(request, "research", body, run)
 
@@ -421,14 +412,13 @@ async def _names(store: Store, doc_id: str) -> dict[str, Any]:
     return {"key": doc.key, "title": doc.metadata.get("title")}
 
 
-async def _research(body: ResearchBody, *, browser: bool) -> Any:
+async def _research(body: ResearchBody) -> Any:
     from andamentum.deep_research import Budget, SourceConfig, research
 
     sources = SourceConfig(
         mailto=os.environ.get("OPENALEX_EMAIL") or None,
         openalex_api_key=os.environ.get("OPENALEX_API_KEY") or None,
         semantic_scholar_api_key=os.environ.get("SEMANTIC_SCHOLAR_API_KEY") or None,
-        browser=browser,
     )
     result = await research(
         body.question,

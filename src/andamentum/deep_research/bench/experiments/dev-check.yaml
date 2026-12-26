@@ -6,7 +6,7 @@
 # Run (SQA the folder of simple_qa_test_set.csv, OUT a folder under data/):
 #   B="uv run python -m andamentum.deep_research.bench"
 #   $B experiment run src/andamentum/deep_research/bench/experiments/dev-check.yaml \
-#     -o $OUT --simpleqa-dir $SQA --browser
+#     -o $OUT --simpleqa-dir $SQA
 #   (needs Apple's container tool; the isolated Chrome is started and removed by the run)
 #   $B experiment report src/andamentum/deep_research/bench/experiments/dev-check.yaml \
 #     --runs $OUT

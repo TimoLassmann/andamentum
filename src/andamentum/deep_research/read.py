@@ -70,6 +70,8 @@ class ReadDeps:
 
     ``fetched_bytes`` lets the ``max_fetch_bytes`` bound see what the source
     client has fetched (e.g. ``lambda: client.fetched_bytes - before``).
+    ``find_controls`` (a run with a page model) makes the reader mark web pages
+    that must be operated to show more (``PageReading.needs_clicks``).
     """
 
     asker: Asker
@@ -77,6 +79,7 @@ class ReadDeps:
     providers: Sequence[TextSource]
     window_chars: int = DEFAULT_WINDOW_CHARS
     fetched_bytes: Callable[[], int] | None = None
+    find_controls: bool = False
 
 
 # -- passages ---------------------------------------------------------------
@@ -420,6 +423,7 @@ class _Text:
     failed: list[str] = field(default_factory=list)
     status: int | None = None
     error: str = ""
+    no_text: bool = False
 
 
 async def _load_text(candidate: Candidate, deps: ReadDeps) -> _Text:
@@ -476,6 +480,7 @@ async def provider_text(
         except SourceError as exc:
             notes.append(f"{provider.name}: {exc.reason}")
             found.status, found.error = exc.status, exc.reason
+            found.no_text = exc.kind == "no_text"
             if exc.kind == "offline":
                 continue  # not in the snapshot: not a failure, nothing fetched
             had_failure = True
@@ -494,7 +499,7 @@ async def provider_text(
         found.text = fetched.text
         found.access = fetched.access
         found.url = fetched.url
-        found.status, found.error = None, ""
+        found.status, found.error, found.no_text = None, "", False
         if fetched.access == "abstract":
             found.via = "abstract"
         elif (
@@ -556,6 +561,8 @@ async def _load(
     reading.via = found.via
     reading.status = found.status if found.via == "none" else None
     reading.error = found.error if found.via == "none" else ""
+    if deps.find_controls and found.no_text:
+        reading.needs_clicks = "the page shows almost no text"
     store.set_work_state(work.work_id, access=found.access)
     reading.work = work = work.model_copy(update={"access": found.access})
     query = " ".join([subquestion.text, *queries])
@@ -632,6 +639,10 @@ class _Notes(BaseModel):
     findings: list[_Note]
 
 
+class _NotesAndControls(_Notes):
+    behind_control: bool = False
+
+
 NOTES_INSTRUCTIONS = (
     "You read passages of ONE document to find evidence for a question. Extract the "
     "findings: specific statements the passages make that bear on the question, "
@@ -650,6 +661,16 @@ NOTES_INSTRUCTIONS = (
     "knowledge. A document mostly about something else can still hold a usable "
     "statement: judge content, not topic. Return an empty list only when no "
     "passage says anything that bears on the question.\n" + UNTRUSTED
+)
+
+# Added for a web page in a run with a page model.
+CONTROLS_INSTRUCTION = (
+    "\n- behind_control: true when the passages do not answer the question but this "
+    "page would probably show the answer after someone uses it: fills in its search "
+    "box or form, sets a filter, opens a tab or a menu, or loads more rows. Also "
+    "true when the passages are only the frame of such a page (menus, a notice that "
+    "JavaScript is needed). False for a page about something else, a login and a "
+    "paywall."
 )
 
 
@@ -691,8 +712,18 @@ async def read_page(
     if not reading.readable:
         return reading
     first = list(reading.passages)
+    controls = (
+        deps.find_controls
+        and "web" in candidate.sources
+        and reading.via in ("fetched", "chrome")
+    )
     failed = await _note_passages(
-        reading, first, subquestion=subquestion, deps=deps, source_chars=len(text)
+        reading,
+        first,
+        subquestion=subquestion,
+        deps=deps,
+        source_chars=len(text),
+        controls=controls,
     )
     if reading.findings or failed or sum(len(p.text) for p in first) >= len(text):
         return reading
@@ -709,7 +740,12 @@ async def read_page(
     deps.asker.store.add_passages(more)
     reading.passages.extend(more)
     await _note_passages(
-        reading, more, subquestion=subquestion, deps=deps, source_chars=len(text)
+        reading,
+        more,
+        subquestion=subquestion,
+        deps=deps,
+        source_chars=len(text),
+        controls=controls,
     )
     return reading
 
@@ -721,9 +757,11 @@ async def _note_passages(
     subquestion: SubQuestion,
     deps: ReadDeps,
     source_chars: int,
+    controls: bool,
 ) -> bool:
     """One notes call over *passages* of the page; its findings are added to
-    *reading*. ``True`` when the model failed."""
+    *reading*, and with *controls* its judgement that the page must be operated.
+    ``True`` when the model failed."""
     asker = deps.asker
     log = asker.log
     work = reading.work
@@ -748,14 +786,17 @@ async def _note_passages(
     try:
         out = await asker.llm(
             step="Notes",
-            instructions=NOTES_INSTRUCTIONS,
-            output_type=_Notes,
+            instructions=NOTES_INSTRUCTIONS
+            + (CONTROLS_INSTRUCTION if controls else ""),
+            output_type=_NotesAndControls if controls else _Notes,
             user_message=message,
         )
     except MODEL_ERRORS as exc:
         error = f"{type(exc).__name__}: {exc}"
         reading.degraded.append(f"notes for {title} failed: {error}")
         out = _Notes(findings=[])
+    if isinstance(out, _NotesAndControls) and out.behind_control:
+        reading.needs_clicks = "the answer is probably behind a control of the page"
     seen = {(f.passage_id, f.quote) for f in reading.findings}
     before = len(reading.findings)
     empty = 0

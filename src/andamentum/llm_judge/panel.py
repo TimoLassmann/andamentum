@@ -13,8 +13,7 @@ validated value is an AGREEMENT GATE: unanimous panels are trusted more,
 split panels raise ``needs_review``. This module never fabricates a
 "smarter" pooled answer; the authoritative verdict is always the panel
 MAJORITY VOTE, and ``confidence``/``doubt`` are aggregated conservatively
-(min-confidence, max-doubt — mirroring
-``andamentum.epistemic.operations.integration`` K-agreement).
+(min-confidence, max-doubt).
 """
 
 from __future__ import annotations

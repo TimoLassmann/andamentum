@@ -72,7 +72,7 @@ def render_html(
     Returns the HTML string. If ``output_path`` is given, also writes
     it to that path (utf-8). The ``style`` argument is forwarded to
     ``typeset.render`` (defaults to ``"article"``, the warm-serif
-    minimalistic style also used by the epistemic report; ``"report"``
+    minimalistic style; ``"report"``
     and ``"cv"`` are the other built-in options).
     """
     atoms: list[dict[str, Any]] = []

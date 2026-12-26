@@ -1,6 +1,6 @@
 """deep_research imports `core`, `references` and `harvest` among the sub-modules, and nothing else.
 
-In particular never `epistemic`, `document_store`, `compose` or `whetstone`.
+In particular never `document_store`, `compose` or `whetstone`.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from pathlib import Path
 import andamentum.deep_research as package
 
 ALLOWED = {"core", "references", "harvest", "deep_research"}
-FORBIDDEN = {"epistemic", "document_store", "compose", "whetstone"}
+FORBIDDEN = {"document_store", "compose", "whetstone"}
 
 
 def test_deep_research_imports_no_other_sub_module() -> None:

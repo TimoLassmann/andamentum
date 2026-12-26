@@ -111,8 +111,7 @@ class ScoreResult(BaseModel):
     ``confidence`` and ``doubt`` are DERIVED, never asked of the model
     directly. ``confidence`` is the probability mass on the verdict ACTUALLY
     REPORTED — in fast mode, this judge's mass on ``overall``; in panel mode,
-    the mass the LEAST CONVINCED judge put on ``overall`` (conservative, per
-    epistemic K-agreement). Note what this is NOT: it is not the minimum of
+    the mass the LEAST CONVINCED judge put on ``overall`` (conservative). Note what this is NOT: it is not the minimum of
     each judge's confidence in its OWN verdict. On a split panel those differ,
     and only the former is meaningful — a dissenter's 0.80 belief in 'partial'
     says nothing about the panel's confidence in 'meets', and publishing it as

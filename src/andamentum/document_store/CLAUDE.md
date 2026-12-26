@@ -8,7 +8,7 @@ One SQLite file of documents, searchable. The design rule is **fixed data, flexi
 
 - **Source tables** (`db.py`): `documents` (ULID id, optional key, created/deleted time), `revisions` (every revision's full text, media type, metadata JSON, optional link to the original bytes), `blobs` (original bytes by sha256), `changes` (the log every write appends to), `meta` (`schema_version`). They never change shape. If they ever must, bump `SCHEMA_VERSION`; `connect` refuses a file of another version.
 - **Indexes** (`index.py`): disposable tables `ix_<name>_*` built from the source tables. `Store.sync` hands each index the documents changed since its `last_seq`. An index whose `config()` differs from the recorded one is dropped and rebuilt, so a new chunk size or embedding model is a rebuild, never a migration.
-- **API** (`store.py`, all async): `Store.open(path, *, indexes=(), searcher=None)`, `put`, `get`, `original`, `resolve`, `update`, `delete`, `restore`, `purge`, `list`, `count`, `search`, `read`, `sync`, `close`. Downstream code (epistemic, the bench, the CLI) uses only these.
+- **API** (`store.py`, all async): `Store.open(path, *, indexes=(), searcher=None)`, `put`, `get`, `original`, `resolve`, `update`, `delete`, `restore`, `purge`, `list`, `count`, `search`, `read`, `sync`, `close`. Downstream code (compose, serve, the bench, the CLI) uses only these.
 - **Searchers** (`searchers.py`, `agent.py`) are chosen at open. **Enrichers** (`enrich/`) sit outside the store and write metadata through `update`.
 
 ## CLI
@@ -19,14 +19,14 @@ One SQLite file of documents, searchable. The design rule is **fixed data, flexi
 
 ## Rules the code relies on
 
-- **`put` never deduplicates.** Equal texts are separate documents (epistemic stores equal execution-step messages).
+- **`put` never deduplicates.** Equal texts are separate documents.
 - **A key names at most one live document.** The unique index is partial (`WHERE deleted_at IS NULL`): a deleted document gives its key up, and `restore` raises `KeyExists` if a live document took it meanwhile.
 - **`update` writes a new revision; metadata replaces the whole object.** Old revisions stay until `purge`. Callers that change one field do get → change → update.
-- **`list` has no default limit.** `limit=None` means all. The old store's silent `limit=100` truncated epistemic queries without a warning; that is why the parameter has no default.
+- **`list` has no default limit.** `limit=None` means all. The old store's silent `limit=100` truncated queries without a warning; that is why the parameter has no default.
 - **`where` is three forms only:** equality, `None` (missing or null), list/tuple/set (one of; empty matches nothing). AND of entries, dotted names for nested fields. Equality checks the JSON type too, so `True`, `1` and `"1"` are three different values (SQLite alone stores `true` as 1). Field names are bound as JSON paths (non-ASCII kept unescaped, because SQLite paths do not decode `\uXXXX`), never interpolated. Range and "contains" filters stay in the caller; the one range the store has is the creation window below.
 - **`since` / `until` bound `documents.created_at`** (the first put), on `list`, `count`, `search`, `where_docs` and the `Searcher` protocol: since inclusive, until exclusive, so adjacent windows never share a document. They are a separate argument, not a `where` form. The revision time is not used, because an update (an enricher's metadata write) would make an old document "new". Both must be aware `datetime`s (naive is `ValueError`; the store does not guess a zone) and `since < until`. The stored times are `isoformat` in UTC with microseconds, so the bounds are written the same way and compared as text. A searcher written outside the package must accept both keywords. `DocRef.created_at` carries the time. CLI: `--since/--until` take ISO 8601 with a zone; a bare date is exit 2 (midnight UTC is 08:00 in Perth). `delete --purge` calls `purge`, and takes the id of a document deleted earlier.
 - **`list` orders by the newest revision's rowid, descending,** so `limit=1` is the most recently written document. `DocRef.cursor` is that rowid; paging walks the order as it stood, so a document updated between pages moves to the front and is not returned again.
-- **Nothing in `store.py` calls a model.** `sync` and `search` do so only through the index and searcher the caller passed. A store opened with neither (epistemic) never embeds.
+- **Nothing in `store.py` calls a model.** `sync` and `search` do so only through the index and searcher the caller passed. A store opened with neither never embeds.
 - **WAL and a 30 s busy timeout;** every write is one `BEGIN IMMEDIATE` transaction, so several processes can write one file.
 - **No default location, no environment variables.** The caller names the path.
 
@@ -64,7 +64,7 @@ One SQLite file of documents, searchable. The design rule is **fixed data, flexi
 
 ## Layering
 
-`document_store` may import `core`, `chunker`, `references` (enrichers) and `harvest` (`pipeline.py` only). It must not import `epistemic`, `deep_research`, `compose` or `whetstone`. `epistemic` depends on it.
+`document_store` may import `core`, `chunker`, `references` (enrichers) and `harvest` (`pipeline.py` only). It must not import `deep_research`, `compose` or `whetstone`.
 
 ## The benchmark (`bench/`)
 

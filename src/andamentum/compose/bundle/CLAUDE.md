@@ -8,7 +8,7 @@ Claude Code loads this file when it reads files in this directory.
 
 ## Layering
 
-- `compose.bundle` depends only on `typeset` (HTML output), `python-docx`, `pyyaml` and the standard library. Nothing under `bundle/` may import `pydantic_ai`, `pydantic_graph`, `andamentum.core`, `andamentum.whetstone`, `andamentum.llm_judge`, or any compose module outside `bundle/`; `compose/tests/test_bundle_boundary.py` enforces this with `ast`. It also MUST NOT depend on `epistemic`, `deep_research`, `document_store` or `figures`. `figures.bundle_glue` is the ONLY place in `figures` that imports it. The rest of compose imports `compose.bundle`; the bundle never imports the rest of compose.
+- `compose.bundle` depends only on `typeset` (HTML output), `python-docx`, `pyyaml` and the standard library. Nothing under `bundle/` may import `pydantic_ai`, `pydantic_graph`, `andamentum.core`, `andamentum.whetstone`, `andamentum.llm_judge`, or any compose module outside `bundle/`; `compose/tests/test_bundle_boundary.py` enforces this with `ast`. It also MUST NOT depend on `deep_research`, `document_store` or `figures`. `figures.bundle_glue` is the ONLY place in `figures` that imports it. The rest of compose imports `compose.bundle`; the bundle never imports the rest of compose.
 - The bundle↔whetstone contract is tested from the compose side (`compose/tests/test_bundle_whetstone_roundtrip.py`) so the bundle stays free of a whetstone import.
 
 ## Design

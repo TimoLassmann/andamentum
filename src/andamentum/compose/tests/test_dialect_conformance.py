@@ -16,8 +16,6 @@ MODULE_ROOT = Path(__file__).resolve().parents[1]
 # harvest, figures; deep_research and document_store only through deferred imports
 # (the Word draft's cite loop finds and reads papers and keeps them in a store).
 FORBIDDEN_MODULES = {
-    "andamentum.epistemic",
-    "andamentum.forge",
     "andamentum.chunker",
     "andamentum.vision_critique",
 }

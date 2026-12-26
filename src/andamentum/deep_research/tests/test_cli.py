@@ -65,9 +65,6 @@ def test_flags_become_the_research_arguments(
             "ollama:gemma4:31b-cloud",
             "--store",
             str(store),
-            "--browser",
-            "--tdm-host",
-            "journals.example",
             "--depth",
             "deep",
             "--quiet",
@@ -82,8 +79,7 @@ def test_flags_become_the_research_arguments(
     sources: SourceConfig = call["sources"]
     assert sources.scholarly == ("openalex", "europepmc", "arxiv")
     assert sources.local_corpus is None
-    assert sources.browser is True
-    assert sources.tdm_allowed_hosts == frozenset({"journals.example"})
+    assert call["browser"] is None  # research() starts the isolated Chrome
     assert sources.openalex_api_key is None
     assert "config" not in call and "decision_model" not in call
     out = capsys.readouterr()
@@ -106,16 +102,32 @@ def test_cdp_url_passes_the_running_chrome_to_research(
     )
     assert code == 0 and checked == ["http://127.0.0.1:9222"]
     (call,) = calls
-    assert call["sources"].browser is True
     assert call["browser"] == BrowserSession(cdp_url="http://127.0.0.1:9222")
     assert call["browser"].container is None
 
 
-def test_without_cdp_url_research_starts_its_own_chrome(
+def test_page_model_is_passed_to_research_and_none_is_the_default(
     calls: list[dict[str, Any]],
 ) -> None:
-    cli.main(["q", "--mode", "web", "--browser", "--model", "m", "--quiet"])
-    assert calls[0]["browser"] is None and calls[0]["sources"].browser is True
+    base = ["q", "--mode", "web", "--model", "m", "--quiet"]
+    assert cli.main(base) == 0
+    assert cli.main([*base, "--page-model", "ollama:molmoweb2"]) == 0
+    assert [c["page_model"] for c in calls] == [None, "ollama:molmoweb2"]
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--mode", "scholarly", "--page-model", "ollama:molmoweb2"],
+        ["--mode", "web", "--page-model", "openai:some-model"],
+    ],
+)
+def test_page_model_usage_errors_exit_2(
+    calls: list[dict[str, Any]], flags: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["q", "--model", "m", *flags])
+    assert stop.value.code == 2 and calls == []
 
 
 def test_no_chrome_at_cdp_url_exits_4_before_the_run(
@@ -134,7 +146,6 @@ def test_no_chrome_at_cdp_url_exits_4_before_the_run(
 @pytest.mark.parametrize(
     "extra",
     [
-        ["--browser", "--cdp-url", "http://127.0.0.1:9222"],  # start one or use one
         ["--cdp-url", "127.0.0.1:9222"],  # no scheme
         ["--cdp-url", "ws://127.0.0.1:9222"],
     ],
@@ -220,9 +231,7 @@ def test_a_degraded_run_exits_1_after_writing_the_result(
 
     monkeypatch.setattr(cli, "research", research)
     monkeypatch.setattr(cli, "load_secrets", lambda: None)
-    code = cli.main(
-        ["ask", "q", "--mode", "web", "--browser", "--model", "m", "--quiet"]
-    )
+    code = cli.main(["ask", "q", "--mode", "web", "--model", "m", "--quiet"])
     assert code == cli.EXIT_DEGRADED == 1
     out = capsys.readouterr()
     assert out.out.startswith("# Why Apollo?")
@@ -258,7 +267,6 @@ def test_a_missing_local_corpus_exits_3(
     [
         ["ask", "q", "--model", "m"],  # no mode
         ["ask", "q", "--mode", "scholarly"],  # no model
-        ["ask", "q", "--mode", "web", "--model", "m"],  # web needs an address
         ["ask", "q", "--mode", "scholarly", "--model", "m", "--depth", "huge"],
         ["ask", "q", "--mode", "scholarly", "--model", "m", "--md"],
         ["no-such-command"],
@@ -311,8 +319,8 @@ def test_ask_offers_exactly_these_flags() -> None:
     flags = {f for a in _ask_parser()._actions for f in a.option_strings}
     assert flags == {
         "-h", "--help", "--mode", "--model", "-o", "--out", "--json", "--depth",
-        "--store", "--cache", "--browser", "--cdp-url", "--mailto",
-        "--local-corpus", "--tdm-host", "--quiet",
+        "--store", "--cdp-url", "--page-model", "--mailto",
+        "--local-corpus", "--quiet",
     }  # fmt: skip
 
 
@@ -350,7 +358,7 @@ def test_local_corpus_with_web_mode_is_a_usage_error(
     corpus.mkdir()
     with pytest.raises(SystemExit) as stopped:
         cli.main(
-            ["q", "--mode", "web", "--browser", "--model", "m", "--quiet"]
+            ["q", "--mode", "web", "--model", "m", "--quiet"]
             + ["--local-corpus", str(corpus)]
         )
     assert stopped.value.code == 2 and calls == []
@@ -362,7 +370,7 @@ def test_local_corpus_with_web_mode_is_a_usage_error(
         "--max-rounds", "--queries-per-round", "--reads-per-round",
         "--window-chars", "--expand-per-round", "--results-per-query",
         "--max-llm-calls", "--max-wall-s", "--max-fetch-bytes", "--concurrency",
-        "--openalex-search", "--sources",
+        "--openalex-search", "--sources", "--browser", "--cache", "--tdm-host",
     ],
 )  # fmt: skip
 def test_the_removed_tuning_flags_are_usage_errors(
@@ -376,7 +384,7 @@ def test_the_removed_tuning_flags_are_usage_errors(
 def test_the_cache_subcommands_run_the_cache_job(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    assert cli.main(["cache", "info", "--cache", str(tmp_path / "none.db")]) == 3
+    assert cli.main(["cache", "info", str(tmp_path / "none.db")]) == 3
 
 
 def test_ask_is_the_default_command(calls: list[dict[str, Any]]) -> None:
@@ -395,17 +403,14 @@ def test_the_default_command_leaves_flags_and_other_commands_alone(
     assert cli.main([]) == cli.EXIT_USAGE
 
 
-def test_the_help_says_web_mode_needs_a_chrome(
+def test_the_help_says_what_web_mode_needs(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     for argv in (["--help"], ["ask", "--help"]):
         with pytest.raises(SystemExit):
             cli.main(argv)
         text = " ".join(capsys.readouterr().out.split())
-        assert "--browser or --cdp-url" in text
-    with pytest.raises(SystemExit) as stop:
-        cli.main(["q", "--mode", "web", "--model", "m"])
-    assert stop.value.code == 2
+        assert "a Mac with Apple silicon" in text and "--cdp-url" in text
 
 
 def test_mailto_wins_over_the_environment(

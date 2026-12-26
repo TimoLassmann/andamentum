@@ -19,7 +19,6 @@ andamentum list
 | split markdown into pieces for a search index | [`andamentum-chunker`](#chunker-split-markdown) |
 | keep a collection of documents and search it | [`andamentum-docstore`](#docstore-store-and-search-documents) |
 | research a question on the web and in the literature | [`andamentum-research`](#research-research-a-question) |
-| check a claim or answer a question by weighing evidence | [`andamentum-epistemic`](#epistemic-weigh-evidence-for-a-claim) |
 | check the citations and reference list of my draft | [`andamentum-references`](#references-check-citations) |
 | get a review of my own draft, with tracked changes | [`andamentum-whetstone`](#whetstone-review-your-own-draft) |
 | revise my draft until a condition holds | [`andamentum-whetstone revise`](#revise-until-a-condition-holds) |
@@ -33,7 +32,7 @@ andamentum list
 | check a chart image for layout problems | [`andamentum-vision-critique`](#vision-critique-check-a-chart-image) |
 | turn markdown into a styled HTML page or PDF | [`andamentum-typeset`](#typeset-markdown-to-html-or-pdf) |
 | let another program on this machine search my library, review a note or run research | [`andamentum-serve`](#serve-a-local-http-server) |
-| build or check an agentic system in the house style | [`andamentum-agentic-dialect`](#agentic-dialect-the-house-style) and [`andamentum-forge`](#forge-a-small-package-from-a-brief) |
+| build or check an agentic system in the house style | [`andamentum-agentic-dialect`](#agentic-dialect-the-house-style) |
 
 `andamentum <tool> ...` is the same as `andamentum-<tool> ...`.
 
@@ -42,7 +41,7 @@ andamentum list
 - **Input** is the first argument: a file, a web address, a text or a question. Where the input is text, `-` reads it from stdin.
 - **Output.** A tool with one result prints it, and `-o FILE` writes it to a file instead. A tool that makes several files writes all of them into the folder you name with `-o DIR`. No tool writes anywhere else, not into the current folder and not into your home folder.
 - **`--json`** prints the result as JSON, for scripts and agents.
-- **Models.** A tool that calls a language model needs `--model MODEL`. There is no default model and no environment variable for it. Any [pydantic-ai](https://ai.pydantic.dev/models/) model id works, for example `anthropic:claude-haiku-4-5` or a local Ollama model such as `ollama:inkling-2-mini`. A second model has a name that says its job: `--embedding-model`, `--reranker-model`, `--decision-model`, `--figure-model`.
+- **Models.** A tool that calls a language model needs `--model MODEL`. There is no default model and no environment variable for it. Any [pydantic-ai](https://ai.pydantic.dev/models/) model id works, for example `anthropic:claude-haiku-4-5` or a local Ollama model such as `ollama:inkling-2-mini`. A second model has a name that says its job: `--embedding-model`, `--reranker-model`, `--decision-model`, `--figure-model`, `--page-model`.
 - **API keys** come from the environment, as each provider documents (for example `ANTHROPIC_API_KEY`). They are never flags.
 - **`--offline`** means the same in every tool that has it: make no network call besides the model.
 - **Presets, not knobs.** The command line gives a few named presets (`--depth quick|standard|deep`, `--reviewer methods`, `--genre memo`, `--journal nature`). Every finer setting is a keyword argument of the tool's Python function.
@@ -109,34 +108,21 @@ Also: `get`, `list`, `delete`, `update` (set one metadata key of a document, kee
 
 ### research: research a question
 
-Plans the question, searches, reads, takes notes and writes a report. Every finding in the report is a quote that the code found in the page. `--mode` chooses where to search: `scholarly` (OpenAlex, Europe PMC, arXiv), `web` or `both`. Web search needs `--browser` (an isolated Chrome in an Apple container) or `--cdp-url URL`, the DevTools address of a Chrome that is already running (for example inside the same container as the run, where a second one cannot be started, or on a machine that is not a Mac with Apple silicon). `--depth quick|standard|deep` sets how much it reads; `standard` is the default.
+Plans the question, searches, reads, takes notes and writes a report. Every finding in the report is a quote that the code found in the page. `--mode` chooses where to search: `scholarly` (OpenAlex, Europe PMC, arXiv), `web` or `both`. Web search goes through an isolated Chrome in an Apple container, which the run starts and removes. `--cdp-url URL` uses a Chrome that is already running instead (for example inside the same container as the run, where a second one cannot be started, or on a machine that is not a Mac with Apple silicon). `--depth quick|standard|deep` sets how much it reads; `standard` is the default.
 
 A search asks DuckDuckGo first, and Bing when DuckDuckGo gives no usable answer.
 
 ```bash
 andamentum-research "How much carbon do salt marshes store?" --mode scholarly --model anthropic:claude-haiku-4-5
-andamentum-research "How much carbon do salt marshes store?" --mode both --browser --model anthropic:claude-haiku-4-5 \
+andamentum-research "How much carbon do salt marshes store?" --mode both --model anthropic:claude-haiku-4-5 \
     --depth deep -o marsh
 andamentum-research "How much carbon do salt marshes store?" --mode both --cdp-url http://127.0.0.1:9222 \
-    --model anthropic:claude-haiku-4-5
+    --model anthropic:claude-haiku-4-5 --page-model ollama:molmoweb2
 ```
+
+Some pages show their answer only after a click, a form or a filter. `--page-model` names a local MolmoWeb 2 model (Ollama, about 16 GB of memory) that operates such a page when a question is still open. The report still cites only text that a page showed.
 
 Without `-o` the report goes to stdout. With `-o DIR` the folder gets the report and a log. `--store PATH` keeps what the run found for later runs. Design: [deep_research/overview.md](./deep_research/overview.md). Python: `andamentum.deep_research.research(question, mode=..., model=...)`.
-
-### epistemic: weigh evidence for a claim
-
-`ask` answers a question and `verify` checks one claim. Both collect evidence for and against, and keep the database and report in `-o DIR`. Web evidence needs `--browser`.
-
-```bash
-andamentum-epistemic verify "Restored salt marshes store more carbon than bare mudflats." \
-    --model anthropic:claude-haiku-4-5 --embedding-model embeddinggemma-2:latest \
-    --browser --json
-andamentum-epistemic ask "Does salt marsh restoration increase carbon storage?" \
-    --model anthropic:claude-haiku-4-5 --embedding-model embeddinggemma-2:latest --browser -o marsh
-andamentum-epistemic inspect marsh
-```
-
-Details: [epistemic/overview.md](./epistemic/overview.md).
 
 ## Your own drafts
 
@@ -312,19 +298,6 @@ andamentum-agentic-dialect role worker
 andamentum-agentic-dialect law L7
 ```
 
-### forge: a small package from a brief
-
-Turns a plain-language brief into a small, runnable function package in the house style and tests it in a sandbox (podman by default). It refuses apps, agents and services.
-
-```bash
-andamentum-forge build "Count the words in a text and return the ten most common." \
-    --model anthropic:claude-haiku-4-5 -o wordcount
-andamentum-forge design "Count the words in a text and return the ten most common." \
-    --model anthropic:claude-haiku-4-5 --json
-```
-
-Design: [forge-architecture.html](./forge-architecture.html).
-
 ## Serving other programs
 
 ### serve: a local HTTP server
@@ -334,7 +307,7 @@ Design: [forge-architecture.html](./forge-architecture.html).
 - `/library/search` (`{"query", "limit", "where", "since", "until"}`), `/library/list` (`{"where", "since", "until", "limit", "cursor"}`) and `/library/read` (`{"doc_id", "start", "end", "where"}`) search, list and read the document store given with `--store` (never write to it). Without `--store` they answer 503. `since` and `until` keep to the documents first stored in that window, as `andamentum-docstore list --since` does: ISO 8601 times with their zone (`"2026-11-19T00:00:00+08:00"`); a bare date or a time without a zone is a 422. `/library/list` returns `{"documents": [...], "cursor": ...}`, newest first, each with `doc_id`, `key`, `title`, `rev`, `created_at`, `updated_at` and `metadata`; `limit` is 50 unless given (at most 200), and `cursor` is `null` on the last page, otherwise the value to send for the next one. `where` is optional: a metadata filter in the same form as `andamentum-docstore search --where`. The search then returns only matching documents, and a read of a document that does not match is answered 403. For example, `{"where": {"public": true}}` gives only documents whose metadata holds `"public": true`; set that key with `andamentum-docstore update store.db DOC --set public=true`.
 - `/procedure/review_document` reviews a markdown note sent as text (`{"note", "model"}`); each suggested edit has an `id`.
 - `/procedure/accept_edits` applies the edits you accepted to the note (`{"note", "edits"}`) and says which ones it could not apply. No model.
-- `/procedure/research` researches a question (`{"question", "mode", "depth", "model"}`); web research needs `--browser`.
+- `/procedure/research` researches a question (`{"question", "mode", "depth", "model"}`); web research goes through an isolated Chrome that each call starts and removes.
 
 Each procedure request names its model. Requests on a local Ollama model run one at a time; cloud models run side by side, at most four. Every procedure call is written to the `--out` folder (`request.json`, then `result.json` or `error.json`).
 

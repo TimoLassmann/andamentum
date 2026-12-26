@@ -4,6 +4,13 @@
 
 ### Added
 
+  - **`--page-model`** on `andamentum-research` (Python:
+    `research(page_model=)`): a local MolmoWeb 2 model operates a web page
+    (clicks, a form, a filter) when a question is still open and a page read
+    so far shows its answer only after that. The notes and the quote check
+    then read the page it ends on; the model's own answer is not used. Every
+    address it reaches passes the same checks as a fetched page. Without the
+    flag nothing changes.
   - **`--thinking none|low|medium|high`** on `andamentum-whetstone review`,
     `andamentum-whetstone revise` and `andamentum-paper` (Python:
     `thinking=` on `review_document`, `revise_document`, `write_paper` and
@@ -92,11 +99,16 @@
 
 ### Changed
 
-  - **`--browser` runs its Chrome in an Apple container instead of podman.**
+  - **Web search starts its own Chrome; `--browser` is gone** (research and its
+    MCP server, compose, word, serve; in Python `SourceConfig.browser` and the
+    `browser=` argument of `draft_document` and `create_app`). The MCP server
+    starts it at the first web search.
+  - **`andamentum-research cache info|prune STORE`** take the store file as
+    their argument (it was `--cache PATH`).
+  - **The isolated Chrome runs in an Apple container instead of podman.**
     It needs Apple's `container` tool (a Mac with Apple silicon); on any other
     machine start a Chrome and pass `--cdp-url`. Each Chrome has its own small
-    virtual machine and opens no network port. Podman is no longer used for it
-    (`andamentum-forge` still uses podman).
+    virtual machine and opens no network port. Podman is no longer used.
   - **A web search page that does not match its query is refused** and named in
     the run's notes, instead of being read as results: Bing answers an automated
     browser with unrelated pages. A page that Chrome could not load is reported
@@ -137,9 +149,15 @@
 
 ### Removed
 
+  - **`andamentum.epistemic` and `andamentum.forge`**, with their commands,
+    benchmarks, examples and docs. `andamentum-research` answers questions from
+    evidence; `andamentum.agentic_dialect` (the house style and its checks)
+    stays. scikit-learn is no longer a direct dependency.
+  - **`andamentum-research --cache` and `--tdm-host`.** Both stay in Python
+    (`research(http_cache=)`, `SourceConfig(tdm_allowed_hosts=)`).
   - **SearxNG.** `--searxng-url` (research, its MCP server, compose, word,
     epistemic, serve) and the Python `searxng_url` arguments are gone. Web
-    search needs `--browser`; `andamentum-research` also takes `--cdp-url`,
+    search goes through the isolated Chrome; `andamentum-research` also takes `--cdp-url`,
     the address of a Chrome that is already running.
   - **`andamentum-whetstone apply-patches`** is removed, with
     `finalize_reviewed_document` and `PatchDocxEditor`, which only it used.

@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 
-_LIVE_MARKERS = ("compose_eval", "ollama", "cloud", "live_provider")
+_LIVE_MARKERS = ("compose_eval", "ollama", "cloud")
 
 
 @pytest.fixture(autouse=True)

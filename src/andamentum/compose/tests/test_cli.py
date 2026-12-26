@@ -28,11 +28,11 @@ def _flags(command: str) -> set[str]:
 EXPECTED_FLAGS = {
     "write": {
         "--help", "--out", "--genre", "--source", "--confirm-own-sources",
-        "--research", "--browser", "--mailto", "--model",
+        "--research", "--mailto", "--model",
         "--format", "--no-provenance", "--json",
     },
     "continue": {
-        "--help", "--confirm-own-sources", "--browser",
+        "--help", "--confirm-own-sources",
         "--mailto", "--model", "--json",
     },
     "check": {"--help", "--model", "--json"},
@@ -142,14 +142,6 @@ async def test_write_validates_arguments_before_creating_anything(tmp_path):
     with pytest.raises(ValueError, match="unknown genre"):
         await write_document("t", out=tmp_path / "a", roles=roles, genre="poem")
     assert not (tmp_path / "a").exists()
-
-
-def test_research_flags_need_research(tmp_path, capsys):
-    base = ["write", "t", "-o", str(tmp_path / "d"), "--model", "m"]
-    for flag, value in (("--browser", []),):
-        assert run([*base, flag, *value]) == 2
-        err = capsys.readouterr().err
-        assert flag in err and "only works with --research" in err
 
 
 def test_mailto_is_a_research_flag_only(tmp_path, capsys):
@@ -303,9 +295,11 @@ def test_continue_without_research_refuses_research_flags(
     _capture_graph(monkeypatch)
     folder = tmp_path / "memo"
     assert run(["write", "A memo", "-o", str(folder), "--model", "m"]) == 0
-    assert run(["continue", str(folder), "--model", "m", "--browser"]) == 2
+    assert (
+        run(["continue", str(folder), "--model", "m", "--mailto", "a@example.org"]) == 2
+    )
     err = capsys.readouterr().err
-    assert "written without research" in err and "--browser" in err
+    assert "written without research" in err and "--mailto" in err
     assert "--research" not in err  # continue has no such flag
 
 

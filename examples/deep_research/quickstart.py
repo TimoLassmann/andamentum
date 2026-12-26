@@ -1,8 +1,9 @@
 """Quick start for andamentum.deep_research: one question in, a cited report out.
 
-Needs a language model, podman and internet access. The search and the page
-reads go through an isolated Chrome in a podman container that the run starts and
-removes (the image is built on first use, about two minutes).
+Needs a language model, a Mac with Apple silicon, Apple's `container` tool and
+internet access. The search and the page
+reads go through an isolated Chrome in an Apple container that the run starts and
+removes (the image is built on first use, a few minutes).
 
 Run:
 
@@ -17,7 +18,7 @@ page; the report cites findings by id ([F1]).
 import argparse
 import asyncio
 
-from andamentum.deep_research import SourceConfig, research
+from andamentum.deep_research import research
 
 
 async def main() -> None:
@@ -32,7 +33,6 @@ async def main() -> None:
         args.question,
         mode="web",
         model=args.model,
-        sources=SourceConfig(browser=True),
         progress=print,
     )
     print(result.report_markdown)

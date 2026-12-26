@@ -25,7 +25,7 @@ import asyncio
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import AsyncExitStack, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from pydantic_ai.models import Model
@@ -44,6 +44,11 @@ from .runlog import RunLogger
 from .search import admit, expand, expansion_seeds, is_scholarly, search
 from .browser import BrowserSession, browser_session
 from .sources import SourceClient, SourceConfig, SourceSet, build_sources
+from .sources.base import FetchedText, SourceError
+from .sources.browser_fetch import CONTENT_TYPE as CHROME_CONTENT_TYPE
+from .sources.browser_fetch import BrowserPage
+from .sources.page_agent import PageModel, PageModelError
+from .sources.web import WebSource
 from .store import ResearchStore
 from .types import (
     Budget,
@@ -101,6 +106,7 @@ class _Run(_Sink):
     reader: ReadDeps
     results_per_query: int
     fetched_before: int
+    page_model: PageModel | None = None
     spent: str = ""
     pages_read: int = 0
     pages_unreadable: int = 0
@@ -166,6 +172,10 @@ class _Sub(_Sink):
     seed_scores: dict[str, float] = field(default_factory=dict)
     next_queries: list[str] = field(default_factory=list)
     gaps: list[str] = field(default_factory=list)
+    # Web pages read that must be operated to show more, with the reason; and
+    # the pages already operated, or shown at the end of a visit.
+    needs_clicks: dict[str, str] = field(default_factory=dict)
+    operated: set[str] = field(default_factory=set)
     answered: bool = False
     answer: str = ""
     confidence: Confidence = "low"
@@ -350,6 +360,8 @@ def _absorb(run: _Run, sub: _Sub, candidate: Candidate, reading: PageReading) ->
     sub.candidates[work_id] = candidate.model_copy(update={"work": reading.work})
     sub.passages.update({p.passage_id: p for p in reading.passages})
     sub.findings += reading.findings
+    if reading.needs_clicks and work_id not in sub.operated:
+        sub.needs_clicks[work_id] = reading.needs_clicks
     if reading.findings and is_scholarly(reading.work):
         sub.seed_scores[work_id] = float(len(reading.findings))
     _record(
@@ -393,6 +405,80 @@ async def _read_pages(
         if run.bound() or not failed or not spare:
             return
         batch, spare = spare[:failed], spare[failed:]
+
+
+@dataclass(frozen=True)
+class _ShownPage:
+    """The text source of a page the page model has operated: what it shows now."""
+
+    page: BrowserPage
+    name: str = "web"
+
+    async def fetch_text(self, work: Work) -> FetchedText:
+        return FetchedText(
+            source=self.name,
+            url=self.page.href,
+            text=self.page.text,
+            content_type=CHROME_CONTENT_TYPE,
+        )
+
+
+async def _operate(run: _Run, sub: _Sub, round_number: int) -> bool:
+    """Operate the first page of *sub* that needs clicks and take notes from what
+    it then shows, under the address it then has. ``False`` when that gave no page
+    to read; the reason is recorded."""
+    web = next((s for s in run.sources.search if isinstance(s, WebSource)), None)
+    if run.page_model is None or web is None or not sub.needs_clicks:
+        return False
+    work_id = next(iter(sub.needs_clicks))
+    reason = sub.needs_clicks.pop(work_id)
+    sub.operated.add(work_id)
+    url = sub.candidates[work_id].work.url or ""
+    run.progress(f"{sub.subquestion.id} round {round_number}: operating {url}")
+    error = ""
+    ended = None
+    with run.timed("Read"):
+        run.stats.pages_operated += 1
+        try:
+            ended = await web.operate_page(
+                url,
+                goal=sub.subquestion.text,
+                model=run.page_model,
+                slot=run.asker.slot,
+                stop=lambda: bool(run.bound()),
+            )
+        except PageModelError as failed:
+            error = str(failed)
+            _record(run, sub, step="Read", degraded=[f"operating {url}: {error}"])
+        except SourceError as failed:
+            error = failed.reason
+            _record(run, sub, step="Read", notes=[f"operating {url}: {error}"])
+    runlog.page_operated(
+        run.logger,
+        subquestion=sub.subquestion.id,
+        round_number=round_number,
+        url=url,
+        reason=reason,
+        ended=ended,
+        error=error,
+    )
+    if ended is None or not ended.page.text.strip() or run.bound():
+        return False
+    work = run.store.upsert_work(
+        Work(url=ended.page.href, title=ended.page.title, access="metadata")
+    )
+    sub.operated.add(work.work_id)
+    shown = Candidate(work=work, sources=["web"])
+    with run.timed("Read"):
+        reading = await read_page(
+            shown,
+            subquestion=sub.subquestion,
+            queries=sub.queries_done,
+            deps=replace(run.reader, providers=(_ShownPage(ended.page),)),
+            round_number=round_number,
+        )
+    _absorb(run, sub, shown, reading)
+    return True
 
 
 async def _round(run: _Run, sub: _Sub, round_number: int) -> str:
@@ -450,6 +536,18 @@ async def _round(run: _Run, sub: _Sub, round_number: int) -> str:
         )
     if bound := run.bound():
         return f"budget:{bound}"
+    stop = await _judge(run, sub, round_number)
+    if stop or not await _operate(run, sub, round_number):
+        return stop
+    if bound := run.bound():
+        return f"budget:{bound}"
+    return await _judge(run, sub, round_number)
+
+
+async def _judge(run: _Run, sub: _Sub, round_number: int) -> str:
+    """The reflect step: is the sub-question answered, and what is missing;
+    returns the stop reason when the sub-question is done."""
+    subquestion = sub.subquestion
     with run.timed("Reflect"):
         judged = await reflect(
             subquestion,
@@ -519,7 +617,7 @@ def _run_stop_reason(subs: Sequence[_Sub]) -> str:
     return "rounds"
 
 
-def _log_setup(run: _Run, *, model: str, source_set: SourceSet) -> None:
+def _log_setup(run: _Run, *, models: dict[str, str], source_set: SourceSet) -> None:
     run.logger.event(
         "config",
         f"question, mode {run.mode}",
@@ -528,7 +626,15 @@ def _log_setup(run: _Run, *, model: str, source_set: SourceSet) -> None:
         mode=run.mode,
         budget=run.budget.model_dump(mode="json"),
     )
-    run.logger.event("models", f"language model {model}", step="Setup", llm=model)
+    page_model = models.get("page_model", "")
+    run.logger.event(
+        "models",
+        f"language model {models['model']}"
+        + (f", page model {page_model}" if page_model else ""),
+        step="Setup",
+        llm=models["model"],
+        page_model=page_model,
+    )
     run.logger.event(
         "sources",
         "search sources: "
@@ -547,6 +653,7 @@ async def research(
     *,
     mode: Mode,
     model: str | Model,
+    page_model: str | PageModel | None = None,
     store: Path | ResearchStore | None = None,
     budget: Budget = Budget(),
     sources: SourceConfig = SourceConfig(),
@@ -558,10 +665,15 @@ async def research(
 ) -> ResearchResult:
     """Research *question* and return the evidence table with a verified report.
 
-    ``mode`` picks the sources: ``web`` (through the isolated Chrome;
-    ``sources.browser`` is required), ``scholarly``
+    ``mode`` picks the sources: ``web`` (through the isolated Chrome), ``scholarly``
     (``sources.scholarly``) or ``both``. ``model`` is the language model (a
-    pydantic-ai model id or object); it is the only model the engine uses.
+    pydantic-ai model id or object); it does every step of the loop.
+
+    ``page_model`` (``ollama:NAME`` of a MolmoWeb 2 model; web and both modes) lets
+    a sub-question that is still not answered use pages that show their answer
+    only after a click, a form or a filter: the model operates one such page a
+    round, and the engine takes notes from the page it ends on. Without it such
+    pages are read as they are.
 
     ``store`` is the research store: ``None`` keeps everything in memory for this
     run; a path opens (or creates) a persistent one; an open ``ResearchStore`` is
@@ -575,11 +687,10 @@ async def research(
     (open that one with ``shared_cache=``). ``progress`` receives one line per
     step; ``clock`` is the clock ``budget.max_wall_s`` is measured on.
 
-    ``sources.browser`` makes the run start the isolated Chrome (an Apple
-    container, removed when the run ends, also when it is cancelled) for a
-    ``web`` or ``both`` run. A caller that runs many researches may start one with
-    ``browser.browser_session()`` and pass it as ``browser`` (it is then left
-    running for the caller to stop); without ``sources.browser`` it is ignored.
+    A ``web`` or ``both`` run starts the isolated Chrome (an Apple container,
+    removed when the run ends, also when it is cancelled). A caller that runs many
+    researches may start one with ``browser.browser_session()`` and pass it as
+    ``browser``: the run uses it and leaves it running for the caller to stop.
 
     Every run fills ``result.log`` (``RunLog``: what happened at each step); with
     a store it is also saved as the run item ``log/run``. A spent budget ends the
@@ -595,6 +706,12 @@ async def research(
             "http_cache goes to a store this call opens: open the store with "
             "shared_cache= instead"
         )
+    if page_model is not None and mode == "scholarly":
+        raise ValueError("page_model operates web pages; use mode 'web' or 'both'")
+    if isinstance(page_model, str):
+        page_model = PageModel(page_model)
+    if page_model is not None:
+        await page_model.check()
     owns_store = not isinstance(store, ResearchStore)
     opened: ResearchStore = (
         store
@@ -608,7 +725,7 @@ async def research(
     )
     try:
         async with AsyncExitStack() as stack:
-            if sources.browser and mode in ("web", "both") and browser is None:
+            if mode in ("web", "both") and browser is None:
                 progress_line = progress or (lambda _line: None)
                 progress_line("starting the isolated browser")
                 browser = await stack.enter_async_context(
@@ -621,6 +738,7 @@ async def research(
                 question,
                 mode=mode,
                 model=model,
+                page_model=page_model,
                 store=opened,
                 budget=budget,
                 sources=sources,
@@ -640,6 +758,7 @@ async def _run(
     *,
     mode: Mode,
     model: str | Model,
+    page_model: PageModel | None,
     store: ResearchStore,
     budget: Budget,
     sources: SourceConfig,
@@ -647,6 +766,9 @@ async def _run(
     progress: Callable[[str], None],
     clock: Callable[[], float],
 ) -> ResearchResult:
+    models = {"model": _model_id(model)}
+    if page_model is not None:
+        models["page_model"] = page_model.id
     run_id = store.start_run(
         question=question,
         mode=mode,
@@ -662,7 +784,7 @@ async def _run(
                 },
             ),
         },
-        models={"model": _model_id(model)},
+        models=models,
     )
     log = RunLogger(clock=clock, run_id=run_id)
     stats = RunStats()
@@ -696,9 +818,11 @@ async def _run(
             providers=source_set.text,
             window_chars=budget.window_chars,
             fetched_bytes=lambda: client.fetched_bytes - fetched,
+            find_controls=page_model is not None,
         ),
         results_per_query=sources.results_per_query,
         fetched_before=fetched,
+        page_model=page_model,
     )
     verify_http = ReferenceHttp(
         client=client.http, cache=client.reference_cache(), mailto=sources.mailto
@@ -719,7 +843,7 @@ async def _run(
         return stats
 
     try:
-        _log_setup(run, model=_model_id(model), source_set=source_set)
+        _log_setup(run, models=models, source_set=source_set)
         result = await _research(run, verify_http=verify_http)
     except BaseException as error:
         stats_now = finish_stats()

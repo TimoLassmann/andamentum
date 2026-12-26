@@ -18,6 +18,8 @@ from mcp import ClientSession, types
 from mcp.shared.memory import create_connected_server_and_client_session
 from pydantic import AnyUrl
 
+from contextlib import asynccontextmanager
+
 from andamentum.core import fetch_gate, url_safety
 from andamentum.deep_research import mcp_server
 from andamentum.deep_research.sources import SourceConfig
@@ -63,7 +65,6 @@ def store() -> ResearchStore:
 def serve(
     *,
     model: bool = True,
-    browser: bool = True,
     world: World | None = None,
 ):
     """Run an async test with a connected in-memory client as its first argument.
@@ -79,10 +80,10 @@ def serve(
             tools = mcp_server.ResearchTools(
                 store,
                 model=world_llm().model if model else None,
-                sources=SourceConfig(browser=browser, scholarly=("openalex",)),
+                sources=SourceConfig(scholarly=("openalex",)),
                 client=here.client(store),
             )
-            tools.browser = CHROME if browser else None
+            tools.browser = CHROME
             server = mcp_server.build_server(tools)
             async with create_connected_server_and_client_session(server) as session:
                 await test(session, *args, store=store, **kwargs)
@@ -163,13 +164,32 @@ async def test_search_web_keeps_results_as_works(
     assert all(w["url"].startswith("https://") for w in result["works"])
 
 
-@serve(browser=False)
-async def test_search_web_needs_the_browser(
-    client: ClientSession, store: ResearchStore
+async def test_the_chrome_starts_at_the_first_web_search_and_stops_with_the_server(
+    store: ResearchStore, monkeypatch: pytest.MonkeyPatch
 ):
-    result = await client.call_tool("search_web", {"query": "apollo"})
-    text = message(result)
-    assert result.isError and "--browser" in text
+    events: list[str] = []
+
+    @asynccontextmanager
+    async def session():
+        events.append("started")
+        yield CHROME
+        events.append("stopped")
+
+    monkeypatch.setattr(mcp_server, "browser_session", session)
+    tools = mcp_server.ResearchTools(
+        store,
+        sources=SourceConfig(scholarly=("openalex",)),
+        client=World().client(store),
+    )
+    await tools.search_works(
+        mcp_server.SearchWorksParams(query="apollo", sources=["openalex"])
+    )
+    assert events == []
+    for query in ("apollo", "apollo ferry"):
+        await tools.search_web(mcp_server.SearchWebParams(query=query))
+    assert events == ["started"]
+    await tools.aclose()
+    assert events == ["started", "stopped"]
 
 
 @serve()
@@ -478,16 +498,14 @@ def test_main_opens_the_store_at_the_given_path(
     async def fake_serve(tools: mcp_server.ResearchTools) -> None:
         opened["path"] = tools.store.path
         opened["model"] = tools.model
-        opened["browser"] = tools.config.browser
         await tools.aclose()
 
     monkeypatch.setattr(mcp_server, "serve_stdio", fake_serve)
     path = tmp_path / "lab" / "research.db"
-    _run_mcp(["--store", str(path), "--model", "m", "--browser"])
+    _run_mcp(["--store", str(path), "--model", "m"])
     assert opened == {
         "path": path,
         "model": "m",
-        "browser": True,
     }
     assert path.exists()
 

@@ -18,7 +18,6 @@ from mcp.shared.memory import create_connected_server_and_client_session
 from pydantic import BaseModel
 from pydantic_ai.usage import RunUsage
 
-from andamentum.word import cli
 from andamentum.compose.brief import BriefDraft
 from andamentum.compose.evidence import RawFact, RawFacts
 from andamentum.compose.harness import mcp_server
@@ -31,7 +30,11 @@ from andamentum.compose.harness.docx.reader import open_docx
 from andamentum.compose.harness.draft import search
 from andamentum.compose.harness.draft.cite import CiteVerdict
 from andamentum.compose.harness.draft.claims import ClaimLabel, ClaimLabels
-from andamentum.compose.harness.draft.verb import DraftParams, run_draft
+from andamentum.compose.harness.draft.verb import (
+    DraftParams,
+    DraftUsageError,
+    run_draft,
+)
 from andamentum.compose.harness.examples import (
     ExampleProject,
     fixture_transport_for_example,
@@ -259,15 +262,12 @@ async def test_write_into_a_new_word_file_from_the_example(
     assert {c.author for c in view.comments} <= {"andamentum compose"}
 
 
-def test_draft_cli_refuses_research_flags_without_research(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-):
-    # a usage error proves the Word path ran and refused (no model is called)
-    code = cli.main(
-        ["draft", "t", "--out", str(tmp_path / "d"), "--model", "m", "--browser"]
+async def test_draft_refuses_a_research_mode_without_research(tmp_path: Path):
+    params = DraftParams(
+        task="t", out=tmp_path / "d.docx", model="m", research_mode="web"
     )
-    assert code == 2
-    assert "only works with --research" in capsys.readouterr().err
+    with pytest.raises(DraftUsageError, match="only works with --research"):
+        await run_draft(params)
 
 
 # ---------------------------------------------------------------------- refresh

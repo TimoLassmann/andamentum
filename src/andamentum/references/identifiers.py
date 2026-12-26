@@ -3,8 +3,7 @@
 Pulls DOIs, PMIDs, PMCIDs, arXiv IDs, ISBNs and URLs out of arbitrary text
 (URL, source reference, content body). Provider-agnostic: these are universal
 bibliographic infrastructure, so recognising them in raw text is a general
-capability. Epistemic's quality scorer consumes the DOI / PMID / arXiv
-identifiers; the document store's enrichers consume all of them.
+capability. The document store's enrichers consume all of them.
 
 Bare digit strings are never matched (far too many false positives in
 scientific text): a PMID or ISBN needs a recognisable cue, and an ISBN also
@@ -36,7 +35,7 @@ class Identifiers:
 
         Deliberately NOT over ``pmcid``, ``isbn`` and ``urls``: this is the
         question "can a bibliometric lookup (OpenAlex) resolve this source?",
-        which epistemic's quality scorer asks, and an ISBN or a bare URL does
+        and an ISBN or a bare URL does
         not answer it. Use :attr:`has_bibliographic` for "anything at all".
         """
         return any((self.doi, self.pmid, self.arxiv))

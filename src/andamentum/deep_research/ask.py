@@ -20,6 +20,7 @@ import asyncio
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from typing import Any, TypeVar, cast
 
@@ -100,6 +101,12 @@ class Asker:
     def __post_init__(self) -> None:
         width = min(self.budget.concurrency, llm_concurrency(self.model))
         self._gate = asyncio.Semaphore(max(1, width))
+
+    def slot(self) -> AbstractAsyncContextManager[object]:
+        """One of the run's places for a model call in flight. A call that is not
+        made through ``llm`` (the page model) holds one, so a local language model
+        and a local page model never run at the same time."""
+        return self._gate
 
     # -- language model ----------------------------------------------------
 

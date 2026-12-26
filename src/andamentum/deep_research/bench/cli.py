@@ -112,12 +112,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="the folder that holds simple_qa_test_set.csv (the simpleqa set)",
     )
     run.add_argument(
-        "--browser",
-        action="store_true",
-        help="search the web through the isolated Chrome (an Apple container each "
-        "run starts and removes), for every arm; an arm that searches the web needs it",
-    )
-    run.add_argument(
         "--only-sets",
         nargs="+",
         default=None,
@@ -243,12 +237,10 @@ def _source_config(
     pdf_extraction: PdfExtraction = BENCH_PDF_EXTRACTION,
     *,
     keyless: bool = False,
-    browser: bool = False,
 ) -> SourceConfig:
     """The sources' configuration. Keyless: no API key is looked up at all
     (not read, not checked for), whatever the environment holds."""
     return SourceConfig(
-        browser=browser,
         pdf_extraction=pdf_extraction,
         mailto=os.environ.get("OPENALEX_EMAIL"),
         openalex_api_key=None if keyless else os.environ.get("OPENALEX_API_KEY"),
@@ -315,15 +307,12 @@ async def _experiment_run(args: argparse.Namespace, cache: ResearchStore | None)
     if not exp.keyless:
         print(key_status(API_KEY_NAMES), file=sys.stderr)
     if _live_web(exp, args.only_sets):
-        if not args.browser:
-            raise WebSearchDown("web work needs --browser")
         image = await require_browser()
         print(f"web search through the isolated Chrome image {image}", file=sys.stderr)
     services = Services(
         source_config=_source_config(
             args.pdf_extraction,
             keyless=exp.keyless,
-            browser=args.browser,
         ),
         check_web=require_browser,
         http_cache=cache,

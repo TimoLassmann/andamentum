@@ -8,7 +8,7 @@ Provides:
 - Decision models (local Ollama /v1/systemone): a checked model handle that
   answers typed questions (``core.decisions``)
 
-Sub-modules (epistemic, deep_research, document_store, chunker, ...)
+Sub-modules (deep_research, document_store, chunker, ...)
 import from here instead of maintaining independent implementations.
 """
 

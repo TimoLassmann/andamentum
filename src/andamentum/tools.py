@@ -64,13 +64,6 @@ TOOLS: tuple[Tool, ...] = (
         "yes",
     ),
     Tool(
-        "epistemic",
-        "Answer a question or check a claim by weighing evidence for and against it.",
-        "andamentum.epistemic",
-        "andamentum.epistemic.ask",
-        "yes",
-    ),
-    Tool(
         "references",
         "Check the citations and reference list of a draft, and look the references up (a model only for unclear cases).",
         "andamentum.references",
@@ -146,13 +139,6 @@ TOOLS: tuple[Tool, ...] = (
         "andamentum.agentic_dialect",
         "andamentum.agentic_dialect.check_code",
         "no",
-    ),
-    Tool(
-        "forge",
-        "Build a small runnable function package from a plain-language brief, tested in a sandbox.",
-        "andamentum.forge",
-        "andamentum.forge.run_forge",
-        "yes",
     ),
     Tool(
         "serve",

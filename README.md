@@ -76,8 +76,6 @@ Two commitments shape the whole package:
 - `andamentum.agentic_dialect` — the house style for pydantic-graph + pydantic-ai
   systems as data: 9 laws, role briefs, a conformance checklist, and portable
   static gates (`check_code`) you can run against any system built in the dialect
-- `andamentum.forge` — natural-language brief → validated, agent-authored,
-  sandbox-audited runnable package; itself built in the dialect and held to it
 
 **Shared infrastructure**
 - `andamentum.core` — model resolution, agent runners, fetch gating, and
@@ -146,7 +144,7 @@ line; there is no environment variable and no default model.
 
 ## Command-line tools
 
-Nineteen tools are installed with the package, each with its own command.
+Seventeen tools are installed with the package, each with its own command.
 `andamentum list` prints them (`--json` for programs and agents) and
 `andamentum <tool> ...` runs one. Every command follows the same rules
 ([docs/interface.md](docs/interface.md)): `-o/--out` for output, `--json`,
@@ -161,7 +159,6 @@ has more examples for each tool; `--help` lists every flag.
 | `andamentum-chunker` | Split markdown at headings, paragraphs and sentences | `andamentum-chunker notes.md --max-chars 2000 -o chunks.json` | none |
 | `andamentum-docstore` | Keep documents in one SQLite file, index and search them | `andamentum-docstore ingest store.db paper.pdf notes.md` | `sync` and `search` need an embedding model; `search` also a reranker |
 | `andamentum-research` | Research a question on the web and in scholarly sources; the report cites what it found (`--depth quick\|standard\|deep`) | `andamentum-research "How much carbon do salt marshes store?" --mode scholarly --model M` | required |
-| `andamentum-epistemic` | Answer a question (`ask`) or check a claim (`verify`) by weighing evidence for and against it | `andamentum-epistemic verify "CLAIM" --model M --embedding-model E --browser` | required |
 | `andamentum-references` | Check a draft's citations against its reference list, then each entry against Crossref; exit 1 when it finds problems | `andamentum-references draft.md` | only for unclear cases |
 | `andamentum-whetstone` | Review your own draft as markdown, HTML or tracked changes in Word; `revise` repeats until a condition holds | `andamentum-whetstone review draft.docx --model M -o draft.reviewed.docx` | required, except `reviewers`, `verify-provenance` |
 | `andamentum-proofread` | Readability and style check, the same result every time | `andamentum-proofread draft.md` | none |
@@ -174,7 +171,6 @@ has more examples for each tool; `--help` lists every flag.
 | `andamentum-vision-critique` | Check a rendered figure for overlapping labels, legibility and layout | `andamentum-vision-critique figure.png --model ollama:inkling-2-mini` | required (vision) |
 | `andamentum-typeset` | Render markdown to a styled HTML page or PDF (`article`, `cv`, `report`) | `andamentum-typeset notes.md -o notes.html` | none |
 | `andamentum-agentic-dialect` | Show the house style for agentic systems and check code against it | `andamentum-agentic-dialect check src/mypipeline` | none |
-| `andamentum-forge` | Build a small runnable function package from a plain-language brief, tested in a sandbox | `andamentum-forge build "BRIEF" --model M -o wordcount` | required |
 | `andamentum-serve` | Serve the document library (search, read), document review and research over HTTP on 127.0.0.1, for programs that do not use Python; answers only a caller that sends the shared secret from `ANDAMENTUM_SERVE_SECRET`; needs `andamentum[serve]` | `andamentum-serve --out records/` | named in each request |
 
 `M` is a model id such as `anthropic:claude-haiku-4-5` or `ollama:inkling-2-mini`.
@@ -210,7 +206,7 @@ The short version:
   external fetch and refuse paywalled academic publishers (Elsevier,
   Springer Nature, Wiley, IEEE, ACM, NEJM, JAMA, Cell Press, Nature,
   Science) unless the caller passes `tdm_allowed_hosts` (API) or
-  `--tdm-host` (CLI). Bulk extraction without a TDM licence is
+  `andamentum-harvest --tdm-host`. Bulk extraction without a TDM licence is
   contractually prohibited by these publishers.
 - **`figures` plots data, it does not generate it.** Deterministic
   matplotlib wrapper. Auto-applied visual decisions are reported
@@ -221,17 +217,6 @@ The short version:
 
 `andamentum` is MIT-licensed and ships without warranty. The full
 guidance lives in [`RESPONSIBLE_USE.md`](./RESPONSIBLE_USE.md).
-
-## Pre-release / experimental
-
-The package includes an additional sub-module that ships installed but is not
-yet publicly documented:
-
-- **`andamentum.epistemic`** — still under active development. The API is
-  unstable and the published documentation does not yet describe it; if you
-  discover it via `pip show -f andamentum` or `andamentum-epistemic --help`,
-  treat it as experimental. A dedicated release will accompany the
-  documentation when the module stabilises.
 
 ## License
 

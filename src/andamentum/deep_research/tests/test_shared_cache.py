@@ -14,7 +14,6 @@ import httpx
 import pytest
 
 from andamentum.core import fetch_gate, url_safety
-from andamentum.deep_research import cli as research_cli
 from andamentum.deep_research.bench import cli as bench_cli
 from andamentum.deep_research.sources import SourceClient, SourceConfig, SourceError
 from andamentum.deep_research.sources.base import process_pacing
@@ -33,7 +32,7 @@ from .engine_world import (
 
 pytestmark = pytest.mark.usefixtures("world_chrome")
 
-SOURCES = SourceConfig(browser=True, scholarly=("openalex",))
+SOURCES = SourceConfig(scholarly=("openalex",))
 
 
 class Clock:
@@ -153,15 +152,11 @@ def test_a_no_redistribute_entry_is_cached_locally_and_never_exported() -> None:
 # -- the merge of existing stores ----------------------------------------------------
 
 
-def test_the_cache_option_is_wired_in_the_bench_and_the_command_line() -> None:
+def test_the_cache_option_is_wired_in_the_bench() -> None:
     run = bench_cli.build_parser().parse_args(
         ["experiment", "run", "e.yaml", "--out", "o", "--cache", "c.db"]
     )
     assert run.cache == Path("c.db")
-    one = research_cli.build_parser().parse_args(
-        ["ask", "q", "--mode", "web", "--model", "m", "--cache", "c.db"]
-    )
-    assert one.cache == "c.db"
 
 
 # -- one limiter per source, shared by every client of the process -------------------

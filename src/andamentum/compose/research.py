@@ -84,11 +84,6 @@ async def run_research(
     from andamentum.deep_research import Budget, research
 
     mode = research_mode(genre, setup)
-    if mode != "scholarly" and not setup.sources.browser:
-        raise ResearchSetupError(
-            f"research mode {mode!r} (genre {genre.name!r}) searches the web and "
-            "needs the isolated browser: pass --browser"
-        )
     progress(f"Research: {mode} search")
     return await research(
         task,
@@ -246,7 +241,6 @@ def degraded_notes(result: ResearchResult) -> list[str]:
 def research_setup(
     *,
     mailto: str | None,
-    browser: bool,
     mode: Literal["web", "scholarly", "both"] | None,
 ) -> ResearchSetup:
     """The research settings from CLI flags; credentials come from the
@@ -260,7 +254,6 @@ def research_setup(
             mailto=mailto or os.environ.get("OPENALEX_EMAIL") or None,
             openalex_api_key=os.environ.get("OPENALEX_API_KEY") or None,
             semantic_scholar_api_key=os.environ.get("SEMANTIC_SCHOLAR_API_KEY") or None,
-            browser=browser,
         ),
         mode=mode,
     )

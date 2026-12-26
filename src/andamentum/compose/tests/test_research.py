@@ -40,7 +40,7 @@ from ._research_helpers import (
 )
 from .test_integration import SOURCE, Loop, Script
 
-WEB = ResearchSetup(sources=SourceConfig(browser=True))
+WEB = ResearchSetup(sources=SourceConfig())
 
 
 # -- the mode follows the genre -----------------------------------------------------
@@ -334,28 +334,18 @@ async def test_a_failed_research_run_cannot_be_resumed_without_its_settings(
     assert done.stop_reason == "goal_met"
 
 
-async def test_web_research_without_the_browser_is_refused(
+async def test_a_web_genre_searches_the_web_with_the_setup_given(
     tmp_path: Path, script, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = FakeResearch()
     monkeypatch.setattr("andamentum.deep_research.research", fake)
-    with pytest.raises(ResearchSetupError, match="--browser"):
-        await _write(tmp_path, research=ResearchSetup(sources=SourceConfig()))
-    assert fake.calls == []
-
-
-async def test_the_isolated_browser_is_enough_for_web_research(
-    tmp_path: Path, script, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake = FakeResearch()
-    monkeypatch.setattr("andamentum.deep_research.research", fake)
-    chrome = ResearchSetup(sources=SourceConfig(browser=True))
+    chrome = ResearchSetup(sources=SourceConfig())
     await _write(tmp_path, research=chrome)
     assert fake.calls[0]["mode"] == "web"
     assert fake.calls[0]["sources"] == chrome.sources
 
 
-async def test_the_mode_can_be_overridden_and_scholarly_needs_no_browser(
+async def test_the_mode_can_be_overridden(
     tmp_path: Path, script, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = FakeResearch()

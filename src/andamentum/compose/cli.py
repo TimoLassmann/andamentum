@@ -92,12 +92,6 @@ def _research_options(parser: argparse.ArgumentParser, *, enable: bool) -> None:
             "proposal)",
         )
     group.add_argument(
-        "--browser",
-        action="store_true",
-        help="search the web through an isolated Chrome in an Apple container "
-        "(web search needs this)",
-    )
-    group.add_argument(
         "--mailto",
         metavar="EMAIL",
         help="your email, for the polite pools of the sources",
@@ -349,26 +343,17 @@ def _research(  # noqa: ANN202
     from .errors import ComposeUsageError
     from .research import research_setup
 
-    idle = [
-        flag
-        for flag, on in (
-            ("--browser", args.browser),
-            ("--mailto", args.mailto is not None),
-        )
-        if on
-    ]
     if not wanted:
-        if idle:
+        if args.mailto is not None:
             if recorded:
                 raise ComposeUsageError(
-                    f"this folder was written without research, so {', '.join(idle)} "
+                    "this folder was written without research, so --mailto "
                     "has nothing to do; leave it out"
                 )
-            raise ComposeUsageError(f"{', '.join(idle)} only works with --research")
+            raise ComposeUsageError("--mailto only works with --research")
         return None
     return research_setup(
         mailto=args.mailto,
-        browser=args.browser,
         mode=mode,  # type: ignore[arg-type]  # argparse choices / the record
     )
 

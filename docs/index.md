@@ -50,7 +50,7 @@ from andamentum.llm_judge import judge_score, judge_compare
 
 ## CLIs
 
-Nineteen tools are installed with the package, each with its own command. `andamentum list` prints this list (`andamentum list --json` for programs and agents), `andamentum <tool> ...` runs a tool, and every command follows the rules in [interface.md](./interface.md): `-o/--out`, `--json`, `-` for stdin, `--model` with no default, and the same exit codes. Run `--help` on any command for its options and examples; the [user guide](./guide.md) shows each tool with commands to copy.
+Seventeen tools are installed with the package, each with its own command. `andamentum list` prints this list (`andamentum list --json` for programs and agents), `andamentum <tool> ...` runs a tool, and every command follows the rules in [interface.md](./interface.md): `-o/--out`, `--json`, `-` for stdin, `--model` with no default, and the same exit codes. Run `--help` on any command for its options and examples; the [user guide](./guide.md) shows each tool with commands to copy.
 
 | Command | What it does | Model? |
 |---|---|---|
@@ -58,7 +58,6 @@ Nineteen tools are installed with the package, each with its own command. `andam
 | `andamentum-chunker` | Split markdown into chunks at headings, paragraphs and sentences. | none |
 | `andamentum-docstore` | Store documents in one SQLite file, index them and search them. | for some uses |
 | `andamentum-research` | Research a question on the web and in scholarly sources; the report cites what it found. | required |
-| `andamentum-epistemic` | Answer a question or check a claim by weighing evidence for and against it. | required |
 | `andamentum-references` | Check the citations and reference list of a draft, and look the references up. | for some uses |
 | `andamentum-whetstone` | Review your own draft and write the review as markdown, HTML or tracked changes in Word. | required |
 | `andamentum-proofread` | Check readability and style of a text; no model. | none |
@@ -71,7 +70,6 @@ Nineteen tools are installed with the package, each with its own command. `andam
 | `andamentum-vision-critique` | Check a rendered figure for overlapping labels, legibility and layout with a vision model. | required |
 | `andamentum-typeset` | Render markdown to a styled HTML page or PDF. | none |
 | `andamentum-agentic-dialect` | Show the house style for agentic systems and check code against it. | none |
-| `andamentum-forge` | Build a small runnable function package from a plain-language brief, tested in a sandbox. | required |
 | `andamentum-serve` | Serve the document library, document review and research over HTTP on this machine only. | named in each request |
 
 Every LLM-using CLI takes `--model anthropic:claude-haiku-4-5` on the command line. There is no environment variable and no default model.

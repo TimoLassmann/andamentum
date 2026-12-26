@@ -393,5 +393,4 @@ def test_source_config_defaults_search_the_free_scholarly_sources_by_keyword() -
     config = SourceConfig()
     assert config.scholarly == ("openalex", "europepmc", "arxiv")
     assert config.openalex_search == "keyword"
-    assert config.browser is False
     assert config.arxiv_pdf_interval_s == 15.0

@@ -132,6 +132,6 @@ Every verb is a `Verb` (name, one-line summary with an example, params model, ha
 
 - A `ReferenceHttp` built on fixture `.example` hosts needs a URL-safety predicate without DNS (`scheme_only_url_check`); production keeps `core.url_safety.is_safe_url`.
 - `httpx` client event hooks on an `AsyncClient` must be `async def`.
-- Tests are offline: `compose/conftest.py` makes the real httpx transports raise (except for tests with a live marker: `compose_eval`, `ollama`, `cloud`, `live_provider`); every other test injects a `MockTransport` or the fixtures. `references/tests/` has the same fixture and needs its `__init__.py`, or two `conftest` modules collide.
+- Tests are offline: `compose/conftest.py` makes the real httpx transports raise (except for tests with a live marker: `compose_eval`, `ollama`, `cloud`); every other test injects a `MockTransport` or the fixtures. `references/tests/` has the same fixture and needs its `__init__.py`, or two `conftest` modules collide.
 - Dialect conformance (strict) forbids `dict[str, Any]` anywhere in compose; use pydantic models or `dict[str, object]`.
 - Do not persist a paragraph id across edits (see the reader's stability rule).

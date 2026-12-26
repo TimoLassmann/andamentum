@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from andamentum.core import url_safety
 
-from ..browser.cdp import CdpError, isolated_page
+from ..browser.cdp import CdpError, IsolatedPage, isolated_page
 from .base import SourceError
 
 SOURCE = "web"
@@ -88,6 +88,14 @@ async def browser_page_text(cdp_url: str, url: str) -> BrowserPage:
     reason ``bot check``) for an interstitial.
     """
     page = await _read_in_new_tab(cdp_url, url)
+    await require_usable(page, url=url)
+    return page
+
+
+async def require_usable(page: BrowserPage, *, url: str) -> None:
+    """Raise ``SourceError`` when the text of *page* (opened from *url*) must not
+    be used: ``refused`` for an address the SSRF check refuses, ``http`` (403,
+    reason ``bot check``) for an interstitial."""
     safe, why = await asyncio.to_thread(url_safety.is_safe_url, page.href)
     if not safe:
         raise SourceError(
@@ -98,7 +106,11 @@ async def browser_page_text(cdp_url: str, url: str) -> BrowserPage:
         )
     if looks_like_bot_check(page):
         raise SourceError(SOURCE, "bot check", kind="http", status=403, url=url)
-    return page
+
+
+async def read_tab(tab: IsolatedPage, url: str) -> BrowserPage:
+    """What *tab* (opened from *url*) shows now."""
+    return _page_of(await tab.evaluate(_READ_SCRIPT), url)
 
 
 async def _read_in_new_tab(cdp_url: str, url: str) -> BrowserPage:
@@ -110,7 +122,7 @@ async def _read_in_new_tab(cdp_url: str, url: str) -> BrowserPage:
                 await page.navigate(url)
                 await page.wait_loaded(timeout=LOAD_WAIT_S)  # else read what shows
                 await _settle(page.evaluate)
-                raw = await page.evaluate(_READ_SCRIPT)
+                return await read_tab(page, url)
     except CdpError as exc:
         raise SourceError(
             SOURCE,
@@ -125,7 +137,6 @@ async def _read_in_new_tab(cdp_url: str, url: str) -> BrowserPage:
             kind="transport",
             url=url,
         ) from exc
-    return _page_of(raw, url)
 
 
 async def _settle(evaluate: Callable[[str], Awaitable[object]]) -> None:

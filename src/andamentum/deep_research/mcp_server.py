@@ -6,7 +6,7 @@ Tools:
 
 - ``search_works`` and ``expand_citations`` find scholarly works (OpenAlex and
   the other adapters) and one-hop references or citations; ``search_web``
-  searches the web (needs ``--browser``). All
+  searches the web (through the isolated Chrome, started at the first web search). All
   three merge duplicates and keep the works in the store.
 - ``read_work`` returns a stored work with its passages. With ``fetch`` it first
   checks Crossref for a retraction, loads the text (full text where open,
@@ -59,6 +59,7 @@ from .browser import BrowserSession, browser_session
 from .engine import research
 from .identity import merge
 from .read import ReadDeps, load_page, locate_quote, read_page
+from .search import is_scholarly
 from .sources import (
     ExpandingSource,
     SourceClient,
@@ -198,12 +199,24 @@ class ResearchTools:
         )
         self._owns_client = client is None
         self._model_lock = anyio.Lock()
-        # the isolated Chrome serve_stdio started (None until then, or without --browser)
+        # the isolated Chrome, started at the first need of the web
         self.browser: BrowserSession | None = None
+        self._browser_lock = anyio.Lock()
+        self._open = AsyncExitStack()
 
     async def aclose(self) -> None:
-        if self._owns_client:
-            await self.client.aclose()
+        try:
+            await self._open.aclose()
+        finally:
+            if self._owns_client:
+                await self.client.aclose()
+
+    async def _chrome(self) -> BrowserSession:
+        """The server's one isolated Chrome; it runs until ``aclose``."""
+        async with self._browser_lock:
+            if self.browser is None:
+                self.browser = await self._open.enter_async_context(browser_session())
+            return self.browser
 
     # -- what the tools share ---------------------------------------------------
 
@@ -311,10 +324,7 @@ class ResearchTools:
         return {"works": self._keep(found), "source_errors": errors}
 
     async def search_web(self, params: SearchWebParams) -> JsonObject:
-        if not self.config.browser:
-            raise ValueError(
-                "search_web needs the isolated browser: start the server with --browser"
-            )
+        await self._chrome()
         (web,) = self._sources("web").search
         found = await web.search(params.query, limit=params.limit)
         return {"works": self._keep(found), "source_errors": {}}
@@ -359,7 +369,10 @@ class ResearchTools:
                 )
             async with self._model_lock:
                 asker = await self._asker(run_id)
-                sources = self._sources("both" if self.config.browser else "scholarly")
+                web = not is_scholarly(work)
+                if web:
+                    await self._chrome()
+                sources = self._sources("both" if web else "scholarly")
                 deps = ReadDeps(
                     asker=asker,
                     crossref=sources.crossref,
@@ -486,6 +499,7 @@ class ResearchTools:
         if self.model is None:
             raise ValueError("research needs a model: start the server with --model")
         async with self._model_lock:
+            browser = None if params.mode == "scholarly" else await self._chrome()
             result = await research(
                 params.question,
                 mode=params.mode,
@@ -494,7 +508,7 @@ class ResearchTools:
                 budget=params.budget,
                 sources=self.config,
                 source_client=self.client,
-                browser=self.browser,
+                browser=browser,
             )
         data = _jsonable(result)
         assert isinstance(data, dict)
@@ -626,11 +640,8 @@ def build_server(tools: ResearchTools) -> Server:
 async def serve_stdio(tools: ResearchTools) -> None:
     server = build_server(tools)
     try:
-        async with AsyncExitStack() as stack:
-            if tools.config.browser:
-                tools.browser = await stack.enter_async_context(browser_session())
-            async with stdio_server() as (read, write):
-                await server.run(read, write, server.create_initialization_options())
+        async with stdio_server() as (read, write):
+            await server.run(read, write, server.create_initialization_options())
     finally:
         await tools.aclose()
 
@@ -648,7 +659,6 @@ def run(args: argparse.Namespace) -> int:
         mailto=args.mailto or os.environ.get("OPENALEX_EMAIL") or None,
         openalex_api_key=os.environ.get("OPENALEX_API_KEY") or None,
         semantic_scholar_api_key=os.environ.get("SEMANTIC_SCHOLAR_API_KEY") or None,
-        browser=args.browser,
     )
     tools = ResearchTools(store, model=args.model, sources=sources)
     try:

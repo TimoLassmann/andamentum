@@ -8,7 +8,7 @@ Moved from the root `CLAUDE.md`, word for word. Claude Code loads this file when
 
 ## Layering
 
-- `figures` depends only on matplotlib + numpy + pydantic. The optional `figures.bundle_glue` submodule is the ONLY place where `compose.bundle` is imported; the rest of `figures` MUST NOT touch it. `figures` MUST NOT depend on `epistemic`, `deep_research`, `document_store`, `whetstone`, `typeset`, or `core`.
+- `figures` depends only on matplotlib + numpy + pydantic. The optional `figures.bundle_glue` submodule is the ONLY place where `compose.bundle` is imported; the rest of `figures` MUST NOT touch it. `figures` MUST NOT depend on `deep_research`, `document_store`, `whetstone`, `typeset`, or `core`.
 
 ## Design
 
