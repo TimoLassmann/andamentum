@@ -442,7 +442,7 @@ async def test_web_work_without_a_url_is_refused() -> None:
         await require_searxng(None)
 
 
-async def test_a_browser_whose_image_exists_is_healthy_and_a_missing_podman_is_down(
+async def test_a_browser_whose_image_exists_is_healthy_and_a_missing_container_tool_is_down(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from andamentum.deep_research.bench import health as health_module
@@ -456,10 +456,10 @@ async def test_a_browser_whose_image_exists_is_healthy_and_a_missing_podman_is_d
     assert health.ok and "andamentum-chrome:abc" in health.detail
 
     async def missing(*, progress: Any = None) -> str:
-        raise BrowserUnavailable("the isolated browser needs podman")
+        raise BrowserUnavailable("the isolated browser needs Apple's")
 
     monkeypatch.setattr(health_module, "ensure_image", missing)
-    with pytest.raises(SearxDown, match="needs podman"):
+    with pytest.raises(SearxDown, match="needs Apple's"):
         await require_browser()
 
 

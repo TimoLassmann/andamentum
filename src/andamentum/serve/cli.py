@@ -68,7 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--version", action="version", version=f"andamentum-serve {__version__}")
+    parser.add_argument(
+        "--version", action="version", version=f"andamentum-serve {__version__}"
+    )
     parser.add_argument(
         "-o",
         "--out",
@@ -77,10 +79,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="folder for the record of every procedure call (request and result)",
     )
     parser.add_argument(
-        "--port", type=int, default=DEFAULT_PORT, help=f"port on 127.0.0.1 (default {DEFAULT_PORT})"
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"port on 127.0.0.1 (default {DEFAULT_PORT})",
     )
-    library = parser.add_argument_group("library (the /library routes; without --store they answer 503)")
-    library.add_argument("--store", metavar="PATH", help="the document store to search and read")
+    library = parser.add_argument_group(
+        "library (the /library routes; without --store they answer 503)"
+    )
+    library.add_argument(
+        "--store", metavar="PATH", help="the document store to search and read"
+    )
     library.add_argument(
         "--index",
         choices=("hybrid", "keyword"),
@@ -90,16 +99,21 @@ def build_parser() -> argparse.ArgumentParser:
         "'andamentum-docstore sync --index keyword')",
     )
     library.add_argument(
-        "--embedding-model", help="the Ollama embedding model the store's index was built with"
+        "--embedding-model",
+        help="the Ollama embedding model the store's index was built with",
     )
     library.add_argument("--reranker-model", help="the reranker for library search")
-    web = parser.add_argument_group("web research (needed for research with mode web or both)")
+    web = parser.add_argument_group(
+        "web research (needed for research with mode web or both)"
+    )
     choice = web.add_mutually_exclusive_group()
-    choice.add_argument("--searxng-url", metavar="URL", help="a SearxNG instance to search the web")
+    choice.add_argument(
+        "--searxng-url", metavar="URL", help="a SearxNG instance to search the web"
+    )
     choice.add_argument(
         "--browser",
         action="store_true",
-        help="search the web with an isolated Chrome in podman, started per research call",
+        help="search the web with an isolated Chrome in an Apple container, started per research call",
     )
     return parser
 
@@ -108,14 +122,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.index == "keyword" and (args.embedding_model or args.reranker_model):
-        parser.error("--index keyword calls no model: leave out --embedding-model and --reranker-model")
-    if args.store and args.index == "hybrid" and not (args.embedding_model and args.reranker_model):
-        parser.error("--store needs --embedding-model and --reranker-model (or --index keyword)")
+        parser.error(
+            "--index keyword calls no model: leave out --embedding-model and --reranker-model"
+        )
+    if (
+        args.store
+        and args.index == "hybrid"
+        and not (args.embedding_model and args.reranker_model)
+    ):
+        parser.error(
+            "--store needs --embedding-model and --reranker-model (or --index keyword)"
+        )
     if not args.store and (args.embedding_model or args.reranker_model):
         parser.error("--embedding-model and --reranker-model are for --store")
     secret = os.environ.get(SECRET_ENV, "")
     if not secret:
-        print(f"error: set {SECRET_ENV} to the secret the caller sends", file=sys.stderr)
+        print(
+            f"error: set {SECRET_ENV} to the secret the caller sends", file=sys.stderr
+        )
         return 2
     if args.store and not Path(args.store).is_file():
         print(f"error: no store at {args.store}", file=sys.stderr)
@@ -141,7 +165,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ServeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    print(f"andamentum-serve on http://127.0.0.1:{args.port} (records in {args.out})", file=sys.stderr)
+    print(
+        f"andamentum-serve on http://127.0.0.1:{args.port} (records in {args.out})",
+        file=sys.stderr,
+    )
     try:
         uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
     except Exception as exc:  # noqa: BLE001 — a crash of the server is exit 4

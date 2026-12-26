@@ -84,7 +84,7 @@ async def check_searxng(
 
 
 async def require_browser() -> SearxHealth:
-    """Can the isolated Chrome be started? Podman is present and the image exists
+    """Can the isolated Chrome be started? Apple's container tool runs and the image exists
     (built now when missing); ``SearxDown`` when not. Only the means to start it is
     checked: an engine's bot check shows per search, as an outage of that cell."""
     try:
@@ -93,7 +93,7 @@ async def require_browser() -> SearxHealth:
         )
     except BrowserUnavailable as error:
         raise SearxDown(str(error)) from error
-    return SearxHealth(url="podman", ok=True, detail=f"isolated Chrome image {tag}")
+    return SearxHealth(url="container", ok=True, detail=f"isolated Chrome image {tag}")
 
 
 async def require_searxng(

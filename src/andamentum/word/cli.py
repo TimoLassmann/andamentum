@@ -285,8 +285,8 @@ def build_parser() -> argparse.ArgumentParser:
     draft.add_argument(
         "--browser",
         action="store_true",
-        help="with --research: search the web through an isolated Chrome in a "
-        "podman container instead of SearxNG",
+        help="with --research: search the web through an isolated Chrome in an "
+        "Apple container instead of SearxNG",
     )
     _json(draft)
 

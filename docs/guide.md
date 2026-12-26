@@ -109,7 +109,7 @@ Also: `get`, `list`, `delete`, `update` (set one metadata key of a document, kee
 
 ### research: research a question
 
-Plans the question, searches, reads, takes notes and writes a report. Every finding in the report is a quote that the code found in the page. `--mode` chooses where to search: `scholarly` (OpenAlex, Europe PMC, arXiv), `web` or `both`. Web search needs `--browser` (an isolated Chrome in a podman container), a SearxNG address (`--searxng-url`), or `--cdp-url URL`, the DevTools address of a Chrome that is already running (for example inside the same container as the run, where podman cannot start a second one). `--depth quick|standard|deep` sets how much it reads; `standard` is the default.
+Plans the question, searches, reads, takes notes and writes a report. Every finding in the report is a quote that the code found in the page. `--mode` chooses where to search: `scholarly` (OpenAlex, Europe PMC, arXiv), `web` or `both`. Web search needs `--browser` (an isolated Chrome in an Apple container), a SearxNG address (`--searxng-url`), or `--cdp-url URL`, the DevTools address of a Chrome that is already running (for example inside the same container as the run, where a second one cannot be started, or on a machine that is not a Mac with Apple silicon). `--depth quick|standard|deep` sets how much it reads; `standard` is the default.
 
 ```bash
 andamentum-research "How much carbon do salt marshes store?" --mode scholarly --model anthropic:claude-haiku-4-5

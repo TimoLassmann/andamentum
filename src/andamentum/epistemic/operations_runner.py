@@ -125,7 +125,7 @@ async def run_research_question(
             Overrides the default provider setup when given.
         quality_scorer: Optional QualityScorer instance for evidence quality scoring.
         searxng_url: The SearXNG instance web search goes to.
-        browser: Search the web through the isolated Chrome (a podman
+        browser: Search the web through the isolated Chrome (an Apple
             container) instead of SearXNG. One of the two is required.
 
     Returns:

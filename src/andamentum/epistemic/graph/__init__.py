@@ -232,7 +232,7 @@ async def run_epistemic_graph(
             falls back to resume-first-objective-or-create behaviour
             from ``question``.
         searxng_url, browser: Where web search goes: a SearXNG
-            instance, or the isolated Chrome (a podman container; it wins when
+            instance, or the isolated Chrome (an Apple container; it wins when
             both are given). One is required whenever web search is in play
             (``use_web_search``, or the ``web_search`` provider loaded by
             ``provider``); the run refuses to start without it.
@@ -271,9 +271,7 @@ async def run_epistemic_graph(
             # the graph without colliding on the resume-first-objective rule.
             target = await repo.get("objective", objective_id)
             if target is None:
-                raise ValueError(
-                    f"Objective {objective_id} not found in {database}"
-                )
+                raise ValueError(f"Objective {objective_id} not found in {database}")
             if verbose:
                 phase = getattr(target, "phase", "unknown")
                 logger.info(f"Targeted objective: {objective_id} (phase={phase})")

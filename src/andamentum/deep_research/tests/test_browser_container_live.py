@@ -1,8 +1,8 @@
-"""The isolated Chrome for real: podman, the browser image, the network.
+"""The isolated Chrome for real: Apple's container tool, the browser image, the network.
 
 Deselected by default (marker ``browser_container``); run with
-``uv run pytest -m browser_container``. The first run builds the image (about two
-minutes). Needs podman running and internet access (example.com, a search engine).
+``uv run pytest -m browser_container``. The first run builds the image (a few
+minutes). Needs `container system start` and internet access (example.com, a search engine).
 
 What it proves (WORK.md deliverable 2): search and page read work through the
 container; no container of ours is left after the session; a page in the
@@ -13,6 +13,7 @@ leaves no file.
 
 from __future__ import annotations
 
+import json
 import socket
 import subprocess
 import threading
@@ -21,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from ..browser import LABEL, browser_session, isolated_page
+from ..browser import LABEL_KEY, LABEL_VALUE, browser_session, isolated_page
 from ..sources import SourceClient, WebSource
 from ..sources.browser_fetch import browser_page_text
 from ..store import ResearchStore
@@ -34,12 +35,16 @@ PUBLIC = "http://example.com/"
 
 def containers_of_ours() -> list[str]:
     out = subprocess.run(
-        ["podman", "ps", "-a", "--filter", f"label={LABEL}", "--format", "{{.Names}}"],
+        ["container", "ls", "--all", "--format", "json"],
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    return out.split()
+    return [
+        entry["configuration"]["id"]
+        for entry in json.loads(out)
+        if entry["configuration"]["labels"].get(LABEL_KEY) == LABEL_VALUE
+    ]
 
 
 class _Secret(BaseHTTPRequestHandler):
@@ -101,8 +106,7 @@ async def test_a_page_cannot_reach_a_server_on_the_macs_loopback(
     mac_server: int,
 ) -> None:
     targets = [
-        f"http://host.containers.internal:{mac_server}/",
-        f"http://192.168.127.254:{mac_server}/",
+        f"http://192.168.64.1:{mac_server}/",  # the Mac on Apple's container network
         f"http://127.0.0.1:{mac_server}/",
     ]
     async with browser_session() as session:
@@ -190,7 +194,7 @@ _DOWNLOAD = (
 def downloaded_files(container: str) -> list[str]:
     out = subprocess.run(
         [
-            "podman",
+            "container",
             "exec",
             "--user",
             "10001",

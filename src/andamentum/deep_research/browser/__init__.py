@@ -1,4 +1,4 @@
-"""The isolated Chrome of deep_research: a podman container per research session,
+"""The isolated Chrome of deep_research: an Apple container per research session,
 and one isolated page (a new browser context) per page read."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from .container import (
     browser_session,
     ensure_image,
     image_tag,
-    require_podman,
+    require_container_tool,
 )
 
 __all__ = [
@@ -28,5 +28,5 @@ __all__ = [
     "ensure_image",
     "image_tag",
     "isolated_page",
-    "require_podman",
+    "require_container_tool",
 ]

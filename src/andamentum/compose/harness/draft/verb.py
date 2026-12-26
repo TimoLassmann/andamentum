@@ -35,7 +35,10 @@ from .works import ResearchRun
 
 EXIT_OK, EXIT_USAGE, EXIT_OPEN = 0, 2, 1
 WORD_ROUNDS = 2
-WORD_ROLES = ("drafter", "judge")  # the critic, which reviews and revises, defaults to the drafter's model
+WORD_ROLES = (
+    "drafter",
+    "judge",
+)  # the critic, which reviews and revises, defaults to the drafter's model
 
 
 class DraftParams(BaseModel):
@@ -114,7 +117,7 @@ class DraftParams(BaseModel):
     browser: bool = Field(
         default=False,
         description="with --research: search the web and read pages through an "
-        "isolated Chrome in a podman container (started for the research, "
+        "isolated Chrome in an Apple container (started for the research, "
         "removed after) instead of SearxNG",
     )
 

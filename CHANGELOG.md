@@ -92,6 +92,15 @@
 
 ### Changed
 
+  - **`--browser` runs its Chrome in an Apple container instead of podman.**
+    It needs Apple's `container` tool (a Mac with Apple silicon); on any other
+    machine start a Chrome and pass `--cdp-url`. Each Chrome has its own small
+    virtual machine and opens no network port. Podman is no longer used for it
+    (`andamentum-forge` still uses podman).
+  - **A web search page that does not match its query is refused** and named in
+    the run's notes, instead of being read as results: Bing answers an automated
+    browser with unrelated pages. A page that Chrome could not load is reported
+    as that, not as a bot check.
   - **harvest `--mode accurate`:** a PDF with a text layer keeps its own text
     and tables (docling's standard pipeline, as in fast mode) and only the
     figures go to a model; a scan is read by the vision model. With an

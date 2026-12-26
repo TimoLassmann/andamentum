@@ -90,7 +90,7 @@ async def preflight(
             that has a ``check_health()`` method will be checked.
         verbose: If True, log progress.
         searxng_url: The SearXNG instance web search is checked at.
-        browser: Web search goes through the isolated Chrome; podman is checked
+        browser: Web search goes through the isolated Chrome; Apple's container tool is checked
             instead of SearXNG. With neither, web search is not
             checked (and the run that follows must say where it searches).
 

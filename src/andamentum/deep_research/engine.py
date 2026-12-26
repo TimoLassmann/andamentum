@@ -575,7 +575,7 @@ async def research(
     (open that one with ``shared_cache=``). ``progress`` receives one line per
     step; ``clock`` is the clock ``budget.max_wall_s`` is measured on.
 
-    ``sources.browser`` makes the run start the isolated Chrome (a podman
+    ``sources.browser`` makes the run start the isolated Chrome (an Apple
     container, removed when the run ends, also when it is cancelled) for a
     ``web`` or ``both`` run. A caller that runs many researches may start one with
     ``browser.browser_session()`` and pass it as ``browser`` (it is then left
