@@ -90,6 +90,15 @@
   - **core:** `build_pydantic_ai_agent(..., prompted=True)` builds the
     PromptedOutput agent (schema in the prompt, answer as text).
 
+### Changed
+
+  - **harvest `--mode accurate`:** a PDF with a text layer keeps its own text
+    and tables (docling's standard pipeline, as in fast mode) and only the
+    figures go to a model; a scan is read by the vision model. With an
+    `ollama:` figure model such a PDF does not need the `vlm` extra.
+  - **harvest:** docling 2.156; accurate mode reads scans with Granite Docling
+    v2 (500M). pydantic-ai is 2.76 or later.
+
 ### Fixed
 
   - **whetstone review:** a review call whose answer stops at the output

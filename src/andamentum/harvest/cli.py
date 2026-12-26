@@ -92,10 +92,10 @@ def build_parser() -> argparse.ArgumentParser:
         default="fast",
         help=(
             "fast (default) converts the text and layout quickly. accurate is "
-            "for PDFs only: a vision model reads each page and writes a "
-            "description of every figure; roughly an order of magnitude slower "
-            "per page; needs --figure-model and the vlm extra "
-            "('uv sync --extra vlm')."
+            "for PDFs only: it also writes a description of every figure. Text "
+            "that is in the PDF is copied as it is; a scan is read page by page "
+            "by a vision model, which is much slower. Needs --figure-model, and "
+            "for a scan the vlm extra ('uv sync --extra vlm')."
         ),
     )
     parser.add_argument(

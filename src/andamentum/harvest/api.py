@@ -55,14 +55,16 @@ async def extract(
         settings, so it behaves as calling docling with no options did.
         Use ``ocr=False`` for the born-digital speed path.
 
-        ``"accurate"`` runs docling's VLM pipeline: one model replaces the
-        whole layout + OCR + table stack, and figures get a written
-        description marked as such in the output. PDF only — every other
-        format runs the standard pipeline either way. It needs the optional
-        ``vlm`` extra (``uv sync --extra vlm``) and is roughly an order of
-        magnitude slower per page.
+        ``"accurate"`` adds a written description of every figure, marked as
+        such in the output. The text of a PDF with a text layer is copied
+        from the file, as in fast mode; a scan is read page by page by a
+        vision model (docling's VLM pipeline), roughly an order of magnitude
+        slower per page. PDF only — every other format runs the standard
+        pipeline either way. A scan, or a ``figure_model`` that is not
+        ``ollama:``, needs the optional ``vlm`` extra
+        (``uv sync --extra vlm``).
     ocr:
-        Fast mode only — the accurate pipeline has no OCR stage to switch.
+        Fast mode only — accurate mode ignores it.
         Defaults to True, which is docling's own default, so an unchanged
         call behaves exactly as it did before this parameter existed.
 

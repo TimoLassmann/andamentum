@@ -46,17 +46,50 @@ def test_preset_spec_is_asked_the_same_question_as_the_api_path():
     assert options.prompt == backend._FIGURE_PROMPT
 
 
-def test_remote_services_are_enabled_only_for_the_ollama_path(monkeypatch):
+@pytest.mark.parametrize("build", ["_text_layer_options", "_scan_options"])
+def test_remote_services_are_enabled_only_for_the_ollama_path(monkeypatch, build):
     """Turning it on unconditionally would widen what the pipeline may do."""
     from andamentum.harvest.backends import docling_backend as backend
 
-    monkeypatch.setattr(backend, "has_text_layer", lambda _data: True)
-    local = backend._accurate_options(b"%PDF-1.4", figure_model="smolvlm")
-    served = backend._accurate_options(
-        b"%PDF-1.4", figure_model="ollama:inkling-2-mini"
-    )
+    monkeypatch.setattr(backend, "_check_ollama_model", lambda _model: None)
+    local = getattr(backend, build)(figure_model="smolvlm")
+    served = getattr(backend, build)(figure_model="ollama:apollo")
+    assert local.do_picture_description and served.do_picture_description
     assert local.enable_remote_services is False
     assert served.enable_remote_services is True
+
+
+@pytest.mark.parametrize(
+    ("text_layer", "pipeline"),
+    [(True, "StandardPdfPipeline"), (False, "VlmPipeline")],
+)
+def test_only_a_scan_is_read_by_the_page_model(monkeypatch, text_layer, pipeline):
+    """Text that is in the PDF is copied; a model could change a word of it."""
+    import docling.document_converter as converter_module
+
+    from andamentum.harvest.backends import docling_backend as backend
+    from andamentum.harvest.errors import ExtractionError
+
+    seen = []
+
+    class Converter:
+        def __init__(self, *, allowed_formats, format_options):
+            seen.extend(format_options.values())
+
+        def convert(self, _stream):
+            raise RuntimeError("no conversion in this test")
+
+    monkeypatch.setattr(converter_module, "DocumentConverter", Converter)
+    monkeypatch.setattr(backend, "has_text_layer", lambda _data: text_layer)
+    monkeypatch.setattr(backend, "_require_vlm_extra", lambda: None)
+    monkeypatch.setattr(backend, "_check_ollama_model", lambda _model: None)
+    with pytest.raises(ExtractionError):
+        backend._extract_sync(
+            b"%PDF-1.4", "p.pdf", "pdf", "accurate", True, "ollama:apollo"
+        )
+    (option,) = seen
+    assert option.pipeline_cls.__name__ == pipeline
+    assert option.pipeline_options.do_picture_description is True
 
 
 # ---------- fast mode must not change what existing callers got ------------
@@ -124,14 +157,26 @@ def _paper_like_pdf() -> bytes:
     return buffer.getvalue()
 
 
+def _scanned(pdf: bytes) -> bytes:
+    """The same pages as images only, with no text layer."""
+    import pypdfium2 as pdfium
+
+    pages = [page.render(scale=2).to_pil() for page in pdfium.PdfDocument(pdf)]
+    buffer = BytesIO()
+    pages[0].save(buffer, format="PDF", save_all=True, append_images=pages[1:])
+    return buffer.getvalue()
+
+
 @pytest.mark.skipif(
     importlib.util.find_spec("mlx_vlm") is None
     and importlib.util.find_spec("transformers") is None,
     reason="needs the optional vlm extra: uv sync --extra vlm",
 )
-async def test_accurate_mode_reads_a_pdf_and_describes_its_figure():
+@pytest.mark.parametrize("scan", [False, True])
+async def test_accurate_mode_reads_a_pdf_and_describes_its_figure(scan):
+    pdf = _paper_like_pdf()
     markdown = await extract_from_bytes(
-        _paper_like_pdf(),
+        _scanned(pdf) if scan else pdf,
         format="pdf",
         source_url="paper.pdf",
         mode="accurate",

@@ -1,9 +1,9 @@
 """Tests for the PDF text-layer probe.
 
-The probe decides one thing in accurate mode: whether the VLM should trust
-the PDF's own text or read the page itself. Getting it wrong is expensive in
+The probe decides one thing in accurate mode: whether the text is
+copied from the PDF or a vision model reads the pages. Getting it wrong is expensive in
 both directions — a wrong True on a scan returns almost nothing, a wrong
-False on a paper hands body text to a 258M model that can invent words.
+False on a paper hands body text to a small model that can invent words.
 
 Fixtures are generated with matplotlib (already a core dependency) rather
 than checked in, so the bytes are real PDFs and no binary lives in the repo.

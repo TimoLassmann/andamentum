@@ -15,19 +15,19 @@ exports cleanly to markdown with `##` headings. Two configurations:
     `ExtractionError` naming the remedy rather than returning a blank page.
 
 ``accurate``
-    Docling's VLM pipeline. One model (Granite Docling v2, 500M) replaces the
-    whole layout + OCR + TableFormer stack and emits DocLang, which
-    round-trips into a `DoclingDocument` properly rather than being
-    reconstructed from markdown. Figures additionally get a written
-    description from whichever model `figure_model` names, marked in the
-    output so a generated description never reads as the author's own words.
-    There is no default model: the caller names it. ``ollama:<model>`` reaches
-    a vision model served by a local Ollama; see the comment above
-    `_OLLAMA_PREFIX` for the measured accuracy of the alternatives.
+    Every figure gets a written description from whichever model
+    `figure_model` names, marked in the markdown as an annotation. How the
+    text is read is decided per document by `pdf_probe`:
 
-    ``force_backend_text`` is still decided per document by `pdf_probe` and
-    passed on, but docling 2.156 honours it only for DocTags models: with the
-    DocLang Granite v2 presets it is inert and the model reads every page.
+    - a PDF with a text layer runs the standard pipeline of ``fast``, so its
+      text is copied from the file and no model can change a word of it;
+    - a scan runs docling's VLM pipeline: one model (Granite Docling v2,
+      500M) replaces the whole layout + OCR + TableFormer stack and reads
+      every page.
+
+    `figure_model` has no default: the caller names a docling preset id or a
+    vision model served by a local Ollama; see the comment above
+    `_OLLAMA_PREFIX` for the measured accuracy of the alternatives.
 
     PDF only. The VLM pipeline works from page images, and docling's DOCX
     / PPTX / HTML backends are not paginated, so those formats run the
@@ -48,7 +48,7 @@ import sys
 import urllib.error
 import urllib.request
 from io import BytesIO
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from ..errors import ExtractionError, FigureModelRequired, OllamaUnavailableError
 from ..pdf_probe import has_text_layer
@@ -174,7 +174,7 @@ def _extract_sync(
         )
 
     input_format = fmt_map[fmt]
-    use_vlm = mode == "accurate" and fmt == "pdf"
+    describe_figures = mode == "accurate" and fmt == "pdf"
     if mode == "accurate" and fmt != "pdf":
         logger.info(
             "mode='accurate' has no effect on %s: docling's %s backend is not "
@@ -184,9 +184,20 @@ def _extract_sync(
             fmt,
         )
 
-    if use_vlm:
-        # An Ollama-served figure model runs outside this process, so the
-        # local inference stack is only needed for the page-reading model.
+    if describe_figures and has_text_layer(data):
+        logger.info("pdf text layer present: text from the file, figures described")
+        if not figure_model.startswith(_OLLAMA_PREFIX):
+            _require_vlm_extra()
+        converter = DocumentConverter(
+            allowed_formats=[input_format],
+            format_options={
+                input_format: PdfFormatOption(
+                    pipeline_options=_text_layer_options(figure_model=figure_model)
+                )
+            },
+        )
+    elif describe_figures:
+        logger.info("pdf text layer absent: a vision model reads every page")
         _require_vlm_extra()
         from docling.pipeline.vlm_pipeline import VlmPipeline
 
@@ -195,7 +206,7 @@ def _extract_sync(
             format_options={
                 input_format: PdfFormatOption(
                     pipeline_cls=VlmPipeline,
-                    pipeline_options=_accurate_options(data, figure_model=figure_model),
+                    pipeline_options=_scan_options(figure_model=figure_model),
                 )
             },
         )
@@ -226,7 +237,7 @@ def _extract_sync(
             },
         ) from exc
 
-    if use_vlm:
+    if describe_figures:
         marked = _mark_figure_descriptions(result.document)
         logger.info("marked %d model-written figure description(s)", marked)
 
@@ -237,7 +248,7 @@ def _extract_sync(
     # has already marked above. The two are mutually exclusive — docling-core
     # skips the legacy branch whenever `item.meta` is set — so nothing is
     # marked twice.
-    md = result.document.export_to_markdown(mark_annotations=use_vlm)
+    md = result.document.export_to_markdown(mark_annotations=describe_figures)
     if not _has_text(md):
         raise ExtractionError(
             _empty_message(fmt=fmt, mode=mode, ocr=ocr),
@@ -455,8 +466,35 @@ def _check_ollama_model(model: str) -> None:
         )
 
 
-def _accurate_options(data: bytes, *, figure_model: str) -> VlmPipelineOptions:
-    """VLM pipeline with figure descriptions, tuned to this document."""
+def _figure_settings(figure_model: str) -> dict[str, Any]:
+    """The pipeline settings that turn figure descriptions on, for either pipeline."""
+    return {
+        "do_picture_description": True,
+        "picture_description_options": _picture_description_options(figure_model),
+        # docling refuses to call an API-backed description model without
+        # this, and it treats a localhost Ollama as a remote service like any
+        # other. Set only for that path: an in-process preset needs no
+        # network, and turning it on unconditionally would quietly widen what
+        # the whole pipeline is allowed to do.
+        "enable_remote_services": figure_model.startswith(_OLLAMA_PREFIX),
+        # Fills each picture's own image; the description model falls back to
+        # cropping the page image when it is absent.
+        "generate_picture_images": True,
+    }
+
+
+def _text_layer_options(*, figure_model: str) -> ThreadedPdfPipelineOptions:
+    """The standard pipeline of fast mode, plus figure descriptions.
+
+    OCR stays on, as in fast mode: a PDF with a text layer can still hold a
+    scanned page, and without OCR that page would be lost without a word.
+    """
+    options = _fast_options(ocr=True)
+    return type(options)(**{**dict(options), **_figure_settings(figure_model)})
+
+
+def _scan_options(*, figure_model: str) -> VlmPipelineOptions:
+    """The VLM pipeline, which reads every page image, plus figure descriptions."""
     from docling.datamodel.pipeline_options import (
         VlmConvertOptions,
         VlmPipelineOptions,
@@ -470,32 +508,12 @@ def _accurate_options(data: bytes, *, figure_model: str) -> VlmPipelineOptions:
     engine = AutoInlineVlmEngineOptions()
     logger.info("vlm engine selected: %s", engine.engine_type)
 
-    trust_text_layer = has_text_layer(data)
-    logger.info(
-        "pdf text layer: %s -> force_backend_text=%s",
-        "present" if trust_text_layer else "absent",
-        trust_text_layer,
-    )
-
     return VlmPipelineOptions(
         vlm_options=VlmConvertOptions.from_preset(
-            _VLM_CONVERT_PRESET,
-            engine_options=engine,
-            force_backend_text=trust_text_layer,
+            _VLM_CONVERT_PRESET, engine_options=engine
         ),
-        do_picture_description=True,
-        picture_description_options=_picture_description_options(figure_model),
-        # docling refuses to call an API-backed description model without
-        # this, and it treats a localhost Ollama as a remote service like any
-        # other. Set only for that path: an in-process preset needs no
-        # network, and turning it on unconditionally would quietly widen what
-        # the whole pipeline is allowed to do.
-        enable_remote_services=figure_model.startswith(_OLLAMA_PREFIX),
-        # Fills each picture's own image; the description model falls back to
-        # cropping the page image when it is absent.
-        generate_picture_images=True,
         generate_page_images=True,
-        force_backend_text=trust_text_layer,
+        **_figure_settings(figure_model),
     )
 
 

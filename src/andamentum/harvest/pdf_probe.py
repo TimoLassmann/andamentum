@@ -1,13 +1,10 @@
 """Deterministic check for whether a PDF carries a usable text layer.
 
-``mode="accurate"`` routes PDFs through docling's VLM pipeline. When the PDF
-already has a text layer, the correct setting is ``force_backend_text=True``:
-normal text regions come from deterministic extraction and only figures and
-tables go through the model. A small vision-language model reading body text token
-by token will occasionally invent a word, and in a paper nobody would notice.
-
-When the PDF is a scan there is no text layer to trust, so the model has to
-read the page itself. This module decides which of the two a document is.
+``mode="accurate"`` copies the text of a PDF that has a text layer from the
+file, and lets a vision model read the pages of a scan. A small vision-language
+model reading body text token by token will occasionally invent a word, and in
+a paper nobody would notice, so it is used only where there is no text to copy.
+This module decides which of the two a document is.
 
 The probe uses pypdfium2 — docling's own PDF backend — so it costs a few
 milliseconds and does not import docling (or torch) to answer the question.

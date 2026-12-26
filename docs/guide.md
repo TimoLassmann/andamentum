@@ -64,7 +64,7 @@ The full rules are in [interface.md](./interface.md).
 
 ### harvest: any file to markdown
 
-Reads PDF, HTML, Word, PowerPoint, markdown and plain text, and finds the kind itself. No model in the default `fast` mode. `--mode accurate` (PDF only) also describes the figures; it needs the `vlm` extra and a vision model.
+Reads PDF, HTML, Word, PowerPoint, markdown and plain text, and finds the kind itself. No model in the default `fast` mode. `--mode accurate` (PDF only) also describes the figures with a vision model. Text that is in the PDF is copied as it is; a scan is read page by page by a second vision model, which needs the `vlm` extra.
 
 ```bash
 andamentum-harvest paper.pdf -o paper.md
