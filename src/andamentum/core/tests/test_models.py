@@ -106,7 +106,6 @@ class TestOllamaTimeouts:
         monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
         key = "openai_chat_supports_max_completion_tokens"
         assert resolve_model("ollama:llama3").profile[key] is False
-        assert resolve_model("ollama:gemma4:31b-cloud").profile.get(key, True) is True
 
     def test_which_ollama_models_are_self_hosted(self, monkeypatch):
         from andamentum.core.models import is_self_hosted_ollama

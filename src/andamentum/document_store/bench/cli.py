@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_run.add_argument(
         "--driver-model",
-        help="LLM driving the answering arms, e.g. ollama:gemma4:31b-cloud",
+        help="LLM driving the answering arms, e.g. ollama:inkling-2-mini",
     )
     p_run.add_argument(
         "--concurrency",

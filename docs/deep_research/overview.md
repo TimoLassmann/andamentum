@@ -28,7 +28,7 @@ async def main() -> None:
     result = await research(
         "Who wrote the novel Middlemarch?",
         mode="web",
-        model="ollama:gemma4:31b-cloud",
+        model="ollama:inkling-2-mini",
         sources=SourceConfig(browser=True),
     )
     print(result.report_markdown)
@@ -52,7 +52,7 @@ asyncio.run(main())
 
 ```bash
 andamentum-research ask "Who wrote the novel Middlemarch?" --mode web \
-  --model ollama:gemma4:31b-cloud --browser
+  --model ollama:inkling-2-mini --browser
 ```
 
 `--model` is required. `--depth quick|standard|deep` (default `standard`) sets how hard the run searches: standard is 3 rounds per sub-question, 3 queries and 5 pages a round, at most 200 model calls and an hour; quick is 1 round, 2 queries and 3 pages, at most 60 calls and 15 minutes; deep is 5 rounds, 4 queries and 8 pages, a wider page window, at most 500 calls and 2 hours (the quick and deep values are starting points, not measured). The scholarly sources are OpenAlex, Europe PMC and arXiv; `--local-corpus PATH` adds your own documents to them. The other flags: `--store`, `--cache`, `--searxng-url`, `--browser`, `--mailto`, `--tdm-host`, `--json`, `-o DIR`, `--quiet`; every finer setting (each `Budget` field, the source list, Semantic Scholar, the OpenAlex search mode, results per query) is an argument of the Python `research()`. Without `-o` the report goes to stdout and no file is written; with `-o DIR` the folder gets `report.md` (or `report.json`), `log.md` and `log.jsonl`. `andamentum-research mcp --store PATH` serves the engine and its store to an agent over MCP; `cache info` and `cache prune` look at and trim an HTTP cache. Exit codes: 0 clean, 1 finished degraded (result still written), 2 usage error, 3 an input could not be read, 4 the run failed.

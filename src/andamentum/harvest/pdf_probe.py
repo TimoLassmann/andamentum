@@ -3,7 +3,7 @@
 ``mode="accurate"`` routes PDFs through docling's VLM pipeline. When the PDF
 already has a text layer, the correct setting is ``force_backend_text=True``:
 normal text regions come from deterministic extraction and only figures and
-tables go through the model. A 258M-parameter model reading body text token
+tables go through the model. A small vision-language model reading body text token
 by token will occasionally invent a word, and in a paper nobody would notice.
 
 When the PDF is a scan there is no text layer to trust, so the model has to

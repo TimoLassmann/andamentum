@@ -45,7 +45,7 @@ _EPILOG = """\
 examples:
   andamentum-harvest paper.pdf -o paper.md
   andamentum-harvest https://example.org/article -o article.md
-  andamentum-harvest paper.pdf --mode accurate --figure-model ollama:qwen3.8 -o paper.md
+  andamentum-harvest paper.pdf --mode accurate --figure-model ollama:inkling-2-mini -o paper.md
 
 exit status:
   0  success
@@ -106,7 +106,7 @@ def build_parser() -> argparse.ArgumentParser:
             "the vision model that writes the figure descriptions; required "
             "with --mode accurate, ignored by --mode fast. 'ollama:<model>' "
             "uses a vision model your local Ollama already serves, downloading "
-            "nothing, e.g. --figure-model ollama:minicpm-v4.6:1b. The names "
+            "nothing, e.g. --figure-model ollama:inkling-2-mini. The names "
             "smolvlm, granite_vision, qwen and pixtral download that model's "
             "weights and run it on this machine."
         ),

@@ -18,7 +18,7 @@ Example::
 
     critique = await critique_figure(
         "fig.png",
-        model="ollama:qwen3.8",
+        model="ollama:inkling-2-mini",
     )
     if critique.has_issues:
         print(critique.one_line_summary)

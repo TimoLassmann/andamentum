@@ -73,9 +73,9 @@ CLAUDE_ON_BEDROCK: Any = {
 OLLAMA_CONNECT_TIMEOUT = 5.0
 
 # A self-hosted Ollama server obeys the output limit only under the name
-# ``max_tokens`` and ignores ``max_completion_tokens``, the name pydantic-ai
-# sends by default (measured on Ollama 0.40: a limit of 20 gave 1402 tokens
-# under the default name and 20 under ``max_tokens``). With no read timeout, an
+# ``max_tokens`` and ignores ``max_completion_tokens``, the name OpenAI uses
+# (measured on Ollama 0.40: a limit of 20 gave 1402 tokens
+# under that name and 20 under ``max_tokens``). With no read timeout, an
 # ignored limit lets a call that does not stop run without end.
 OLLAMA_SELF_HOSTED: Any = {"openai_chat_supports_max_completion_tokens": False}
 
@@ -125,13 +125,12 @@ def resolve_model(model: str) -> Any:
                 model_name=model_name,
                 provider=OllamaProvider(base_url=base_url),
             )
-        import httpx
-        from openai import AsyncOpenAI
+        from openai import AsyncOpenAI, Timeout
 
         client = AsyncOpenAI(
             base_url=base_url,
             api_key=os.environ.get("OLLAMA_API_KEY") or "api-key-not-set",
-            timeout=httpx.Timeout(None, connect=OLLAMA_CONNECT_TIMEOUT),
+            timeout=Timeout(None, connect=OLLAMA_CONNECT_TIMEOUT),
         )
         return OllamaModel(
             model_name=model_name,
@@ -187,5 +186,5 @@ def resolve_model_from_args(model_arg: str | None) -> str:
     code passes ``model=`` explicitly.
     """
     if not model_arg:
-        raise ValueError("a model is required: pass --model (for example ollama:gemma4:31b)")
+        raise ValueError("a model is required: pass --model (for example ollama:inkling-2-mini)")
     return model_arg

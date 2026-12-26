@@ -150,7 +150,7 @@ def _add_ask(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
     ask.add_argument(
         "--model",
         required=True,
-        help="the language model, a pydantic-ai id (e.g. ollama:gemma4:31b-cloud)",
+        help="the language model, a pydantic-ai id (e.g. ollama:inkling-2-mini)",
     )
     ask.add_argument(
         "-o",

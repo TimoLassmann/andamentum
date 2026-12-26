@@ -80,7 +80,7 @@ async def extract(
 
         ``"ollama:<model>"`` instead reaches a vision model already served
         by a local Ollama, downloading nothing and loading nothing into this
-        process (e.g. ``"ollama:minicpm-v4.6:1b"``). The model must report
+        process (e.g. ``"ollama:inkling-2-mini"``). The model must report
         the ``vision`` capability; ``ollama show <model>`` lists it.
 
         Every option is asked the same question, so changing this compares

@@ -69,7 +69,7 @@ The top of the document. Large serif title, optional subtitle, optional meta cap
 {"kind": "heading",
  "content": "What does metformin do to CV mortality?",
  "subtitle": "A systematic review",
- "meta": {"date": "2026-04-15", "model": "gemma4:26b", "project": "metformin"}}
+ "meta": {"date": "2026-04-15", "model": "inkling-2-mini", "project": "metformin"}}
 ```
 
 - `content` (required): the document title. Rendered as `<h1>`.
@@ -203,7 +203,7 @@ A visually subordinate region for metadata, author bios, colophons, or side note
 {"kind": "aside", "groups": {
     "Investigation": {"Evidence items": "37", "Claims": "2", "Uncertainties": "9"},
     "Confidence": {"Score": "0.88 HIGH", "Posterior P(Y)": "0.047"},
-    "Model": {"LLM": "gemma4:26b", "Embeddings": "embeddinggemma"},
+    "Model": {"LLM": "inkling-2-mini", "Embeddings": "embeddinggemma"},
 }}
 ```
 
@@ -336,7 +336,7 @@ Common document structures using the Report builder.
 from andamentum.typeset import Report
 
 r = Report(style="article")
-r.heading("Research question?", meta={"date": "2026-04-15", "model": "gemma4:26b"})
+r.heading("Research question?", meta={"date": "2026-04-15", "model": "inkling-2-mini"})
 r.callout("The verdict in one sentence.")
 r.items(entries=[
     {"label": "What was studied?", "body": "..."},

@@ -15,8 +15,8 @@ exports cleanly to markdown with `##` headings. Two configurations:
     `ExtractionError` naming the remedy rather than returning a blank page.
 
 ``accurate``
-    Docling's VLM pipeline. One model (granite-docling-258M) replaces the
-    whole layout + OCR + TableFormer stack and emits DocTags, which
+    Docling's VLM pipeline. One model (Granite Docling v2, 500M) replaces the
+    whole layout + OCR + TableFormer stack and emits DocLang, which
     round-trips into a `DoclingDocument` properly rather than being
     reconstructed from markdown. Figures additionally get a written
     description from whichever model `figure_model` names, marked in the
@@ -25,9 +25,9 @@ exports cleanly to markdown with `##` headings. Two configurations:
     a vision model served by a local Ollama; see the comment above
     `_OLLAMA_PREFIX` for the measured accuracy of the alternatives.
 
-    ``force_backend_text`` is decided per document by `pdf_probe`: a PDF
-    with a text layer keeps its deterministic text and sends only figures
-    and tables to the model; a scan is read by the model end to end.
+    ``force_backend_text`` is still decided per document by `pdf_probe` and
+    passed on, but docling 2.156 honours it only for DocTags models: with the
+    DocLang Granite v2 presets it is inert and the model reads every page.
 
     PDF only. The VLM pipeline works from page images, and docling's DOCX
     / PPTX / HTML backends are not paginated, so those formats run the
@@ -65,7 +65,7 @@ ExtractionMode = Literal["fast", "accurate"]
 logger = logging.getLogger("andamentum.harvest")
 
 #: Preset ids from docling's own registries.
-_VLM_CONVERT_PRESET = "granite_docling"
+_VLM_CONVERT_PRESET = "granite_docling_v2_500m"
 
 #: The model that writes the figure descriptions has no default: the caller
 #: names it (``figure_model``; ``--figure-model`` on the command line). Either a docling
@@ -188,11 +188,13 @@ def _extract_sync(
         # An Ollama-served figure model runs outside this process, so the
         # local inference stack is only needed for the page-reading model.
         _require_vlm_extra()
+        from docling.pipeline.vlm_pipeline import VlmPipeline
+
         converter = DocumentConverter(
             allowed_formats=[input_format],
             format_options={
                 input_format: PdfFormatOption(
-                    pipeline_cls=_describing_vlm_pipeline(),
+                    pipeline_cls=VlmPipeline,
                     pipeline_options=_accurate_options(data, figure_model=figure_model),
                 )
             },
@@ -364,7 +366,7 @@ def _picture_description_options(figure_model: str):
         if not served_model:
             raise ValueError(
                 f"figure_model={figure_model!r} names no model after "
-                f"{_OLLAMA_PREFIX!r}. Use e.g. 'ollama:minicpm-v4.6:1b'."
+                f"{_OLLAMA_PREFIX!r}. Use e.g. 'ollama:inkling-2-mini'."
             )
 
     from pydantic import AnyUrl
@@ -388,10 +390,10 @@ def _picture_description_options(figure_model: str):
     options = PictureDescriptionVlmEngineOptions.from_preset(
         figure_model, engine_options=AutoInlineVlmEngineOptions()
     )
-    # The preset's prompt lives on the model spec, not on the options, so it
-    # cannot be passed through `from_preset`. Setting it here is what keeps
-    # every figure model answering the same question.
-    options.model_spec.prompt = _FIGURE_PROMPT
+    # The engine reads `options.prompt`, not the preset's `model_spec.prompt`
+    # (docling 2.156), and `from_preset` takes no prompt. Setting it here is
+    # what keeps every figure model answering the same question.
+    options.prompt = _FIGURE_PROMPT
     return options
 
 
@@ -489,50 +491,12 @@ def _accurate_options(data: bytes, *, figure_model: str) -> VlmPipelineOptions:
         # network, and turning it on unconditionally would quietly widen what
         # the whole pipeline is allowed to do.
         enable_remote_services=figure_model.startswith(_OLLAMA_PREFIX),
-        # The description model reads a crop of each picture, and
-        # `VlmPipeline` only cuts those crops when generate_picture_images is
-        # set (pipeline/vlm_pipeline.py:325). Without it every figure reaches
-        # the model with no image and comes back undescribed.
+        # Fills each picture's own image; the description model falls back to
+        # cropping the page image when it is absent.
         generate_picture_images=True,
         generate_page_images=True,
         force_backend_text=trust_text_layer,
     )
-
-
-def _describing_vlm_pipeline() -> type:
-    """Docling's VLM pipeline, with the figure-description stage put back.
-
-    `BasePipeline.__init__` builds `enrichment_pipe` from
-    `do_picture_description` / `picture_description_options` — and
-    `VlmPipeline.__init__` then overwrites the whole list with `[]` after
-    calling it (docling 2.121.0, `pipeline/vlm_pipeline.py:95`). The model is
-    therefore constructed, loaded, and thrown away: the options are accepted
-    and inert, with no warning. `StandardPdfPipeline` keeps the list instead
-    (`*self.enrichment_pipe`), which is why descriptions work there.
-
-    Restoring the stage is three lines and it is the only reason accurate
-    mode can offer figure descriptions at all. Both names it leans on are
-    docling internals, so this is checked by a live test rather than trusted:
-    if a docling upgrade moves them, `test_vlm_live.py` fails loudly instead
-    of the output quietly losing its figure text.
-    """
-    from docling.pipeline.vlm_pipeline import VlmPipeline
-
-    class DescribingVlmPipeline(VlmPipeline):
-        def __init__(self, pipeline_options):
-            super().__init__(pipeline_options)
-            model = self._get_picture_description_model(
-                artifacts_path=self.artifacts_path
-            )
-            if model is None:
-                raise ExtractionError(
-                    "docling could not build a picture-description model for "
-                    f"{pipeline_options.picture_description_options.kind!r}",
-                    attempted=["docling[accurate]"],
-                )
-            self.enrichment_pipe = [model]
-
-    return DescribingVlmPipeline
 
 
 def _require_vlm_extra() -> None:

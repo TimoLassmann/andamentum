@@ -44,8 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "examples:\n"
-            "  andamentum-vision-critique figure.png --model ollama:qwen3.8\n"
-            "  andamentum-vision-critique figure.png --model ollama:qwen3.8 \\\n"
+            "  andamentum-vision-critique figure.png --model ollama:inkling-2-mini\n"
+            "  andamentum-vision-critique figure.png --model ollama:inkling-2-mini \\\n"
             '      --context "a two-column journal figure" -o critique.json\n'
             f"\n{_EXIT_CODES}"
         ),
