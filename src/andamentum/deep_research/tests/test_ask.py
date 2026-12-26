@@ -7,7 +7,7 @@ import json
 
 import pytest
 from pydantic import BaseModel
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from ..ask import Asker, BudgetExhausted, fence
@@ -58,14 +58,7 @@ async def test_calls_in_flight_never_exceed_the_budgets_concurrency() -> None:
         peak = max(peak, in_flight)
         await asyncio.sleep(0.01)
         in_flight -= 1
-        return ModelResponse(
-            parts=[
-                ToolCallPart(
-                    tool_name=info.output_tools[0].name,
-                    args=json.dumps({"number": 1}),
-                )
-            ]
-        )
+        return ModelResponse(parts=[TextPart(json.dumps({"number": 1}))])
 
     store = ResearchStore.in_memory()
     asker = Asker(

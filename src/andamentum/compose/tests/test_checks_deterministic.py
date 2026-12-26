@@ -4,11 +4,12 @@ from typing import Any
 
 from andamentum.compose.checks.deterministic import (
     errors,
+    failing_names,
     run_deterministic_checks,
     to_fill_items,
 )
 from andamentum.compose.genres import genre_for
-from andamentum.compose.schemas import Brief, Fact, Outline, SectionPlan
+from andamentum.compose.schemas import Brief, CheckResult, Fact, Outline, SectionPlan
 from andamentum.compose.bundle import Section
 
 
@@ -189,30 +190,17 @@ def test_section_words_warning_only():
     assert "section_words" not in names(errors(results))
 
 
-def test_grade_level_ceiling():
-    hard = (
-        "Notwithstanding considerable organisational heterogeneity, the interdisciplinary "
-        "committee's deliberations predominantly necessitated comprehensive "
-        "reconsideration of institutional methodological assumptions. "
-    ) * 3
-    sections = [section(1, "Body", hard)]
-    results = run_deterministic_checks(
-        sections,
-        brief=brief(word_range=(1, 500)),
-        genre=genre_for("email"),
-        outline=None,
-        facts=[],
-    )
-    bad = next(r for r in errors(results) if r.name == "grade_level")
-    assert bad.section_id == "s01"
-
-
-def test_no_grade_check_without_ceiling():
-    results = run_deterministic_checks(
-        [section(1, "Summary", "word " * 40)],
-        brief=brief(),
-        genre=genre_for("memo"),
-        outline=None,
-        facts=[],
-    )
-    assert "grade_level" not in {r.name for r in results}
+def test_advisory_checks_are_not_errors():
+    results = [
+        CheckResult(name="numbers", passed=False, details=["41"]),
+        CheckResult(name="to_fill", passed=False, details=["[TO FILL: x]"]),
+        CheckResult(name="must_include", passed=False, details=["missing: x"]),
+        CheckResult(name="fact_markers", passed=False, details=["y"], section_id="s01"),
+        CheckResult(name="fact_markers", passed=False, details=["z"], section_id="s02"),
+    ]
+    assert [r.name for r in errors(results)] == [
+        "must_include",
+        "fact_markers",
+        "fact_markers",
+    ]
+    assert failing_names(results) == ["must_include", "fact_markers"]  # each name once

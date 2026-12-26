@@ -106,6 +106,13 @@ TOOLS: tuple[Tool, ...] = (
         "some",
     ),
     Tool(
+        "paper",
+        "Write a paper from a project folder (a description, notes and result tables); it is reviewed and revised while a revision makes it better.",
+        "andamentum.paper",
+        "andamentum.paper.write_paper",
+        "yes",
+    ),
+    Tool(
         "llm-judge",
         "Score a text, or compare two texts, against criteria with one model or a panel.",
         "andamentum.llm_judge",
@@ -153,6 +160,13 @@ TOOLS: tuple[Tool, ...] = (
         "andamentum.serve",
         "andamentum.serve.create_app",
         "some",
+    ),
+    Tool(
+        "model-check",
+        "Check in a minute how a model behaves with andamentum: time, requests, tokens, thinking and a known answer.",
+        "andamentum.model_check",
+        "andamentum.model_check.check_model",
+        "yes",
     ),
 )
 

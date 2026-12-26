@@ -45,31 +45,6 @@ def test_no_declined_section_when_the_editor_did_not_run() -> None:
     assert "Left to the author" not in out
 
 
-def test_to_review_result_carries_declined_through() -> None:
-    """The graph collects these; `to_review_result` is where they were lost.
-
-    This is the join the plumbing exists for: a caller can now ask, per
-    finding, whether it was fixed, refused with a reason, or never reached.
-    """
-    from andamentum.whetstone.pipeline.model import DocumentModel, Section
-    from andamentum.whetstone.pipeline.synth import StructuredReview, to_review_result
-
-    model = DocumentModel(
-        source="hello world",
-        sections=[Section(id="s1", title="T", text="hello world", start=0, end=11)],
-    )
-    result = to_review_result(
-        model,
-        [],
-        StructuredReview(synopsis="fine"),
-        [],
-        declined=_declined(3),
-    )
-    assert len(result.declined_findings) == 3
-    assert result.declined_findings[0].why == "needs a restructure, reason 1"
-    assert "Left to the author (3)" in render_markdown(result)
-
-
 def test_the_docx_block_uses_markers_the_word_renderer_understands() -> None:
     """`review_report.py` renders *italic*, and leaves _italic_ as literal
     underscores in the document. Caught in a real run, where the .docx read

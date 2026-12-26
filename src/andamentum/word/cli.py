@@ -230,7 +230,7 @@ def build_parser() -> argparse.ArgumentParser:
     draft.add_argument(
         "--model",
         required=True,
-        help="model id; it drafts, labels the claims and checks the numbers",
+        help="model id; it drafts, reviews, revises, labels the claims and checks the numbers",
     )
     draft.add_argument(
         "--into",

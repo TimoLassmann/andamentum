@@ -1,15 +1,12 @@
 """Deterministic co-detection cross-linking — two probes, one anchor, both kept.
 
-This is the checklist-mode counterpart to :mod:`..consolidate`, and it does the
-opposite thing on purpose.
-
-Review mode consolidates near-duplicates through a stochastic agent call,
+The review merges duplicate findings in code (``review.quotes.merge_in_code``),
 because the author asked for help with a draft and wants one comment instead of
 nine. Checklist mode must not, for two reasons:
 
 1. **The fixed slot structure is the deliverable.** The mode exists so that two
    runs of the same document — or run *n* against run *n+1* of a revision —
-   produce comparable output. An LLM merger makes the finding count move
+   produce comparable output. A merger makes the finding count move
    between runs on an unchanged document, and a count that drifts for reasons
    unrelated to the draft destroys exactly the comparability being bought.
 
@@ -46,45 +43,53 @@ from __future__ import annotations
 
 import logging
 
-from ..model import Span
+from ...schemas import Quote
 from .probes import ProbeFinding
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")
 
 
-# A pair of spans counts as the same passage only when they share at least this
-# fraction of the SHORTER span. Bare interval overlap is too loose: a probe that
+# A pair of quotes counts as the same passage only when they share at least this
+# fraction of the SHORTER quote. Bare interval overlap is too loose: a probe that
 # quotes a whole paragraph would otherwise be recorded against every probe that
 # quoted any sentence inside it, and on a short document that links most of the
 # findings to most of the others (measured: 11 of 16 on a five-paragraph draft).
-# Scoring against the shorter span is what makes the test symmetric — the
+# Scoring against the shorter quote is what makes the test symmetric — the
 # question is "is the small quote essentially inside the big one", not "how much
 # of the big one did the small one cover", which no threshold answers well.
 _SAME_PASSAGE_MIN_SHARE = 0.5
 
 
-def _same_passage(a: Span, b: Span) -> bool:
-    """True when two located spans cover substantially the same text.
+def _same_passage(a: Quote, b: Quote) -> bool:
+    """True when two quotes of the document cover substantially the same text.
 
-    Requires the same section and an intersection of at least
-    ``_SAME_PASSAGE_MIN_SHARE`` of the shorter span. Two spans that merely abut
-    — one ending exactly where the next begins — share nothing and are adjacent
-    sentences, not one passage.
+    Requires an intersection of at least ``_SAME_PASSAGE_MIN_SHARE`` of the
+    shorter quote. Two quotes that merely abut — one ending exactly where the
+    next begins — share nothing and are adjacent sentences, not one passage.
+    A quote of a source never matches (its offsets address another text).
 
     The relation is symmetric, so the two parameters are genuinely positional:
     transposing them cannot change the answer.
     """
-    if a.section_id != b.section_id:
+    if a.source or b.source:
         return False
-    overlap = min(a.end, b.end) - max(a.start, b.start)
+    overlap = min(a.char_end, b.char_end) - max(a.char_start, b.char_start)
     if overlap <= 0:
         return False
-    shorter = min(a.end - a.start, b.end - b.start)
-    # A zero-length span cannot be substantially covered by anything; treat it
+    shorter = min(a.char_end - a.char_start, b.char_end - b.char_start)
+    # A zero-length quote cannot be substantially covered by anything; treat it
     # as no match rather than dividing by zero.
     if shorter <= 0:
         return False
     return overlap / shorter >= _SAME_PASSAGE_MIN_SHARE
+
+
+def _share_a_passage(first: ProbeFinding, second: ProbeFinding) -> bool:
+    return any(
+        _same_passage(a, b)
+        for a in first.document_quotes
+        for b in second.document_quotes
+    )
 
 
 def corroborate(findings: list[ProbeFinding]) -> list[ProbeFinding]:
@@ -95,8 +100,8 @@ def corroborate(findings: list[ProbeFinding]) -> list[ProbeFinding]:
     reordered or dropped — see the module docstring for why that is the whole
     point rather than an omission.
 
-    "The same passage" means: both findings are presence-shaped, and their
-    located spans sit in the same section sharing at least half the shorter span
+    "The same passage" means: both findings are presence-shaped, and a quote of
+    each addresses the document, sharing at least half the shorter quote
     (:func:`_same_passage`). It does NOT mean the two findings make the same
     point — establishing that needs their prose compared, which this mode
     deliberately will not spend a model call on. Absence findings never link:
@@ -117,31 +122,19 @@ def corroborate(findings: list[ProbeFinding]) -> list[ProbeFinding]:
     if len(findings) < 2:
         return list(findings)
 
-    # Findings that reached this stage without a usable anchor cannot
-    # participate. That should not happen — .verify drops presence findings
-    # whose quote will not locate — so it is reported rather than passed over.
-    unanchored = [f for f in findings if f.shape == "presence" and f.span is None]
-    if unanchored:
-        logger.warning(
-            "[corroborate] %d presence finding(s) have no span and cannot be "
-            "corroborated (verification should have located or dropped them): %s",
-            len(unanchored),
-            ", ".join(sorted({f.probe_id for f in unanchored})),
-        )
-
     partners: list[set[str]] = [set() for _ in findings]
     pair_count = 0
 
     for i, first in enumerate(findings):
-        if first.shape != "presence" or first.span is None:
+        if first.shape != "presence":
             continue
         for j in range(i + 1, len(findings)):
             second = findings[j]
-            if second.shape != "presence" or second.span is None:
+            if second.shape != "presence":
                 continue
             if first.probe_id == second.probe_id:
                 continue
-            if not _same_passage(first.span, second.span):
+            if not _share_a_passage(first, second):
                 continue
             partners[i].add(second.probe_id)
             partners[j].add(first.probe_id)
@@ -165,8 +158,7 @@ def corroborate(findings: list[ProbeFinding]) -> list[ProbeFinding]:
 
     if pair_count:
         logger.info(
-            "[corroborate] %d co-detection pair(s) across %d/%d finding(s); "
-            "all kept",
+            "[corroborate] %d co-detection pair(s) across %d/%d finding(s); all kept",
             pair_count,
             linked,
             len(findings),

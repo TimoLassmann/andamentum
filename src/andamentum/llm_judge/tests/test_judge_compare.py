@@ -36,7 +36,7 @@ async def test_judge_compare_fast_runs_both_orders_and_is_position_neutral(monke
     }
 
     async def fake_elicit(
-        output_1, output_2, context, criteria, *, model, order, temperature
+        output_1, output_2, context, criteria, *, model, order, temperature, thinking=None
     ):
         assert temperature == elicit_module.FAST_TEMPERATURE
         return scripted[order]
@@ -76,7 +76,7 @@ async def test_judge_compare_fast_order_flip_sets_needs_review(monkeypatch):
     }
 
     async def fake_elicit(
-        output_1, output_2, context, criteria, *, model, order, temperature
+        output_1, output_2, context, criteria, *, model, order, temperature, thinking=None
     ):
         return scripted[order]
 
@@ -104,7 +104,7 @@ async def test_judge_compare_panel_split_returns_majority_and_needs_review(monke
     }
 
     async def fake_elicit(
-        output_1, output_2, context, criteria, *, model, order, temperature
+        output_1, output_2, context, criteria, *, model, order, temperature, thinking=None
     ):
         assert temperature == elicit_module.PANEL_SAMPLING_TEMPERATURE
         return scripted[(model, order)]
@@ -133,7 +133,7 @@ async def test_judge_compare_panel_order_flip_in_one_judge_flags_panel(monkeypat
     }
 
     async def fake_elicit(
-        output_1, output_2, context, criteria, *, model, order, temperature
+        output_1, output_2, context, criteria, *, model, order, temperature, thinking=None
     ):
         return scripted[(model, order)]
 
@@ -161,7 +161,7 @@ async def test_judge_compare_single_element_list_is_panel_path(monkeypatch):
     }
 
     async def fake_elicit(
-        output_1, output_2, context, criteria, *, model, order, temperature
+        output_1, output_2, context, criteria, *, model, order, temperature, thinking=None
     ):
         assert temperature == elicit_module.PANEL_SAMPLING_TEMPERATURE
         return scripted[(model, order)]
@@ -187,7 +187,7 @@ async def test_judge_compare_panel_confidence_is_min_doubt_is_max(monkeypatch):
     }
 
     async def fake_elicit(
-        output_1, output_2, context, criteria, *, model, order, temperature
+        output_1, output_2, context, criteria, *, model, order, temperature, thinking=None
     ):
         return scripted[(model, order)]
 
@@ -235,7 +235,7 @@ async def test_a_hung_compare_panel_reports_tie_not_the_first_output(monkeypatch
         ("m2", "BA"): _pair("B is better", 90, 5, 5),
     }
 
-    async def fake_elicit(o1, o2, context, criteria, *, model, order, temperature):
+    async def fake_elicit(o1, o2, context, criteria, *, model, order, temperature, thinking=None):
         return scripted[(model, order)]
 
     monkeypatch.setattr(
@@ -264,7 +264,7 @@ async def test_a_hung_compare_panel_is_symmetric_under_swapping_the_outputs(
             (prefers_second, "BA"): _pair("second is better", 90, 5, 5),
         }
 
-        async def fake_elicit(o1, o2, context, criteria, *, model, order, temperature):
+        async def fake_elicit(o1, o2, context, criteria, *, model, order, temperature, thinking=None):
             return scripted[(model, order)]
 
         return AsyncMock(side_effect=fake_elicit)
@@ -284,7 +284,7 @@ async def test_compare_confidence_is_the_mass_on_the_reported_winner(monkeypatch
     'a' and 'b' and would claim high confidence in a verdict that holds almost
     none of the belief."""
 
-    async def fake_elicit(o1, o2, context, criteria, *, model, order, temperature):
+    async def fake_elicit(o1, o2, context, criteria, *, model, order, temperature, thinking=None):
         return _pair("evenly split", 45, 10, 45)
 
     monkeypatch.setattr(
@@ -307,7 +307,7 @@ async def test_judge_compare_fast_exposes_expected_preference(monkeypatch):
     }
 
     async def fake_elicit(
-        output_1, output_2, context, criteria, *, model, order, temperature
+        output_1, output_2, context, criteria, *, model, order, temperature, thinking=None
     ):
         return scripted[order]
 
@@ -337,7 +337,7 @@ async def test_judge_compare_expected_preference_symmetric_under_swap(monkeypatc
     }
 
     async def fake_elicit(
-        output_1, output_2, context, criteria, *, model, order, temperature
+        output_1, output_2, context, criteria, *, model, order, temperature, thinking=None
     ):
         # Depends only on order, not on which text is A — so swapping A/B
         # inputs yields the mirror-image histogram.
@@ -354,7 +354,7 @@ async def test_judge_compare_expected_preference_symmetric_under_swap(monkeypatc
     }
 
     async def fake_elicit_swapped(
-        output_1, output_2, context, criteria, *, model, order, temperature
+        output_1, output_2, context, criteria, *, model, order, temperature, thinking=None
     ):
         return swapped_scripted[order]
 
@@ -379,7 +379,7 @@ async def test_judge_compare_panel_expected_preference_pools_the_judges(monkeypa
     }
 
     async def fake_elicit(
-        output_1, output_2, context, criteria, *, model, order, temperature
+        output_1, output_2, context, criteria, *, model, order, temperature, thinking=None
     ):
         return scripted[(model, order)]
 

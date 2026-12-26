@@ -298,3 +298,50 @@ async def test_elicit_pairwise_rejects_an_unknown_order(runs, monkeypatch):
             order="XY",  # type: ignore[arg-type]  # the runtime guard is the point
             temperature=0.0,
         )
+
+
+# ── the thinking level reaches the call, only for a model that reads it ──
+
+
+async def test_the_thinking_level_reaches_a_model_that_reads_it(monkeypatch):
+    seen: list[dict] = []
+
+    async def fake_run(self, prompt, *, model_settings=None, **kwargs):
+        seen.append(dict(model_settings or {}))
+        return _Result(_good_dist())
+
+    monkeypatch.setattr("pydantic_ai.Agent.run", fake_run)
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    await elicit.elicit_criterion_score(
+        "x", CRITERION, None, model="ollama:apollo", temperature=0.0, thinking="low"
+    )
+    await elicit.elicit_criterion_score(
+        "x", CRITERION, None, model="ollama:apollo", temperature=0.0
+    )
+    limit = {"max_tokens": elicit.MAX_OUTPUT_TOKENS}
+    assert seen[0] == {"temperature": 0.0, "openai_reasoning_effort": "low", **limit}
+    assert seen[1] == {"temperature": 0.0, **limit}
+
+
+async def test_each_judge_call_has_an_output_limit(monkeypatch):
+    """A judge answer that does not end is stopped by the limit, not by the user."""
+    seen: list[dict] = []
+
+    async def fake_run(self, prompt, *, model_settings=None, **kwargs):
+        seen.append(dict(model_settings or {}))
+        return _Result(_good_dist())
+
+    monkeypatch.setattr("pydantic_ai.Agent.run", fake_run)
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    await elicit.elicit_criterion_score(
+        "x", CRITERION, None, model="ollama:apollo", temperature=0.0
+    )
+    assert seen[0]["max_tokens"] == 16_000
+
+
+def test_a_self_hosted_ollama_judge_gets_a_server_enforced_schema(monkeypatch):
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    agent = elicit._get_agent(
+        "ollama:apollo", "i", elicit._CriterionDist, prompted=False
+    )
+    assert type(agent.output_type).__name__ == "NativeOutput"

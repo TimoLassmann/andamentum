@@ -91,8 +91,8 @@ external source
         ▼
    ┌─────────────┐        ┌──────────┐
    │ whetstone   │        │proofread │
-   │ criterion-  │        │  style + │
-   │ cascade     │        │readability│
+   │ whole-      │        │  style + │
+   │ document    │        │readability│
    │ review      │        └──────────┘
    └─────────────┘
         │
@@ -126,7 +126,8 @@ machine-checkable via grep and are enforced by code review.
   `deep_research` for HTML/PDF output.
 - **`whetstone`** depends on `core`, `typeset`, `chunker`, `harvest`,
   `references` (its only citation reader — the review's citation
-  summary, the default reference check and `revise --until-clean citations`), and (opt-in only) `deep_research`. MUST NOT depend on
+  summary, the default reference check and `revise --until-clean citations`), `llm_judge` (the gate of `revise`), and (opt-in only)
+  `deep_research` and `vision_critique`. MUST NOT depend on
   `document_store`.
 - **`references`** depends on `pydantic`, `httpx`, `rapidfuzz` and —
   for its two model calls only — `core`. It imports no other
@@ -158,9 +159,9 @@ src/andamentum/
 ├── document_store/   — one SQLite file of documents; hybrid search, search agent
 ├── deep_research/    — the research loop (plan → queries → search → choose → read → reflect → write) over web and scholarly sources
 ├── typeset/          — typesetting system (HTML + PDF output)
-├── compose/          — a task in, a finished document out (brief → evidence → draft → checks → revise); `compose/bundle/` is the model-free folder-bundle layer → .docx / .md / .html / .txt
+├── compose/          — a task in, a finished document out (brief → evidence → outline → draft → one revise loop); `compose/bundle/` is the model-free folder-bundle layer → .docx / .md / .html / .txt
 ├── figures/          — publication-quality figure rendering
-├── whetstone/        — document review over user drafts (criterion cascade, panel, checklist, revise)
+├── whetstone/        — document review over user drafts (whole-document review, panel, checklist, revise)
 ├── references/       — reference checking in any citation style, with a Crossref lookup
 ├── proofread/        — deterministic readability + style checking
 └── vision_critique/  — bounded LLM critique of rendered figures

@@ -11,11 +11,12 @@ this module sequences them around a ``.docx`` instead of a bundle folder:
    after drafting, through the cite loop (``cite.py``);
 3. an outline, then one draft per target section; every sentence is analysed
    (``claims``): what it rests on, which numbers bind to result files;
-4. a build writes the sections into a copy of the base document as tracked
-   changes (``assemble``), then the harness ``check`` runs on it; an error in
-   a drafted paragraph sends that section to the compose reviser and the
-   document is rebuilt, up to ``max_rounds`` times;
-5. what is left becomes anchored comments signed "andamentum compose", the
+4. the drafted bodies are joined under their headings and go through the one
+   revise loop (``whetstone.revise_document``), at most ``max_rounds`` revisions;
+   the result is split back and analysed once more; the cite loop follows;
+5. a build writes the sections into a copy of the base document as tracked
+   changes (``assemble``) and the harness ``check`` runs on it once;
+6. what is left becomes anchored comments signed "andamentum compose", the
    statement on the use of AI is added, the file is stamped and written to
    ``out``, the claims ledger is saved and a report says what happened.
 
@@ -29,7 +30,7 @@ import re
 import zipfile
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import docx
@@ -41,7 +42,9 @@ from andamentum.compose.brief import compile_brief
 from andamentum.compose.evidence import (
     extract_facts,
     ingest_sources,
+    is_tabular,
     stored_source_path,
+    table_facts,
 )
 from andamentum.compose.genres import Genre, genre_for
 from andamentum.compose.log import ActionLog
@@ -53,7 +56,6 @@ from andamentum.compose.research import (
     research_facts,
     research_sources,
 )
-from andamentum.compose.revise import revise_section
 from andamentum.compose.schemas import (
     Brief,
     Fact,
@@ -61,11 +63,26 @@ from andamentum.compose.schemas import (
     Roles,
     SectionPlan,
     Source,
-    WorkItem,
+)
+from andamentum.compose.bundle import Section
+from andamentum.compose.improve import (
+    RULES,
+    headings_check,
+    join_sections,
+    loop_sources,
+    markers_check,
+    split_sections,
 )
 from andamentum.compose.steps import first_sentences
 from andamentum.compose.write import draft_section
-from andamentum.whetstone import stamp_provenance
+from andamentum.whetstone import (
+    Finding,
+    ReviewedDocument,
+    RevisionSpec,
+    reviewer_profile,
+    revise_document,
+    stamp_provenance,
+)
 
 from ..errors import WordUsageError
 from ..project import project_dir, write_copy
@@ -105,6 +122,14 @@ from .claims import (
 from .disclosure import HEADING as AI_HEADING
 from .disclosure import ai_use_statement
 from .cite import CiteTools, Rewrite, cite_sentences
+from .loop import (
+    RoundNote,
+    check_findings,
+    lost_markers_check,
+    round_notes,
+    typed_citations_check,
+    typed_findings,
+)
 from .works import ResearchRun
 
 DEFAULT_MAX_ROUNDS = 2
@@ -126,13 +151,6 @@ class DraftUsageError(WordUsageError, ValueError):
     """A bad invocation (missing file, impossible combination): exit code 2."""
 
 
-class RoundNote(BaseModel):
-    round: int
-    errors: int
-    warnings: int
-    revised: list[str]
-
-
 class DraftResult(BaseModel):
     output: Path
     report: Path
@@ -140,6 +158,10 @@ class DraftResult(BaseModel):
     ledger: Path
     sections: list[str]
     rounds: list[RoundNote]
+    stop: str
+    """Why the revise loop stopped: ``condition_met``, ``rounds_done``, ``no_gain``, ``cap_reached``,
+    ``unresolvable``, or ``not_run`` when ``max_rounds`` was 0."""
+    stop_reason: str
     citations: int
     works: list[str]
     numbers_bound: int
@@ -354,14 +376,24 @@ async def _gather_evidence(
     evidence = _Evidence(sources=list(ingested), facts=[], infos=infos)
     for source in evidence.sources:
         run.progress(f"Evidence: reading {source.title}")
-        found_facts = await extract_facts(
-            source,
-            text_of[source.id],
-            brief=brief,
-            first_number=len(evidence.facts) + 1,
-            model=run.roles.drafter,
-            log=run.log,
-        )
+        if is_tabular(source.path):
+            table = table_facts(
+                source,
+                text_of[source.id],
+                first_number=len(evidence.facts) + 1,
+                log=run.log,
+            )
+            found_facts = table.facts
+            evidence.notes += table.notes
+        else:
+            found_facts, _cut = await extract_facts(
+                source,
+                text_of[source.id],
+                brief=brief,
+                first_number=len(evidence.facts) + 1,
+                model=run.roles.drafter,
+                log=run.log,
+            )
         if evidence.infos[source.id].work is not None:
             # The drafter sees only the statement: say whose finding it is, or a
             # published result gets written up as the author's own.
@@ -585,8 +617,7 @@ async def _cite(
 # ----------------------------------------------------------- check & repair
 
 
-async def _check(run: _Run, docx_path: Path, *, round_no: int) -> CheckReport:
-    folder = run.work / f"round-{round_no}"
+async def _check(run: _Run, docx_path: Path, *, folder: Path) -> CheckReport:
     params = CheckParams(
         file=docx_path,
         results=run.results,
@@ -601,26 +632,6 @@ async def _check(run: _Run, docx_path: Path, *, round_no: int) -> CheckReport:
     return done.report
 
 
-def _work_items(
-    report: CheckReport, owner: dict[str, str]
-) -> dict[str, list[WorkItem]]:
-    """Check errors inside drafted paragraphs, as reviser work items by section."""
-    items: dict[str, list[WorkItem]] = {}
-    for diagnostic in report.diagnostics:
-        key = owner.get(diagnostic.paragraph_id or "")
-        if diagnostic.severity != "error" or key is None:
-            continue
-        reason = diagnostic.message
-        if diagnostic.evidence:
-            reason += f" ({diagnostic.evidence[0]})"
-        items.setdefault(key, []).append(
-            WorkItem(
-                level="section", section_id=key, reason=reason, source=diagnostic.check
-            )
-        )
-    return items
-
-
 def typed_citation_errors(sections: list[SectionDraft]) -> list[str]:
     """One line per citation-shaped string the drafter typed, by section."""
     return [
@@ -631,25 +642,6 @@ def typed_citation_errors(sections: list[SectionDraft]) -> list[str]:
     ]
 
 
-def _typed_work_items(sections: list[SectionDraft]) -> dict[str, list[WorkItem]]:
-    """Typed citations as reviser work items by section."""
-    items: dict[str, list[WorkItem]] = {}
-    for section in sections:
-        for typed in section.analysis.typed:
-            items.setdefault(section.key, []).append(
-                WorkItem(
-                    level="section",
-                    section_id=section.key,
-                    reason=f"the text types the citation {typed.text!r}; works are "
-                    "cited only with a [[fN]] marker on a fact, never written out. "
-                    "Remove the typed citation and keep the claim only if a fact "
-                    "supports it",
-                    source="typed_citation",
-                )
-            )
-    return items
-
-
 async def _build_and_check(
     run: _Run,
     *,
@@ -658,24 +650,32 @@ async def _build_and_check(
     styles: Styles,
     evidence: _Evidence,
     document_notes: list[str],
-    round_no: int,
+    folder: Path,
 ) -> tuple[BuiltRound, CheckReport]:
     built = build_round(
         base=base,
-        round_dir=run.work / f"round-{round_no}",
+        round_dir=folder,
         sections=sections,
         styles=styles,
         facts={f.id: f for f in evidence.facts},
         infos=evidence.infos,
         document_notes=document_notes,
-        reason=f"write: round {round_no}",
+        reason=f"write: {folder.name}",
         rewrites=evidence.rewrites,
     )
-    run.progress(f"Check: round {round_no}")
-    return built, await _check(run, built.docx, round_no=round_no)
+    run.progress(f"Check: {folder.name}")
+    return built, await _check(run, built.docx, folder=folder)
 
 
-async def _repair(
+class _Improved(BaseModel):
+    """What the revise loop did, for the report."""
+
+    rounds: list[RoundNote]
+    stop: str
+    stop_reason: str
+
+
+async def _improve(
     run: _Run,
     *,
     base: Path,
@@ -686,75 +686,107 @@ async def _repair(
     genre: Genre,
     max_rounds: int,
     document_notes: list[str],
-) -> tuple[BuiltRound, CheckReport, list[RoundNote]]:
-    """Build, check; revise the sections with errors and rebuild, at most *max_rounds* times."""
-    built, report = await _build_and_check(
-        run,
-        base=base,
-        sections=sections,
-        styles=styles,
-        evidence=evidence,
-        document_notes=document_notes,
-        round_no=0,
+) -> _Improved:
+    """Join the drafted bodies, run the one revise loop, split the kept text back.
+
+    The loop reads only the drafted text. The existing document (``--into``), the
+    result files and the other sources are its sources, which it never revises.
+    Each round's review also gets the harness check's errors on a built copy
+    and the typed citations. A revision may not add a typed citation or drop a
+    marker (counters of the gate). With ``max_rounds`` 0 nothing is revised.
+    After the loop the changed sections are analysed once more.
+    """
+    if max_rounds == 0:
+        return _Improved(rounds=[], stop="not_run", stop_reason="max_rounds is 0")
+    title = brief.title
+    parts = [
+        Section(
+            id=s.key, title=s.title, order=i, revision=1, status="drafted", body=s.body
+        )
+        for i, s in enumerate(sections)
+    ]
+    text = join_sections(title, parts)
+    text_sources = loop_sources(
+        run.work, brief=brief, genre=genre, facts=evidence.facts, sources=evidence.sources
     )
-    rounds = [_round_note(0, report, [], typed=len(typed_citation_errors(sections)))]
-    by_key = {s.key: s for s in sections}
-    for round_no in range(1, max_rounds + 1):
-        work = _work_items(report, built.owner)
-        for key, typed in _typed_work_items(sections).items():
-            work.setdefault(key, []).extend(typed)
-        if not work:
-            break
-        revised: list[str] = []
-        for key, items in work.items():
-            section = by_key[key]
-            run.progress(f"Revise: {section.title}")
-            body = await revise_section(
-                section.body,
-                items,
-                plan=section.plan,
-                brief=brief,
-                genre=genre,
-                facts=evidence.facts,
-                model=run.roles.drafter,
-                log=run.log,
+    probed: dict[str, list[Finding]] = {}
+
+    async def probe(current: str) -> list[Finding]:
+        """Findings of the harness check on a built copy of *current* (errors only)."""
+        if current in probed:
+            return probed[current]
+        split = split_sections(current, title=title, sections=parts)
+        if split.problems:  # the headings counter refuses it; nothing to build
+            return []
+        trial = [
+            replace(s, body=split.bodies[s.key])
+            if split.bodies[s.key].strip() != s.body.strip()
+            else s
+            for s in sections
+        ]
+        taken = set(run.taken)
+        try:
+            for before, after in zip(sections, trial):
+                if after is not before:
+                    await _refresh(run, after, evidence)
+            built, report = await _build_and_check(
+                run,
+                base=base,
+                sections=trial,
+                styles=styles,
+                evidence=evidence,
+                document_notes=document_notes,
+                folder=run.work / f"loop-{len(probed)}",
             )
-            run.step(
-                "revise", role="drafter", model=run.roles.drafter, detail=section.title
+        finally:
+            run.taken = taken
+        found = check_findings(report, built.owner) + typed_findings(trial)
+        probed[current] = found
+        return found
+
+    document = ReviewedDocument.from_markdown(text)
+    try:
+        result = await revise_document(
+            document,
+            model=run.roles.critic,
+            sources=text_sources,
+            spec=RevisionSpec(check="structure", max_rounds=max_rounds),
+            reviewer=reviewer_profile(genre.reviewer) if genre.reviewer else None,
+            document_type=genre.whetstone_document_type,
+            confirm_own_draft=True,  # the text was written from sources already admitted
+            instructions=RULES,
+            judge_model=run.roles.judge,
+            extra_findings=probe,
+            extra_checks=[
+                headings_check(title, parts),
+                markers_check(evidence.facts),
+                typed_citations_check(),
+                lost_markers_check(text),
+            ],
+            out=run.work / "reviews",
+            progress=run.progress,
+        )
+    finally:
+        document.cleanup()
+    run.step("review", role="critic", model=run.roles.critic, detail=f"{len(result.rounds)}")
+    if result.text != result.first_text:
+        first = split_sections(result.first_text, title=title, sections=parts)
+        last = split_sections(result.text, title=title, sections=parts)
+        if last.problems:  # the counter should have refused it
+            raise ValueError(
+                "the final text does not split into the drafted sections: "
+                + "; ".join(last.problems)
             )
-            if body.strip() == section.body.strip():
+        for section in sections:
+            new = last.bodies[section.key]
+            if new == first.bodies.get(section.key, ""):
                 continue
-            section.body = body
+            section.body = new
             await _refresh(run, section, evidence)
-            revised.append(section.title)
-        if not revised:
-            break
-        built, report = await _build_and_check(
-            run,
-            base=base,
-            sections=sections,
-            styles=styles,
-            evidence=evidence,
-            document_notes=document_notes,
-            round_no=round_no,
-        )
-        rounds.append(
-            _round_note(
-                round_no, report, revised, typed=len(typed_citation_errors(sections))
+            run.step(
+                "revise", role="critic", model=run.roles.critic, detail=section.title
             )
-        )
-    return built, report, rounds
-
-
-def _round_note(
-    round_no: int, report: CheckReport, revised: list[str], *, typed: int
-) -> RoundNote:
-    return RoundNote(
-        round=round_no,
-        errors=report.counts.get("error", 0) + typed,
-        warnings=report.counts.get("warning", 0),
-        revised=revised,
-    )
+    return _Improved(rounds=round_notes(result), stop=result.stop, stop_reason=result.reason)
 
 
 # ------------------------------------------------------------------ finish
@@ -815,13 +847,20 @@ def _report_markdown(result: DraftResult, *, task: str) -> str:
         f"warnings: {result.counts.get('warning', 0)}",
         f"- exit code: {result.exit_code}",
         "",
-        "## Rounds",
+        "## Revise loop",
         "",
+        f"- stop: {result.stop} ({result.stop_reason})",
     ]
     for note in result.rounds:
-        revised = f"; revised {', '.join(note.revised)}" if note.revised else ""
+        gate = (
+            f"gate {note.gate}{': ' + note.gate_detail if note.gate_detail else ''}"
+            f"{' (kept)' if note.kept else ''}"
+            if note.gate
+            else "no revision"
+        )
         lines.append(
-            f"- round {note.round}: {note.errors} error(s), {note.warnings} warning(s){revised}"
+            f"- round {note.round}: {note.findings} finding(s), "
+            f"{note.blocking} blocking; {gate}"
         )
     lines += ["", "## Open check errors", ""]
     lines += [f"- {e}" for e in result.open_errors] or ["- none"]
@@ -844,7 +883,7 @@ async def _finish(
     *,
     built: BuiltRound,
     report: CheckReport,
-    rounds: list[RoundNote],
+    improved: _Improved,
     sections: list[SectionDraft],
     evidence: _Evidence,
     styles: Styles,
@@ -937,7 +976,9 @@ async def _finish(
         project=run.store.path,
         ledger=run.store.path / "claims.yaml",
         sections=[s.title for s in sections],
-        rounds=rounds,
+        rounds=improved.rounds,
+        stop=improved.stop,
+        stop_reason=improved.stop_reason,
         citations=built.citations,
         works=built.works,
         numbers_bound=len(built.bindings),
@@ -983,8 +1024,8 @@ async def draft_document(
     """Draft *task* into the new ``.docx`` *out* (a copy of *into* when given).
 
     *roles* names the model for each job (the drafter writes, the judge labels
-    claims and runs the numbers check; the critic and reader roles are part of
-    the compose roles and unused here). *research* runs
+    claims and runs the numbers check; the critic reviews and revises in the
+    revise loop). *research* runs
     ``deep_research`` once in the genre's mode over ``<project>/research.db``; *project* is the folder that keeps the ledger and logs (default ``state/`` beside *out*)
     and adds each verified work that has a finding (its quotes are checked
     passages) as a source; without it nothing is searched. *cite* runs the cite
@@ -1092,12 +1133,10 @@ async def draft_document(
         placements=placements,
         view=base_view if into_path else None,
     )
-    if cite is not None and genre_pack.cites:
-        await _cite(run, cite, drafts=drafts, evidence=evidence)
     document_notes = [
         f"Not cited, could not be verified: {line}" for line in evidence.unverified
     ]
-    built, report, rounds = await _repair(
+    improved = await _improve(
         run,
         base=base,
         sections=drafts,
@@ -1108,11 +1147,22 @@ async def draft_document(
         max_rounds=max_rounds,
         document_notes=document_notes,
     )
+    if cite is not None and genre_pack.cites:  # after the loop: no later rewrite
+        await _cite(run, cite, drafts=drafts, evidence=evidence)  # moves its sentences
+    built, report = await _build_and_check(
+        run,
+        base=base,
+        sections=drafts,
+        styles=styles,
+        evidence=evidence,
+        document_notes=document_notes,
+        folder=run.work / "final",
+    )
     return await _finish(
         run,
         built=built,
         report=report,
-        rounds=rounds,
+        improved=improved,
         sections=drafts,
         evidence=evidence,
         styles=styles,
@@ -1135,7 +1185,6 @@ __all__ = [
     "DEFAULT_MAX_ROUNDS",
     "DraftResult",
     "DraftUsageError",
-    "RoundNote",
     "draft_document",
     "write_base_document",
 ]

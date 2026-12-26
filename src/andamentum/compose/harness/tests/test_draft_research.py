@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from pydantic import BaseModel
 
 from andamentum.compose.evidence import RawFacts
 from andamentum.compose.genres import Genre
@@ -18,6 +19,7 @@ from andamentum.compose.harness.draft import CitableWork, draft_document
 from andamentum.compose.harness.draft.search import research_literature
 from andamentum.compose.harness.draft.works import ResearchFinding
 from andamentum.compose.research import ResearchSetup
+from andamentum.compose.schemas import Outline
 from andamentum.compose.write import SectionBody
 from andamentum.deep_research import SourceConfig
 from andamentum.references import ReferenceHttp
@@ -63,13 +65,26 @@ def _run_with(finding: ResearchFinding, calls: list[tuple[str, Genre, Path]]):
     return run
 
 
+def _with_facts(outline: BaseModel, title: str, fact_ids: list[str]) -> Outline:
+    """*outline* with the facts of the section *title* replaced."""
+    assert isinstance(outline, Outline)
+    return Outline(
+        sections=[
+            s.model_copy(update={"fact_ids": fact_ids}) if s.title == title else s
+            for s in outline.sections
+        ]
+    )
+
+
 def _script():  # noqa: ANN202
-    """The SaltLog script with the Introduction citing the research fact f3."""
+    """The SaltLog script with the Introduction planned on, and citing, the research fact f4."""
     handlers = default_script()
+    outlined = handlers[Outline]
+    handlers[Outline] = lambda m: _with_facts(outlined(m), "Introduction", ["f4"])
     drafted = handlers[SectionBody]
     handlers[SectionBody] = lambda m: (
         SectionBody(
-            body="Structured logging of reading sessions improves delivery fidelity [[f3]]."
+            body="Structured logging of reading sessions improves delivery fidelity [[f4]]."
         )
         if "SECTION: Introduction" in m
         else drafted(m)
@@ -100,13 +115,14 @@ async def test_a_verified_research_work_is_cited_from_its_finding(
     (task, genre, database) = calls[0]
     assert task == TASK and genre.name == "article"
     assert database == tmp_path / "state" / "research.db"
-    # [[f3]] is the research fact (after the notes and the scores file)
+    # [[f4]] is the research fact (after the notes fact and the two rows of the scores file)
     text = open_docx(tmp_path / "paper.docx").text()
     assert "(Okafor 2020)" in text
     assert result.citations == 1
     assert result.works == ["doi:10.5555/saltlog.2020.1"]
-    # the findings were not sent through the extraction model
-    assert script.count(RawFacts) == 2
+    # only the notes went through the extraction model: the scores file is read in
+    # code and the findings are not extracted
+    assert script.count(RawFacts) == 1
     drafts = [m for t, m in script.calls if t is SectionBody]
     assert any("Another published work (Structured session logs" in m for m in drafts)
 

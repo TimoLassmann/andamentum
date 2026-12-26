@@ -420,7 +420,7 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
   </header>
 
   <div class="verdict">
-    Point it at a draft you wrote and it hands back a Word file with a comment on every problem it found, a tracked change fixing what can be fixed by rewriting, and a check of every reference. <strong>Every finding is anchored to a verbatim quote from your document and dropped if that quote is not there</strong> — which is why a comment always sits on the words it is about.
+    Point it at a draft you wrote and it hands back a Word file with a comment on every problem it found, a tracked change fixing what can be fixed by rewriting, and a check of every reference. <strong>Every finding is anchored to a verbatim quote from your document or a source and dropped if that quote is not there</strong> — which is why a comment always sits on the words it is about.
   </div>
 
   <div class="callout tone-danger">
@@ -437,13 +437,12 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 andamentum-whetstone draft.docx --model openai:gpt-5.4-mini \
     --out draft.reviewed.docx</code></pre>
 
-  <p>That one run does five things:</p>
+  <p>That one run does four things:</p>
 
   <ul>
-    <li><strong>Reviews</strong> the draft and writes each problem as a Word comment on the passage it concerns.</li>
+    <li><strong>Reviews</strong> the draft, reading the whole document in every call, and writes each problem as a Word comment on the passage it concerns.</li>
     <li><strong>Rewrites</strong> what a rewrite can fix, as tracked changes you accept or reject.</li>
     <li><strong>Checks the references</strong>: every citation against the reference list, in any citation style, and each entry against Crossref (section 07). The editor answers these problems too.</li>
-    <li><strong>Lists what the draft claims as new</strong>, so you can see what a reader will test you on.</li>
     <li><strong>Suggests a next step</strong> when problems remain: the exact <code>revise</code> command (section 06), which revises and checks again until they are gone.</li>
   </ul>
 
@@ -472,11 +471,11 @@ andamentum-whetstone draft.docx --model openai:gpt-5.4-mini \
   </table>
   </div>
 
-  <p>Two more you will want soon. <code>--reviewer NAME</code> picks who reads it — a claims reviewer and a methods reviewer notice different things, and section 02 lists the seven. <code>--document-type</code> tells it what kind of document this is, which it otherwise spends one model call working out.</p>
+  <p>Four more you will want soon. <code>--reviewer NAME</code> picks who reads it — a claims reviewer and a methods reviewer notice different things, and section 02 lists the seven. <code>--document-type</code> tells it what kind of document this is, which it otherwise spends one model call working out. <code>--source FILE_OR_URL</code> (repeatable) gives the reviewer the files the draft was written from — a results table, notes, a brief — and a finding may quote one of them. <code>--depth quick|standard|deep</code> sets how hard it looks: <code>quick</code> is one call for all criteria, <code>standard</code> (the default) one call per criterion, and <code>deep</code> adds gap rounds and one call per finding that checks it against the text. <code>--check-novelty</code> additionally lists what the draft claims as new and checks those claims against the literature (section 09).</p>
 
   <div class="callout tone-info">
     <p class="eyebrow">What a run costs</p>
-    <p>A two-page draft is roughly thirty model calls and a minute of wall time on a hosted model. The draft goes only to the model you named. Two other things can leave your machine. The <strong>reference entries</strong> go to Crossref, which is on by default: they describe published works, and the text of the draft is never sent (<code>--offline</code> stops it). The <strong>sentences that claim novelty</strong> go to a web search, which is off by default because those sentences are unpublished (<code>--check-novelty</code> turns it on).</p>
+    <p>A two-page draft at the default depth is about one model call per criterion, plus the editor's calls; <code>--depth quick</code> is cheaper, <code>--depth deep</code> dearer. The draft goes only to the model you named. Two other things can leave your machine. The <strong>reference entries</strong> go to Crossref, which is on by default: they describe published works, and the text of the draft is never sent (<code>--offline</code> stops it). The <strong>sentences that claim novelty</strong> go to a search of the scholarly sources, which is off by default because those sentences are unpublished (<code>--check-novelty</code> turns it on).</p>
   </div>
 
   <h2><span class="n">02</span>Choosing a reviewer</h2>
@@ -542,13 +541,13 @@ andamentum-whetstone draft.docx --brief @journal-guidelines.md \
 
   <p>The rewrites come from <strong>one editor pass at the end</strong>. It runs by default (<code>--no-editor</code> turns it off; naming <code>editor</code> in the list asks for the same pass). The line editor reads every reviewer's findings at once after the last one has finished and writes one set of tracked changes, signed by the line editor. Two findings on one sentence get one rewrite; two that pull in opposite directions are both declined and left to you; and where the reconciliation found the reviewers disagreeing, the editor is told not to settle it. The earlier design ran the editor inside every round, and five reviewers each rewriting the same abstract — each re-editing the last one's insertions — produced tracked changes with no paper underneath.</p>
 
-  <p>The novelty machinery runs once, in the first round. Later reviewers neither list the draft's claims again nor search for them — the claims do not change because another reviewer read the draft — so <code>--check-novelty</code> on a list costs the same as on a single review.</p>
+  <p>The novelty check runs once, with the first reviewer. Later reviewers neither list the draft's claims again nor search for them — the claims do not change because another reviewer read the draft — so <code>--check-novelty</code> on a list costs the same as on a single review.</p>
 
   <p>A run with more than one reviewer ends with a <strong>reconciliation</strong> — not a flag, because being handed four reports to cross-reference by hand is the problem it solves. It groups the findings that make the same point — each such group becomes the one merged comment above — and says where the reviewers disagreed, with both positions, because choosing between them is your call. The report opens with it, then one line per reviewer on how it read the draft, then every finding once. If the reconciliation fails, nothing is merged and the report says a point may appear more than once.</p>
 
   <div class="callout tone-info">
     <p class="eyebrow">Cost</p>
-    <p>Each reviewer is a complete review. Three reviewers on a two-page draft took about three minutes and seventy model calls; one takes about a minute and thirty. The reconciliation adds one call on top, and the editor pass one call per section.</p>
+    <p>Each reviewer is a complete review, so the calls of one review are paid once per reviewer. The reconciliation adds one call on top, and the editor pass one call per section.</p>
   </div>
 
   <p class="table-note">Checklist mode takes one reviewer, not a list. Its output is a coverage table whose rows come from one probe bank, and two banks in one run would give two tables that cannot be compared with each other or with the previous run — which is the property checklist exists for.</p>
@@ -568,13 +567,13 @@ andamentum-whetstone draft.docx --brief @journal-guidelines.md \
       <tr>
         <td><code>review</code> <span class="badge badge--info">default</span></td>
         <td>“Help me improve this draft”</td>
-        <td>Connected findings plus synthesised prose</td>
+        <td>Findings that each quote the document or a source</td>
         <td>Mid-draft, one document</td>
       </tr>
       <tr>
         <td><code>revise</code></td>
         <td>“Revise it until this holds”</td>
-        <td>The last round's review and the revised draft, or the reason it stopped</td>
+        <td>The revised text, or the same draft as tracked changes, and the reason it stopped</td>
         <td>After a review leaves problems an edit can fix — section 06</td>
       </tr>
       <tr>
@@ -632,7 +631,7 @@ andamentum-whetstone draft.docx --brief @journal-guidelines.md \
 
   <h3>What a report contains</h3>
 
-  <p>Ordered by what a reader needs first. The AI-content banner and the provenance line, once — a warning that appears four times stops being read, so on a multi-reviewer run only the topmost report carries it. Then <strong>who reviewed and under what brief</strong>, because a methods reviewer finding nothing wrong with the argument is not a clean bill of health for the argument. Then the summary, the strengths and the weaknesses. Then the findings — must fix, should fix, consider, and within each group in the order they occur in the draft — each with the passage it concerns, what is wrong, one fix, and what the editor did about it: the suggested rewrite, or what is left to you. A finding and its answer are one item: in Word the comment says "Suggested rewrite: the tracked change here" or "Left to you: …", instead of a comment, a tracked change with no reason, and a separate list saying the same thing again. Then what the draft claims as new. Then the <strong>reference check</strong> — how the draft cites, how many citations were read, and what Crossref found — whose problems are among the findings above, signed by the reference checker. Last, when problems remain, the <strong>next step</strong>: the <code>revise</code> command that would revise and check again, written to a new file so it does not overwrite this one. (In the Word report these two follow the summary.)</p>
+  <p>Ordered by what a reader needs first. The AI-content banner and the provenance line, once — a warning that appears four times stops being read, so on a multi-reviewer run only the topmost report carries it. Then <strong>who reviewed and under what brief</strong>, because a methods reviewer finding nothing wrong with the argument is not a clean bill of health for the argument. Then a one-line summary counted by code. Then the findings — must fix, should fix, consider, and within each group in the order they occur in the draft — each with the passage it concerns, what is wrong, one fix, and what the editor did about it: the suggested rewrite, or what is left to you. A finding and its answer are one item: in Word the comment says "Suggested rewrite: the tracked change here" or "Left to you: …", instead of a comment, a tracked change with no reason, and a separate list saying the same thing again. Then, when you asked for it with <code>--check-novelty</code>, what the draft claims as new. Then the <strong>reference check</strong> — how the draft cites, how many citations were read, and what Crossref found — whose problems are among the findings above, signed by the reference checker. Last, when problems remain, the <strong>next step</strong>: the <code>revise</code> command that would revise and check again, written to a new file so it does not overwrite this one. (In the Word report these two follow the summary.)</p>
 
   <p>Last and quiet: one italic line naming the exact criteria, probes, editor criteria and author, each with where it came from, and the package version. It is provenance — worth having when you want to check what ran or compare two reports, and not worth the weight of a heading and a bulleted list at the top of the page.</p>
 
@@ -644,9 +643,9 @@ andamentum-whetstone draft.docx --brief @journal-guidelines.md \
   <table>
     <thead><tr><th>Subcommand</th><th>What it does</th><th>Model</th></tr></thead>
     <tbody>
-      <tr><td><code>review</code></td><td>Criterion cascade. The word is optional when the first argument is a file — it is the default.</td><td><span class="badge badge--warn">required</span></td></tr>
-      <tr><td><code>revise</code></td><td>Review, edit and review again until a condition holds: <code>--until TEXT</code> or <code>--until-clean structure|citations|figures</code>. Section 06.</td><td><span class="badge badge--warn">required</span></td></tr>
-      <tr><td><code>checklist</code></td><td>Probe bank plus coverage table.</td><td><span class="badge badge--warn">required</span></td></tr>
+      <tr><td><code>review</code></td><td>One call per criterion over the whole document, each finding quoting it. The word is optional when the first argument is a file — it is the default.</td><td><span class="badge badge--warn">required</span></td></tr>
+      <tr><td><code>revise</code></td><td>Review, rewrite the whole document and review again until a condition holds: <code>--until TEXT</code> or <code>--until-clean structure|citations|figures</code>. Section 06.</td><td><span class="badge badge--warn">required</span></td></tr>
+      <tr><td><code>checklist</code></td><td>One call per probe over the whole document and its sources, plus a coverage table.</td><td><span class="badge badge--warn">required</span></td></tr>
       <tr><td><code>panel</code></td><td>Multi-expert simulated review. Needs <code>--i-am-the-author</code>.</td><td><span class="badge badge--warn">required</span></td></tr>
       <tr><td><code>reviewers</code></td><td>List the named reviewers, with the fit for a <code>--document-type</code>. Needs no input; <code>--json</code> prints the list as JSON.</td><td><span class="badge badge--success">none</span></td></tr>
       <tr><td><code>verify-provenance</code></td><td>Read-only: report the AI-provenance markers a <code>.docx</code> carries.</td><td><span class="badge badge--success">none</span></td></tr>
@@ -672,7 +671,9 @@ andamentum-proofread draft.md</code></pre>
 
   <h2><span class="n">06</span>Revise — review until it holds</h2>
 
-  <p>Every mode above runs once. <code>revise</code> instead sets a condition and reviews, edits, and re-reviews the same draft until it holds — <strong>twice in a row</strong>, so the next round's ordinary edits cannot have quietly undone it — or the loop stops and says why.</p>
+  <p>Every mode above runs once. <code>revise</code> instead sets a condition and loops: review the draft, stop if the condition holds, otherwise rewrite the whole document in one call, pass the rewrite through a <strong>gate</strong>, and review again. The condition counts the first time it holds. The loop stops and says why when a rewrite is not kept or the revision cap is reached.</p>
+
+  <p><strong>The gate.</strong> Code checks come first and cost nothing: a rewrite may not add a number no source gives, an interval no source line holds, or a <code>[TO FILL]</code> or <code>[CITE]</code> marker, and its length must stay within 50% of the text before. Only then does a judge read both texts, in both orders, with the sources. The rewrite is kept only if the judge prefers it; a tie, or a win in one order only, is not kept. <code>--source FILE_OR_URL</code> (repeatable) gives the reviewer, the rewrite and the judge the files the draft was written from, and <code>--depth quick|standard|deep</code> sets how hard each review looks, as for <code>review</code>.</p>
 
   <pre><code><span class="tok-com"># revise until a model judge agrees the flow is correct</span>
 andamentum-whetstone revise draft.docx --model openai:gpt-5.4-nano \
@@ -691,7 +692,7 @@ andamentum-whetstone revise draft.docx --model openai:gpt-5.4-nano \
     <tbody>
       <tr>
         <td><code>--until TEXT</code></td>
-        <td>A condition in your own words. A separate model call judges it as one criterion, every round — never the pass that wrote the edit.</td>
+        <td>A condition in your own words. It becomes one more criterion of every round's review, and holds when that criterion raises no major or moderate finding.</td>
       </tr>
       <tr>
         <td><code>--until-clean structure</code></td>
@@ -699,7 +700,7 @@ andamentum-whetstone revise draft.docx --model openai:gpt-5.4-nano \
       </tr>
       <tr>
         <td><code>--until-clean citations</code></td>
-        <td>The reference checker of section 07 finds no problem: every citation points to an entry, and every entry is cited. Any citation style. Each round, its problems go to the editor next to the review's own findings, so the loop can fix a wrong citation number, not only report it. No Crossref lookup, because an edit cannot change what Crossref finds. Never whether a citation says what the sentence claims.</td>
+        <td>The reference checker of section 07 finds no problem: every citation points to an entry, and every entry is cited. Any citation style. Each round, its problems go to the rewrite next to the review's own findings, so the loop can fix a wrong citation number, not only report it. No Crossref lookup, because an edit cannot change what Crossref finds. Never whether a citation says what the sentence claims.</td>
       </tr>
       <tr>
         <td><code>--until-clean figures</code></td>
@@ -717,12 +718,12 @@ andamentum-whetstone revise draft.docx --model openai:gpt-5.4-nano \
     <tbody>
       <tr><td><code>--figure LABEL=FILE</code></td><td>One figure to check, e.g. <code>"Figure 1=fig1.png"</code>. Repeat for more than one. Required with <code>--until-clean figures</code>, refused otherwise.</td></tr>
       <tr><td><code>--figure-model MODEL</code></td><td>A multimodal model id, e.g. <code>ollama:qwen3.8</code>. No default. Required with <code>--until-clean figures</code>, refused otherwise.</td></tr>
-      <tr><td><code>--no-references</code>, <code>--offline</code></td><td>As for <code>review</code>. Unless <code>--no-references</code>, the reference check runs once on the revised draft, after the last round. <code>--until-clean citations</code> runs it every round, so it refuses <code>--no-references</code>.</td></tr>
+      <tr><td><code>--no-references</code>, <code>--offline</code></td><td>As for <code>review</code>. Unless <code>--no-references</code>, the reference check runs once on the revised draft, after the last round, and its problems are printed. <code>--until-clean citations</code> runs it every round, so it refuses <code>--no-references</code>.</td></tr>
     </tbody>
   </table>
   </div>
 
-  <p><code>revise</code> takes one reviewer, not a list, and it runs the editor every round, so it has no <code>--no-editor</code> — a round with nothing left to fix is what the loop is trying to confirm, not a step it should quietly skip. In Python the same loop is <code>await revise_document(document, spec=RevisionSpec(check="structure"), model=...)</code>, returning a <code>RevisionResult</code>.</p>
+  <p><code>revise</code> takes one reviewer, not a list, and has no editor: the rewrite replaces it. <code>-o FILE.md</code> writes the revised text, <code>.html</code> the same typeset, and <code>.docx</code> the input with every change as a tracked change (the rewrite and the draft are compared paragraph by paragraph). A Word file cannot carry a new heading, a table that changes shape or a changed heading level: the rewrite is told not to make them (also when the input is markdown but a <code>.docx</code> is among the outputs), and any it makes anyway are printed as "not done", never dropped. Numbers and intervals the code checks still find in the final text are printed as "left for you". In Python the same loop is <code>await revise_document(document, model=..., sources=[...], spec=RevisionSpec(check="structure"))</code>, returning a <code>RevisionResult</code>; <code>out=DIR</code> writes one folder per round.</p>
 
   <h3>How it stops</h3>
 
@@ -732,15 +733,16 @@ andamentum-whetstone revise draft.docx --model openai:gpt-5.4-nano \
   <table>
     <thead><tr><th>Stops with</th><th>Meaning</th></tr></thead>
     <tbody>
-      <tr><td><code>condition_met</code></td><td>The check passed twice running. That round's own edits are discarded — a pass that already meets the condition gets no further unrequested rewrite.</td></tr>
-      <tr><td><code>no_progress</code></td><td>A round with nothing to edit while the condition is still unmet, an edit with no net effect on the text, or the draft alternating between two earlier states.</td></tr>
-      <tr><td><code>cap_reached</code></td><td>Four rounds were done with the condition still unmet. Each round is a full review; the cap is a preset on the command line (<code>RevisionSpec(max_rounds=...)</code> in Python).</td></tr>
-      <tr><td><code>unresolvable</code></td><td>Checked once, before spending a round: for <code>citations</code>, no reference list and no citation notes, or no way to tell how the document cites; for <code>figures</code>, a named figure never mentioned in the text. Zero rounds run.</td></tr>
+      <tr><td><code>condition_met</code></td><td>The condition held for the review of the current text. Nothing more is rewritten.</td></tr>
+      <tr><td><code>rounds_done</code></td><td>Only under the <code>structure</code> check: the revisions were made (four by default) and the last text was reviewed once more. A normal end; the major and moderate findings still open are listed for the authors.</td></tr>
+      <tr><td><code>no_gain</code></td><td>A rewrite was not kept: a code check refused it (a count went up, the length left its range) or the judge did not prefer it. The text is the last one that was kept.</td></tr>
+      <tr><td><code>cap_reached</code></td><td>For the other checks: four revisions were made and the review of the last one still finds the condition unmet. Each round is a full review, a rewrite and a judge's comparison; the cap is a preset on the command line (<code>RevisionSpec(max_rounds=...)</code> in Python).</td></tr>
+      <tr><td><code>unresolvable</code></td><td>Checked once, before spending a round: for <code>citations</code>, no reference list and no citation notes, or no way to tell how the document cites; for <code>figures</code>, a named figure never mentioned in the text. No revision is made.</td></tr>
     </tbody>
   </table>
   </div>
 
-  <p>A run that stops without meeting the condition still writes a real, usable review. The CLI exits with code <strong>1</strong> instead of the usual 0, and one author question in the report names what it could not settle.</p>
+  <p>A run that stops without meeting the condition still writes the last kept text. The CLI exits with code <strong>1</strong> instead of the usual 0 and prints the open findings.</p>
 
   <div class="callout tone-info">
     <p class="eyebrow">Figures need naming</p>
@@ -826,63 +828,62 @@ andamentum-references draft.pdf --model ollama:gemma4:26b</code></pre>
 
   <h2><span class="n">08</span>The shared substrate</h2>
 
-  <p>All three review graphs stand on the same deterministic ground, and only one step in it uses a model.</p>
+  <p>Review and checklist stand on the same deterministic ground, and no step in it uses a model.</p>
 
   <div class="fields">
     <div class="field">
       <div class="field__name">sectionize<span class="field__type">deterministic</span></div>
-      <div class="field__desc">Heading-aware, size-banded split via the chunker's structural layer. Every section carries char offsets back into the source.</div>
+      <div class="field__desc">Heading-aware, size-banded split via the chunker's structural layer. Every section carries char offsets back into the source, and the section list is what the report's document map shows.</div>
     </div>
     <div class="field">
-      <div class="field__name">extract claims<span class="field__type">one model call per section</span></div>
-      <div class="field__desc">The only extraction step. Claims come back as verbatim spans and are located in the source; anything that will not locate is discarded.</div>
+      <div class="field__name">the material<span class="field__type">deterministic</span></div>
+      <div class="field__desc">The whole document, with its section headings, and each <code>--source</code> whole, are put into every call. A text longer than the input limit (<code>max_input_chars</code>, 400,000 characters by default; a Python argument) is read in pieces, each with the sources; sources that alone exceed it stop the run with an error.</div>
     </div>
     <div class="field">
-      <div class="field__name">build document model<span class="field__type">deterministic</span></div>
-      <div class="field__desc">Section gists and a citation summary are computed, never generated. The summary — how the document cites, how often, and against how long a list — comes from the reference checker of section 07, with no model and no lookup, so a review and a reference check agree about whether a draft cites anything. Criteria that weigh evidence see it as one line. The result is the shared store every later stage queries.</div>
+      <div class="field__name">the quote check<span class="field__type">deterministic, one repair call</span></div>
+      <div class="field__desc">Every finding ships a quote of the document or of a source, and code looks it up. A finding with no quote found gets one repair call that asks for the words again; what still has none is dropped and counted in the run's metrics. Findings that say the same thing at the same place merge in code.</div>
     </div>
   </div>
 
-  <p>Review stages do not receive the whole document. They get a sections table-of-contents with gists, the claims, and two tools — <code>read_section</code> and <code>search_paper</code> — and fetch what they need. That is what keeps the design document-type agnostic: nothing in the model knows which section is “Methods”, and a blog post has none.</p>
+  <p>No tool use and no claim extraction come before the review: nothing in the model knows which section is “Methods”, and a blog post has none, so the design stays document-type agnostic. The reference summary — how the document cites, how often, and against how long a list — comes from the reference checker of section 07, with no model and no lookup.</p>
 
-  <h2><span class="n">09</span>Review mode — the criterion cascade</h2>
+  <h2><span class="n">09</span>Review mode — one call per criterion</h2>
 
-  <p>One agent call per criterion, run in sequence, each seeing what the earlier ones found. That threading is the point: a later criterion can say <em>the evaluation is weak for the same reason the introduction overclaims</em>, which is a judgment about the document as a whole and the kind of finding that changes how an author revises.</p>
+  <p>Every call reads the whole document and every source, and answers one criterion in plain text, in a line format that code reads. The calls do not see each other's answers, so they run side by side where the model allows it (one at a time for a local model) and one criterion's failure costs only that criterion: it is listed in the result as failed rather than hidden.</p>
 
   <p>Document type routes to one of six criterion sets, auto-detected by a one-shot classifier or set explicitly.</p>
 
   <p><code>academic</code> · <code>external_communication</code> · <code>essay</code> · <code>tutorial</code> · <code>creative</code> · <code>general</code></p>
 
   <h3>Pipeline</h3>
-  <pre><code>sectionize → extract claims → build model → <span class="tok-kw">run criteria</span>
-  → verify findings → gap loop → consolidate
-  → [novelty check] → gate → synthesise → critique &amp; revise
-  → [editor] → finalize</code></pre>
+  <pre><code>sectionize → <span class="tok-kw">one call per criterion</span> → quote check → merge in code
+  → [deep: gap rounds → one refute call per finding] → repair
+  → [novelty check] → [editor] → finalize</code></pre>
 
   <ul>
-    <li><strong>verify findings</strong> — locate every quote in the source; drop what cannot be anchored. The hallucination gate.</li>
-    <li><strong>gap loop</strong> — bounded re-grounding pass for findings that came back thin.</li>
-    <li><strong>consolidate</strong> — merge near-duplicates so the author reads one comment instead of nine.</li>
-    <li><strong>novelty</strong> — three nodes, split across the disclosure boundary. <em>Flag</em> runs on every review and lists what the draft claims as new; <em>search</em> and <em>judge</em> stay behind <code>--check-novelty</code> and go out over <code>deep_research</code>, whose import is deferred until you ask for it. Finding the claims costs one call to the model that has already read every word of the draft, so it discloses nothing further. Verifying them sends those sentences to a search engine, which was never reading the document — so that half is off by default, and an unpublished manuscript reaches a third party only when you decide it should. The list is worth having without any search: seven claims came out of a two-page demo draft, several of them unsupported anywhere in its own text. It also puts the flag in front of you at the moment it means something, holding the exact sentences that would be sent. At most 8 claims are flagged, so a search costs at most 8 search fan-outs plus 8 judge calls. Nothing is rendered when the draft stakes no claim, which is the ordinary case for a tutorial or a short story. In a list of reviewers the whole check belongs to the first round: the draft's claims do not change because a second reviewer read it, so later rounds neither flag nor search, and the report carries one list.</li>
+    <li><strong>depth</strong> — <code>quick</code> asks all criteria in one call; <code>standard</code> (the default) asks one call per criterion; <code>deep</code> adds gap rounds, each asking what the findings so far missed and stopping when a round adds no finding with a found quote (at most 3 by default), and then one call per finding that tries to refute it against the text.</li>
+    <li><strong>quote check and repair</strong> — locate every quote in the document or its source; one repair call for the findings with none; drop what still cannot be anchored. The hallucination gate.</li>
+    <li><strong>merge in code</strong> — findings that say the same at the same place become one, so the author reads one comment instead of nine. No model decides it.</li>
+    <li><strong>novelty</strong> — runs only with <code>--check-novelty</code>. It lists what the draft claims as new (at most 8 claims, one call to the model that has already read every word of the draft) and then checks each over <code>deep_research</code>, whose import is deferred until you ask for it: a search of the scholarly sources and one judge call per work read. A claim the search cannot settle is reported as not assessed, never guessed. Verifying sends those sentences to a search engine, which was never reading the document, so the whole check is off by default and an unpublished manuscript reaches a third party only when you decide it should. Nothing is rendered when the draft stakes no claim, which is the ordinary case for a tutorial or a short story. In a list of reviewers the whole check belongs to the first reviewer, and the report carries one list.</li>
     <li><strong>editor</strong> — proposes concrete <code>Edit</code>s, which become tracked changes rather than comments. On by default from the command line (<code>--no-editor</code> turns it off); <code>editor=True</code> in Python.</li>
   </ul>
 
-  <p>Criteria are data. Pass <code>criteria=[Criterion(...)]</code> to supply your own, or <code>guidelines_text="…"</code> to have a set of reviewer guidelines decomposed into criteria in one call.</p>
+  <p>Criteria are data. Pass <code>criteria=[Criterion(...)]</code> to supply your own, or <code>guidelines_text="…"</code> (on the command line, <code>--brief</code>) to have a set of reviewer guidelines decomposed into criteria in one call.</p>
 
   <h2><span class="n">10</span>Checklist mode — the probe bank</h2>
 
-  <p>The cascade asks evaluative questions: <em>“are claimed results backed by evidence?”</em> A small model answers “yes, broadly” and produces nothing. A probe asks for extraction under a quota: <em>“find the 3 claims the reported results support least well.”</em> That is a task a 20B local model does reliably, and it returns the same shape every run.</p>
+  <p>A review criterion asks an evaluative question: <em>“are claimed results backed by evidence?”</em> A small model answers “yes, broadly” and produces nothing. A probe asks for extraction under a quota: <em>“find the 3 claims the reported results support least well.”</em> That is a task a 20B local model does reliably, and it returns the same shape every run.</p>
 
   <div class="duo">
     <div class="card">
       <p class="eyebrow">Presence</p>
       <h3>The defect is in the text</h3>
-      <p>The probe returns a verbatim quote. Verification locates it, or the finding is dropped — the same gate review mode uses.</p>
+      <p>The probe returns a verbatim quote of the document or of a source. Code locates it — after one repair call for the findings with none — or the finding is dropped: the same gate review mode uses.</p>
     </div>
     <div class="card">
       <p class="eyebrow">Absence</p>
       <h3>The defect is something missing</h3>
-      <p>No quote exists, so the probe names the missing item plus the terms that would appear if it were present. <strong>If any term turns up, the finding is discarded.</strong></p>
+      <p>No quote exists, so the probe names the missing item plus the terms that would appear if it were present. <strong>If any term turns up in the document, the finding is discarded.</strong> Sources are never searched for the terms.</p>
     </div>
   </div>
 
@@ -912,17 +913,17 @@ andamentum-references draft.pdf --model ollama:gemma4:26b</code></pre>
     </div>
   </div>
 
-  <p>Fourteen probes ship as the default bank — a nine-id core, re-skinned academic versus general, plus per-type additions, so any one bank is nine to eleven probes. They are a default, not a schema: pass <code>probes=[Probe(...)]</code> for a house checklist.</p>
+  <p>Every probe is one call over the whole document and every <code>--source</code>; the probes never see each other's answers, and a probe whose call is cut or fails is marked <code>not run</code> while the others go on. Fourteen probes ship as the default bank — a nine-id core, re-skinned academic versus general, plus per-type additions, so any one bank is nine to eleven probes. They are a default, not a schema: pass <code>probes=[Probe(...)]</code> for a house checklist.</p>
 
   <h3>What it deliberately does not reuse</h3>
-  <p>Predictability is the product, so three stages from review mode are absent on purpose. A future reader should not “fix” the omission.</p>
+  <p>Predictability is the product, so three steps of review mode are absent on purpose. A future reader should not “fix” the omission.</p>
   <ul>
-    <li><strong>consolidate</strong> — a stochastic merger makes counts wobble between runs of an unchanged document, destroying the comparability the mode exists for.</li>
-    <li><strong>the gap loop</strong> — how many rounds fire depends on what the first pass happened to return.</li>
-    <li><strong>LLM synthesis</strong> — the summary is a computed coverage table, so two runs of a clean document produce the same table.</li>
+    <li><strong>the merge</strong> — merging findings changes the counts between runs of an unchanged document, destroying the comparability the mode exists for.</li>
+    <li><strong>the gap rounds</strong> (and the deeper depths) — how many rounds fire depends on what the first pass happened to return.</li>
+    <li><strong>a written summary</strong> — the summary is a computed coverage table, so two runs of a clean document produce the same table.</li>
   </ul>
 
-  <p>In place of consolidation, findings landing on the same passage are cross-linked and <em>both kept</em>. That records co-location, not agreement: the checks have different instructions, so the ordinary case is one passage carrying two different defects.</p>
+  <p>In place of the merge, findings landing on the same passage are cross-linked and <em>both kept</em>. That records co-location, not agreement: the checks have different instructions, so the ordinary case is one passage carrying two different defects.</p>
 
   <h3>The coverage table</h3>
   <p>Rows come from the bank, not from the findings, so a probe that found nothing still has a row. Three states that look alike and mean entirely different things are kept apart:</p>
@@ -974,7 +975,7 @@ andamentum-references draft.pdf --model ollama:gemma4:26b</code></pre>
     render_markdown, render_html, render_docx,
 )
 
-<span class="tok-com"># criterion cascade — source may be a path or URL</span>
+<span class="tok-com"># one call per criterion — source may be a path or URL; sources= and depth= are keywords</span>
 result = <span class="tok-kw">await</span> <span class="tok-fn">review_document</span>(<span class="tok-str">"draft.docx"</span>, model=<span class="tok-str">"openai:gpt-5.4-nano"</span>)
 
 <span class="tok-com"># probe bank over markdown you already have</span>
@@ -994,7 +995,7 @@ document = <span class="tok-kw">await</span> <span class="tok-fn">open_source</s
     )
 <span class="tok-kw">finally</span>:
     document.<span class="tok-fn">cleanup</span>()
-<span class="tok-fn">print</span>(revision.condition_met, revision.stopped_reason)
+<span class="tok-fn">print</span>(revision.condition_met, revision.stop)
 
 <span class="tok-com"># references — any text; model only for what the text leaves open</span>
 <span class="tok-kw">from</span> andamentum.references <span class="tok-kw">import</span> check_references

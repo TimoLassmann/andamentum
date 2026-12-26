@@ -11,7 +11,7 @@ import re
 
 import httpx
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from andamentum.document_store import (
@@ -247,8 +247,8 @@ def _script(steps):
 
     def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         name, args = queue.pop(0)
-        if name == "OUTPUT":
-            name = info.output_tools[0].name
+        if name == "OUTPUT":  # the structured answer, as JSON text
+            return ModelResponse(parts=[TextPart(json.dumps(args))])
         return ModelResponse(parts=[ToolCallPart(name, json.dumps(args))])
 
     return FunctionModel(fn)

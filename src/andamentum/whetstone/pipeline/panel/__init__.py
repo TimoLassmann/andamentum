@@ -1,6 +1,6 @@
 """Panel mode — multi-expert simulated peer review.
 
-A different review *shape* from the criterion cascade (`run_review`):
+A different review *shape* from the criterion review (`review_document`):
 N fictional expert biosketches × N independent reviews + 1 synthesis.
 Lives in its own graph (this package) because it cannot be expressed
 as a criterion set.

@@ -91,12 +91,15 @@ Example (panel path — heterogeneous models, or the same model repeated)::
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import TYPE_CHECKING, Sequence
 
 from . import panel
 from .criteria import DEFAULT_CRITERIA
 from .errors import InvalidJudgeInputError, JudgeError
 from .schemas import CompareResult, Criterion, CriterionScore, JudgeVote, ScoreResult
+
+if TYPE_CHECKING:
+    from andamentum.core.agents import ThinkingLevel
 
 __all__ = [
     "judge_score",
@@ -162,6 +165,7 @@ async def judge_score(
     criteria: list[Criterion] | None = None,
     context: str | None = None,
     model: str | Sequence[str],
+    thinking: ThinkingLevel | None = None,
 ) -> ScoreResult:
     """Score ``text`` against ``criteria``, one verbalized distribution
     per criterion, rolled up to one overall verdict.
@@ -176,6 +180,9 @@ async def judge_score(
         model: A model id (fast, single judge, temperature 0) or a sequence
             of model ids (panel, sequential, sampling temperature — see
             module docstring). No default.
+        thinking: The thinking level for each call (``none``, ``low``,
+            ``medium``, ``high``); ``None`` leaves the model's default. Only
+            Ollama and OpenAI models read it.
 
     Returns:
         A :class:`ScoreResult`. See its docstring for the equal-weight
@@ -195,11 +202,11 @@ async def judge_score(
     _validate_inputs(models, resolved_criteria)
     if is_panel:
         parts = await panel.run_score_panel(
-            text, resolved_criteria, context, models=models
+            text, resolved_criteria, context, models=models, thinking=thinking
         )
     else:
         parts = await panel.run_score_fast(
-            text, resolved_criteria, context, model=models[0]
+            text, resolved_criteria, context, model=models[0], thinking=thinking
         )
     return ScoreResult(
         per_criterion=parts.per_criterion,
@@ -219,6 +226,7 @@ async def judge_compare(
     criteria: list[Criterion] | None = None,
     context: str | None = None,
     model: str | Sequence[str],
+    thinking: ThinkingLevel | None = None,
 ) -> CompareResult:
     """Compare ``text_a`` and ``text_b`` — which is better.
 
@@ -236,6 +244,7 @@ async def judge_compare(
         model: A model id (fast, single judge, temperature 0) or a sequence
             of model ids (panel, sequential, sampling temperature — see
             module docstring). No default.
+        thinking: The thinking level for each call, as for :func:`judge_score`.
 
     Returns:
         A :class:`CompareResult`. ``winner`` always holds a value
@@ -256,11 +265,11 @@ async def judge_compare(
     _validate_inputs(models, resolved_criteria)
     if is_panel:
         parts = await panel.run_compare_panel(
-            text_a, text_b, resolved_criteria, context, models=models
+            text_a, text_b, resolved_criteria, context, models=models, thinking=thinking
         )
     else:
         parts = await panel.run_compare_fast(
-            text_a, text_b, resolved_criteria, context, model=models[0]
+            text_a, text_b, resolved_criteria, context, model=models[0], thinking=thinking
         )
     return CompareResult(
         reasoning=parts.reasoning,

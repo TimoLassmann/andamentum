@@ -6,23 +6,13 @@ is tested in ``deep_research/tests/test_novelty.py``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from unittest.mock import AsyncMock, patch
-
-import pytest
+from unittest.mock import patch
 
 from andamentum.deep_research import NoveltyResearch, ResearchStore
 from andamentum.deep_research.novelty import (
     NoveltyReport,
     Relevance,
     SimilarWork,
-)
-from andamentum.whetstone.pipeline.graph import (
-    JudgeNovelty,
-    RunNoveltySearches,
-    ReviewDeps,
-    ReviewState,
-    run_review,
 )
 from andamentum.whetstone.pipeline.novelty import (
     NoveltyTarget,
@@ -37,12 +27,6 @@ def _target(n: int) -> NoveltyTarget:
         short_summary=f"claim {n} summary",
         why_load_bearing="why",
     )
-
-
-@dataclass
-class _Ctx:
-    state: ReviewState
-    deps: ReviewDeps
 
 
 def _setup(**kw) -> NoveltyResearch:
@@ -167,52 +151,9 @@ async def test_without_a_setup_the_defaults_run_in_memory() -> None:
     assert sources == NoveltyResearch().sources and rounds == 2
 
 
-async def test_the_node_hands_the_setup_to_the_search() -> None:
-    setup = _setup()
-    state = ReviewState(source="...", novelty_targets=[_target(1)])
-    deps = ReviewDeps(agent_model="stub", check_novelty=True, novelty_research=setup)
-    with patch(
-        "andamentum.whetstone.pipeline.graph.run_novelty_searches",
-        new=AsyncMock(return_value=[]),
-    ) as search:
-        result = await RunNoveltySearches().run(_Ctx(state, deps))  # type: ignore[arg-type]
-    assert isinstance(result, JudgeNovelty)
-    assert search.call_args.kwargs["research"] is setup
-
-
 async def test_the_search_asks_nothing_of_a_decision_model() -> None:
     """The check needs the review's model alone: no decision model anywhere."""
     import inspect
 
     assert "decision_model" not in inspect.signature(run_novelty_searches).parameters
     assert not hasattr(NoveltyResearch(), "decision_model")
-
-
-async def test_a_setup_without_check_novelty_is_refused() -> None:
-    with pytest.raises(ValueError, match="check_novelty"):
-        await run_review("# T\n\ntext", model="stub", novelty_research=_setup())
-
-
-async def test_a_target_that_could_not_be_assessed_is_listed_in_the_result() -> None:
-    """Undetermined and crashed targets are named in ``failed_criteria`` and
-    produce no finding, so "not assessed" is distinguishable from "novel"."""
-    from andamentum.whetstone.pipeline.novelty import NoveltyEvidence
-
-    state = ReviewState(
-        source="...",
-        novelty_evidence=[
-            NoveltyEvidence(
-                target=_target(1), error="novelty undetermined: search degraded"
-            ),
-            NoveltyEvidence(target=_target(2), error="boom"),
-            NoveltyEvidence(target=_target(3), is_novel=True, confidence=0.8),
-        ],
-    )
-    deps = ReviewDeps(agent_model="stub", check_novelty=True)
-    await JudgeNovelty().run(_Ctx(state, deps))  # type: ignore[arg-type]
-    assert state.findings == []
-    assert len(state.failed_criteria) == 2
-    assert "claim 1 summary" in state.failed_criteria[0]
-    assert "undetermined" in state.failed_criteria[0]
-    assert "claim 2 summary" in state.failed_criteria[1]
-    assert "boom" in state.failed_criteria[1]

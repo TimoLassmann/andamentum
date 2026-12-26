@@ -49,6 +49,7 @@ from andamentum.compose.schemas import Outline, ReaderQuestion, SectionPlan
 from andamentum.compose.write import SectionBody
 
 from ._helpers import copy_of
+from ._draft_helpers import install_loop
 from .test_bindings_bind import StubModel
 
 USAGE = RunUsage(input_tokens=11, output_tokens=7)
@@ -69,7 +70,6 @@ OKAFOR = "Higher dietary sodium intake was associated with higher blood pressure
 NOTES_QUOTE = (
     "48 participants completed the four weeks; 55 enrolled (completion 87.3%)."
 )
-RESULT_FACT = "mean_reduction_mg,412"
 
 
 class WriteScript:
@@ -105,7 +105,9 @@ class WriteScript:
         if kind is Outline:
             ids = dict(self.statements(message))
             intro = [i for i, s in ids.items() if "blood pressure" in s]
-            results = [i for i, s in ids.items() if "mean reduction" in s or "48" in s]
+            results = [
+                i for i, s in ids.items() if "mean_reduction_mg" in s or "48" in s
+            ]
             return Outline(
                 sections=[
                     SectionPlan(
@@ -163,15 +165,6 @@ class WriteScript:
                     )
                 ]
             )
-        if RESULT_FACT in message:
-            return RawFacts(
-                facts=[
-                    RawFact(
-                        statement="The mean reduction in daily sodium was 412 mg.",
-                        quote=RESULT_FACT,
-                    )
-                ]
-            )
         if OKAFOR in message:
             return RawFacts(facts=[RawFact(statement=OKAFOR + ".", quote=OKAFOR)])
         return RawFacts(facts=[])
@@ -183,7 +176,7 @@ class WriteScript:
         if section.group(1) == "Introduction":
             # cited after drafting, by the cite loop, from the library
             return "Higher sodium intake goes with higher blood pressure."
-        mean = next(i for s, i in marked.items() if "mean reduction" in s)
+        mean = next(i for s, i in marked.items() if "mean_reduction_mg" in s)
         done = next(i for s, i in marked.items() if "48 participants" in s)
         return (
             f"Mean daily sodium fell by 412 mg [[{mean}]]. "
@@ -221,6 +214,7 @@ async def test_write_into_a_new_word_file_from_the_example(
     monkeypatch.setattr(
         "andamentum.compose.harness.checks.numbers.run_agent_with_usage", script
     )
+    install_loop(monkeypatch)
     notes_before, refs_before = sha(project.notes), sha(project.library)
     out = project.root / "paper.docx"
     result = await run_draft(

@@ -170,13 +170,15 @@ async def _classify_with_llm(
     from pydantic_ai import Agent
     from pydantic_ai.exceptions import UnexpectedModelBehavior
 
+    from andamentum.core.agents import structured_output
     from andamentum.core.models import resolve_model
 
     body_sample = markdown[:_BODY_SAMPLE_CHARS]
     prompt = _build_prompt(section_titles, body_sample)
 
+    resolved = resolve_model(model)
     agent: Agent[None, DocumentTypeDecision] = Agent(
-        resolve_model(model), output_type=DocumentTypeDecision
+        resolved, output_type=structured_output(resolved, DocumentTypeDecision)
     )
     try:
         result = await agent.run(prompt)

@@ -15,10 +15,6 @@ import pytest
 from dotenv import load_dotenv
 
 from andamentum.compose import Roles, write_document
-from andamentum.compose.checks.critic import run_critic
-from andamentum.compose.genres import genre_for
-from andamentum.compose.log import ActionLog
-from andamentum.compose.bundle import Bundle
 from andamentum.compose.harness.bench.fixture_http import scheme_only_url_check
 from andamentum.compose.harness.bindings.bind import BindParams, run_bind
 from andamentum.compose.harness.bindings.refresh import RefreshParams, run_refresh
@@ -63,29 +59,6 @@ async def test_write_document_end_to_end_email(tmp_path):
     assert email.startswith("Subject:")
     assert "[[" not in email
     assert result.stop_reason in ("goal_met", "cap_reached", "no_progress")
-
-
-async def test_real_critic_on_a_small_rendered_bundle(tmp_path):
-    bundle = Bundle.create(tmp_path / "b.compose", title="Apollo pilot memo")
-    bundle.add_section(
-        title="Summary",
-        body="The Apollo Labs pilot starts on 1 March. We recommend going ahead.",
-        status="drafted",
-    )
-    bundle.add_section(
-        title="Recommendation",
-        body="Approve the pilot and name an owner by Friday.",
-        status="drafted",
-    )
-    result = await run_critic(
-        bundle,
-        genre=genre_for("memo"),
-        model=MODEL,
-        round_no=1,
-        log=ActionLog(bundle.path),
-    )
-    assert result.review_path.is_file()
-    assert result.major >= 0 and result.check.name == "critic"
 
 
 def _sha(path) -> str:

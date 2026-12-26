@@ -46,3 +46,32 @@ async def test_the_reference_checker_sees_them_as_hints() -> None:
     assert kinds == ["note", "superscript"]
     note = next(h for h in hints if h.kind == "note")
     assert note.payload.startswith("Michael Pollan") and "&amp;" not in note.payload
+
+
+def _paragraphs(markdown: str) -> list[str]:
+    path = _write_baseline_docx(markdown)
+    return [p.text for p in Document(str(path)).paragraphs]
+
+
+def test_a_list_is_one_paragraph_per_item() -> None:
+    items = "- Apollo logs\n- SaltLog export\n* Jane Doe notes"
+    assert _paragraphs(f"Intro.\n\n{items}\n\nEnd.") == [
+        "Intro.", "- Apollo logs", "- SaltLog export", "* Jane Doe notes", "End.",
+    ]  # fmt: skip
+    numbered = "1. first\n2) second\n   3. third"
+    assert len(_paragraphs(numbered)) == 3
+
+
+def test_a_pipe_table_is_one_paragraph_per_row() -> None:
+    table = "| site | n |\n|---|---|\n| A | 12 |"
+    assert _paragraphs(table) == ["| site | n |", "|---|---|", "| A | 12 |"]
+
+
+def test_a_wrapped_paragraph_stays_one_paragraph() -> None:
+    wrapped = "The Apollo study ran\nacross three sites and\nreported twelve cases."
+    assert len(_paragraphs(wrapped)) == 1
+
+
+def test_a_block_mixing_prose_and_a_list_line_stays_one_paragraph() -> None:
+    mixed = "The sites were:\n- Apollo\nand nothing else."
+    assert len(_paragraphs(mixed)) == 1

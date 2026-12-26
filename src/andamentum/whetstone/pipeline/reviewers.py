@@ -34,9 +34,8 @@ the same arguments produced before profiles existed.
 ``probes=()`` mean "skip that pass" and are used only by ``editor``. Note that
 whetstone review treats an empty criterion set as "run everything except the
 criterion calls" rather than as a caller error (which is what
-``andamentum.llm_judge`` does with the same input): claim extraction, synthesis
-and self-critique still run, so an empty criteria tuple is a cheap run and not
-a free one. ``editor_criteria=()`` is refused at construction, because
+``andamentum.llm_judge`` does with the same input): no review call is made, so
+an empty criteria tuple is a free run unless the editor is on. ``editor_criteria=()`` is refused at construction, because
 resolution coerces a falsy editor criteria list back to the default and the
 tuple would therefore say something it cannot deliver.
 
@@ -330,10 +329,6 @@ METHODS_PROFILE = ReviewerProfile(
         "Report only what would block the repetition or plausibly change the "
         "result. Do not comment on significance, framing, or prose."
     ),
-    # Two of the three read the whole document in order via read_section, which
-    # is what makes them a methods review rather than a sweep over gists — and
-    # what makes them fail rather than degrade on a document of more than
-    # roughly a hundred sections.
     criteria=(REPRODUCIBILITY, MOTIVATED_CHOICES, EVALUATION_ADEQUACY),
     # No open slot. It is the bank's catch-all, and its instruction names the
     # other eight core probes and says not to report those — inside a narrowed
@@ -411,8 +406,7 @@ EDITOR_PROFILE = ReviewerProfile(
         "Prose only. Tracked changes for clarity, concision, grammar, "
         "precision and hedging; no commentary on the argument. In a list it "
         "is one pass after the last reviewer, over all of their findings. On "
-        "its own it runs no review criteria and no checks, but still costs "
-        "claim extraction, synthesis and self-critique."
+        "its own it runs no review criteria and no checks."
     ),
     # Two sentences, not five: everything else the design gave this profile is
     # already in the editor's own prompt, and a brief that repeats the scaffold
@@ -621,7 +615,7 @@ def resolve(
     resolved_editor_criteria: list[str]
     if editor_criteria:
         # Falsy rather than ``is not None``: an empty inline list means "not
-        # supplied", which is what ``run_review`` did with it before this
+        # supplied", which is what the review did with it before this
         # function existed and what ``ReviewerProfile.__post_init__`` cites
         # when it refuses ``editor_criteria=()``. It is also the only reading
         # the editor can honour — an empty list reaching the prompt is

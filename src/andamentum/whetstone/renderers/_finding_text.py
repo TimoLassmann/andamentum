@@ -22,6 +22,8 @@ from ..schemas import (
     Edit,
     Finding,
     ReviewResult,
+    document_quotes,
+    source_quotes,
 )
 
 PRIORITY_ORDER = ("must_fix", "should_fix", "consider")
@@ -103,9 +105,40 @@ def declined_line(why: str) -> str:
 
 
 def position(finding: Finding) -> int:
-    """Where the finding sits in the document; a quote-less one sorts last."""
-    starts = [q.char_start for q in finding.quotes if q.char_start < q.char_end]
+    """Where the finding sits in the document; one with no quote of the
+    document (a quote-less one, or one that quotes only a source) sorts last."""
+    starts = [q.char_start for q in document_quotes(finding)]
     return min(starts) if starts else 1 << 62
+
+
+def location_title(finding: Finding, section_titles: dict[str, str]) -> str:
+    """The heading a markdown or HTML entry sits under.
+
+    The section of the first quote of the document; a finding that quotes only a
+    source is placed under that source's name, a finding with neither under the
+    first section it names, else "The document as a whole".
+    """
+    quotes = [q for q in finding.quotes if not q.source]
+    if quotes:
+        return section_titles.get(quotes[0].section_id, quotes[0].section_id)
+    sources = source_quotes(finding)
+    if sources:
+        return f"Source: {sources[0].source}"
+    if finding.sections_involved:
+        sid = finding.sections_involved[0]
+        return section_titles.get(sid, sid)
+    return "The document as a whole"
+
+
+def passages(finding: Finding) -> list[tuple[str, str]]:
+    """The words an entry shows under its heading: ``(source name, words)``.
+
+    The first quote of the document (source name empty), then every quote of a
+    source, each as the reviewer quoted it, on one line.
+    """
+    shown = [("", q.text) for q in finding.quotes if not q.source][:1]
+    shown += [(q.source, q.text) for q in source_quotes(finding)]
+    return [(name, text.replace("\n", " ").strip()) for name, text in shown if text.strip()]
 
 
 def reading_order(findings: list[Finding]) -> list[Finding]:

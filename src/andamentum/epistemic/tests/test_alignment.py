@@ -57,3 +57,14 @@ def test_claim_instructions():
 def test_unknown_mode_raises():
     with pytest.raises(ValueError, match="Unknown check_type"):
         _get_mode_instructions("unknown")
+
+
+def test_alignment_agent_asks_a_self_hosted_ollama_for_a_native_schema(monkeypatch):
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "unused")
+    from ..alignment import _build_agent
+
+    hosted = _build_agent("ollama:apollo")
+    assert hosted._output_schema.mode == "native"
+    for model in ("openai:gpt-5.4-nano", "ollama:apollo-cloud"):
+        assert _build_agent(model)._output_schema.mode != "native"

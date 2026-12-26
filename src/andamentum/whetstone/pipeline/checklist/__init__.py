@@ -21,11 +21,12 @@ What you get here that review mode cannot give:
   never a function of what was found. Two runs — over the same draft or over
   two versions of it — line up row for row, so a ``diff`` reads as a change in
   the findings rather than a change in the report's shape.
-- **Predictable cost.** One agent call per probe, with its tool turns bounded
-  by a per-probe usage limit, on top of the shared claim-extraction pass. No
-  gap loop, no consolidation call, no synthesis call. Only
-  ``document_type="auto"`` adds a call, for the classifier — which is why it
-  is not the default here, unlike review mode.
+- **Predictable cost.** One plain-text call per probe, each reading the whole
+  document and every source. No gap loop, no refute call, no merge call, no
+  synthesis call, and no ``depth``. The only calls beyond the bank are one
+  repair call when a presence finding quotes words that cannot be found, and,
+  under ``document_type="auto"`` (the default, and what the command line
+  passes), the classifier.
 - **Co-detection as signal.** Two probes landing on the same anchor is recorded
   (``corroborated_by``), not merged away.
 - **A crashed probe reads ``not run``, never ``0``.** "Looked and found
@@ -52,7 +53,7 @@ from .bank import (
     TUTORIAL_PROBES,
     probe_bank_for,
 )
-from .graph import checklist_document, run_checklist
+from .run import checklist_document, run_checklist
 from .probes import Probe, ProbeFinding
 
 __all__ = [

@@ -13,7 +13,9 @@ exits with the right code.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from docx import Document
@@ -21,7 +23,8 @@ from rich.console import Console
 
 from andamentum.whetstone import cli as cli_mod
 from andamentum.whetstone.revise import FIXED_CONDITION_TEXT
-from andamentum.whetstone.schemas import Edit, Finding, ReviewResult
+from andamentum.whetstone.schemas import Finding, ReviewResult
+from andamentum.whetstone.sources import Source
 
 BASE = ["revise", "draft.md", "--model", "stub:none", "--out", "review.md"]
 UNTIL = [*BASE, "--until", "the flow is correct"]
@@ -237,198 +240,237 @@ def test_a_valid_figures_run_is_accepted(tmp_path) -> None:
 def _draft(path) -> None:
     document = Document()
     document.add_heading("Methods", level=1)
-    document.add_paragraph("The evidence layer earns its place in the analysis.")
+    document.add_paragraph(
+        "The evidence layer earns its place in the analysis because every claim in "
+        "the report can be traced to a stored record, and the team found that the "
+        "traces made reviews faster and disagreements easier to settle."
+    )
     document.save(str(path))
 
 
-def _review_stub(*, rounds: int):
-    """Round 0 has a major finding + an edit; every later round has neither
-    — a structure condition met from round 1 onward, confirmed on round 2."""
-    calls: dict[str, Any] = {"n": 0, "kwargs": []}
-
-    async def fake_review(source, **kwargs):
-        idx = min(calls["n"], rounds - 1)
-        calls["n"] += 1
-        calls["kwargs"].append(kwargs)
-        text = source.text
-        if idx == 0:
-            start = text.index("earns its place")
-            return ReviewResult(
-                summary="stub",
-                findings=[
-                    Finding(
-                        title="vague",
-                        severity="major",
-                        confidence="medium",
-                        rationale="x",
-                        quotes=[],
-                    )
-                ],
-                edits=[
-                    Edit(
-                        title="t",
-                        rationale="r",
-                        section_id="s1",
-                        char_start=start,
-                        char_end=start + len("earns its place"),
-                        original_text="earns its place",
-                        new_text="earns its keep",
-                    )
-                ],
-            )
-        return ReviewResult(summary="stub", findings=[], edits=[])
-
-    return calls, fake_review
+def _finding(severity: str = "major", category: str = "Claims") -> Finding:
+    return Finding(
+        title="vague", severity=severity, confidence="medium",  # type: ignore[arg-type]
+        rationale="x", category=category,
+    )  # fmt: skip
 
 
-async def test_a_met_condition_writes_output_and_exits_zero(
+class _Reviews:
+    """The review of each round: findings in round 1, none after (or always)."""
+
+    def __init__(self, *, always: bool = False, category: str = "Claims") -> None:
+        self.always, self.category = always, category
+        self.kwargs: list[dict[str, Any]] = []
+
+    async def __call__(self, document: Any, **kwargs: Any) -> ReviewResult:
+        self.kwargs.append(kwargs)
+        if self.always or len(self.kwargs) == 1:
+            return ReviewResult(findings=[_finding(category=self.category)])
+        return ReviewResult()
+
+
+def _reviser(monkeypatch: pytest.MonkeyPatch, replace: str = "earns its keep") -> list:
+    """A reviser that rewrites 'earns its place' and records what it was sent."""
+    from andamentum.whetstone.revise.reviser import Revision
+
+    sent: list[tuple[str, list[Finding], list[Source]]] = []
+
+    async def fake(text: str, findings: list[Finding], *, sources: Any, **_kw: Any):
+        sent.append((text, list(findings), list(sources)))
+        return Revision(text.replace("earns its place", replace), 1, 0.1, 10, 10)
+
+    monkeypatch.setattr("andamentum.whetstone.revise.loop.revise_text", fake)
+    return sent
+
+
+def _judge(monkeypatch: pytest.MonkeyPatch, winner: str = "b") -> AsyncMock:
+    mock = AsyncMock(
+        return_value=SimpleNamespace(winner=winner, confidence=0.9, order_consistent=True)
+    )
+    monkeypatch.setattr("andamentum.llm_judge.judge_compare", mock)
+    return mock
+
+
+async def _run(argv: list[str]) -> int:
+    return await cli_mod._run(_args(argv), Console(stderr=True))
+
+
+async def test_a_met_condition_writes_text_and_tracked_changes_and_exits_zero(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from andamentum.whetstone.revise.word_text import read_word_text
+
+    from .test_revise_word_diff import accept_all
+
+    source = tmp_path / "draft.docx"
+    _draft(source)
+    table = tmp_path / "table.csv"
+    table.write_text("site,n\nA,12\n")
+    brief = tmp_path / "brief.md"
+    brief.write_text("Check that every claim is supported.")
+    reviews = _Reviews()
+    monkeypatch.setattr("andamentum.whetstone.revise.loop.review_document", reviews)
+    sent = _reviser(monkeypatch)
+    mock = _judge(monkeypatch)
+
+    out_md, out_docx, out_html = (tmp_path / n for n in ("r.md", "r.docx", "r.html"))
+    code = await _run(
+        [
+            "revise", str(source), "--model", "stub:none",
+            "-o", str(out_md), "-o", str(out_docx), "-o", str(out_html),
+            "--until-clean", "structure", "--brief", f"@{brief}",
+            "--source", str(table), "--depth", "deep", "--offline",
+        ]
+    )  # fmt: skip
+
+    assert code == 0
+    assert len(reviews.kwargs) == 2, "one revision, then the condition held once"
+    assert {k["guidelines_text"] for k in reviews.kwargs} == {
+        "Check that every claim is supported."
+    }
+    assert {k["depth"] for k in reviews.kwargs} == {"deep"}
+    assert [s.name for s in reviews.kwargs[0]["sources"]] == [str(table)]
+    assert [s.name for s in sent[0][2]] == [str(table)]
+    assert mock.await_args_list[-1].kwargs["context"].count(str(table)) == 1
+    final = out_md.read_text()
+    assert "earns its keep" in final and "<!-- andamentum-whetstone" in final
+    assert "earns its keep" in out_html.read_text()
+    accepted = read_word_text(accept_all(out_docx, tmp_path / "accepted.docx"))
+    assert "earns its keep" in accepted.text
+    assert "earns its place" in read_word_text(source).text, "the input is not changed"
+    err = capsys.readouterr().err
+    assert FIXED_CONDITION_TEXT["structure"][:20] in err and "condition met" in err
+
+
+async def test_an_unmet_condition_still_writes_the_last_kept_text_and_exits_one(
     tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = tmp_path / "draft.docx"
     _draft(source)
-    out = tmp_path / "revised.docx"
-    brief = tmp_path / "brief.md"
-    brief.write_text("Check that every claim is supported.")
-
-    calls, fake_review = _review_stub(rounds=3)
+    out = tmp_path / "revised.md"
     monkeypatch.setattr(
-        "andamentum.whetstone.revise.loop.review_document", fake_review, raising=True
+        "andamentum.whetstone.revise.loop.review_document", _Reviews(always=True)
     )
-
-    code = await cli_mod._run(
-        _args(
-            [
-                "revise",
-                str(source),
-                "--model",
-                "stub:none",
-                "--out",
-                str(out),
-                "--until-clean",
-                "structure",
-                "--brief",
-                f"@{brief}",
-                "--offline",
-            ]
-        ),
-        Console(stderr=True),
-    )
-
-    assert code == 0
-    assert out.exists()
-    # round 0 fails; round 1 meets with nothing left to edit, so round 2
-    # re-reviews the same text and confirms it.
-    assert calls["n"] == 3
-    # Every round reviews against the brief, and the editor runs every round.
-    assert {k["guidelines_text"] for k in calls["kwargs"]} == {
-        "Check that every claim is supported."
-    }
-    assert all(k["editor"] is True for k in calls["kwargs"])
-    # The fixed wording names what the run was trying to achieve.
-    assert FIXED_CONDITION_TEXT["structure"] in capsys.readouterr().err
-
-
-async def test_an_unmet_condition_still_writes_output_and_exits_one(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    source = tmp_path / "draft.docx"
-    _draft(source)
-    out = tmp_path / "revised.docx"
-
-    async def always_failing(source, **_kwargs):
-        return ReviewResult(
-            summary="stub",
-            findings=[
-                Finding(
-                    title="vague",
-                    severity="major",
-                    confidence="medium",
-                    rationale="x",
-                    quotes=[],
-                )
-            ],
-            edits=[],  # no edits at all -> no_progress on round 1
-        )
-
-    monkeypatch.setattr(
-        "andamentum.whetstone.revise.loop.review_document",
-        always_failing,
-        raising=True,
-    )
-
-    code = await cli_mod._run(
-        _args(
-            [
-                "revise",
-                str(source),
-                "--model",
-                "stub:none",
-                "--out",
-                str(out),
-                "--until-clean",
-                "structure",
-            ]
-        ),
-        Console(stderr=True),
-    )
+    _reviser(monkeypatch)
+    _judge(monkeypatch, "tie")
+    code = await _run(
+        ["revise", str(source), "--model", "stub:none", "-o", str(out),
+         "--until-clean", "structure", "--no-references"]
+    )  # fmt: skip
     assert code == 1
-    assert out.exists(), "the output is written even though the condition was not met"
+    assert "earns its place" in out.read_text(), "the output is written all the same"
+    err = capsys.readouterr().err
+    assert "condition not met" in err and "no_gain" in err
+    assert "not kept (judge)" in err and "[major] vague" in err
 
 
-async def test_until_text_is_judged_by_a_separate_call(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
+async def test_the_round_limit_under_structure_exits_zero(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """--until TEXT is the judged check: the text goes to llm_judge as the one
-    criterion, every round, and a met verdict twice running exits 0."""
-    from andamentum.llm_judge import CriterionScore, ScoreResult
+    from andamentum.whetstone.revise.reviser import Revision
 
     source = tmp_path / "draft.docx"
     _draft(source)
     out = tmp_path / "revised.md"
-    calls, fake_review = _review_stub(rounds=3)
     monkeypatch.setattr(
-        "andamentum.whetstone.revise.loop.review_document", fake_review, raising=True
+        "andamentum.whetstone.revise.loop.review_document", _Reviews(always=True)
     )
-    judged: list[str] = []
 
-    async def fake_judge(output, *, criteria, context=None, model):
-        judged.append(criteria[0].description)
-        return ScoreResult(
-            per_criterion=[
-                CriterionScore(
-                    criterion=criteria[0].name,
-                    reasoning="stubbed",
-                    meets=100,
-                    partial=0,
-                    fails=0,
-                )
-            ],
-            overall="meets",
-            confidence=1.0,
-            doubt=0.0,
-            needs_review=False,
-            expected_score=1.0,
-        )
+    async def grow(text: str, findings: list[Finding], **_kw: Any):
+        return Revision(text + " It was checked.", 1, 0.1, 10, 10)
 
-    monkeypatch.setattr("andamentum.llm_judge.judge_score", fake_judge)
-    code = await cli_mod._run(
-        _args(
-            [
-                "revise",
-                str(source),
-                "--model",
-                "stub:none",
-                "--out",
-                str(out),
-                "--until",
-                "the methods are reproducible",
-                "--no-references",
-            ]
-        ),
-        Console(stderr=True),
-    )
+    monkeypatch.setattr("andamentum.whetstone.revise.loop.revise_text", grow)
+    _judge(monkeypatch, "b")
+    code = await _run(
+        ["revise", str(source), "--model", "stub:none", "-o", str(out),
+         "--until-clean", "structure", "--no-references"]
+    )  # fmt: skip
     assert code == 0
-    assert judged == ["the methods are reproducible"] * 2
+    err = capsys.readouterr().err
+    assert "rounds done" in err and "rounds_done" in err and "[major] vague" in err
+
+
+async def test_what_a_word_file_cannot_carry_is_printed_as_not_done(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = tmp_path / "draft.docx"
+    _draft(source)
+    monkeypatch.setattr("andamentum.whetstone.revise.loop.review_document", _Reviews())
+    _reviser(monkeypatch, replace="earns its place.\n\n## A new heading\n\nMore text")
+    _judge(monkeypatch)
+    out = tmp_path / "r.docx"
+    code = await _run(
+        ["revise", str(source), "--model", "stub:none", "-o", str(out),
+         "--until-clean", "structure", "--no-references"]
+    )  # fmt: skip
+    assert code == 0 and out.exists()
+    err = capsys.readouterr().err
+    assert "Not done" in err and "headings:" in err
+
+
+async def test_a_run_that_changes_nothing_copies_the_input_to_the_docx(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "draft.docx"
+    _draft(source)
+    monkeypatch.setattr(
+        "andamentum.whetstone.revise.loop.review_document",
+        lambda *_a, **_k: _clean(),
+    )
+    out = tmp_path / "r.docx"
+    code = await _run(
+        ["revise", str(source), "--model", "stub:none", "-o", str(out),
+         "--until-clean", "structure", "--no-references"]
+    )  # fmt: skip
+    assert code == 0 and out.read_bytes() == source.read_bytes()
+
+
+async def _clean() -> ReviewResult:
+    return ReviewResult()
+
+
+@pytest.mark.parametrize(
+    ("outputs", "word_output"),
+    [(["r.md"], False), (["r.md", "r.HTML"], False), (["r.md", "r.docx"], True)],
+)
+async def test_the_cli_says_whether_a_docx_is_among_the_outputs(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, outputs: list[str], word_output: bool
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake_revise(_document: Any, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr("andamentum.whetstone.revise.revise_document", fake_revise)
+    source = tmp_path / "draft.md"
+    source.write_text("# T\n\nSome text.\n")
+    argv = ["revise", str(source), "--model", "stub:none", "--until-clean", "structure",
+            "--no-references"]  # fmt: skip
+    for name in outputs:
+        argv += ["-o", str(tmp_path / name)]
+    with pytest.raises(SystemExit):
+        await _run(argv)
+    assert seen["word_output"] is word_output
+
+
+async def test_until_text_becomes_a_criterion_of_the_review(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "draft.docx"
+    _draft(source)
+    reviews = _Reviews(category="Condition")
+    monkeypatch.setattr("andamentum.whetstone.revise.loop.review_document", reviews)
+    _reviser(monkeypatch)
+    _judge(monkeypatch)
+    code = await _run(
+        ["revise", str(source), "--model", "stub:none", "-o", str(tmp_path / "r.md"),
+         "--until", "the methods are reproducible", "--no-references"]
+    )  # fmt: skip
+    assert code == 0
+    for kwargs in reviews.kwargs:
+        [criterion] = kwargs["extra_criteria"]
+        assert "the methods are reproducible" in criterion.questions[0]
 
 
 @pytest.mark.parametrize("check", ["structure", "citations"])

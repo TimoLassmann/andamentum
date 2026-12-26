@@ -42,7 +42,6 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .schemas import ReviewResult
 
 logger = logging.getLogger("andamentum.whetstone")
 
@@ -87,6 +86,11 @@ class ReviewedDocument:
 
     warnings: list[str] = field(default_factory=list)
 
+    markdown: str | None = None
+    """The markdown the document was made from, as given; ``None`` for a ``.docx``
+    input. The revise loop works on this text when there is one, so a markdown
+    input comes back as markdown."""
+
     @property
     def confidentiality_text(self) -> str:
         """Everything the marker scan should see."""
@@ -104,7 +108,9 @@ class ReviewedDocument:
         ``/home/someone/secret.md`` is reviewed as those words. The caller owns
         the generated baseline and calls :meth:`cleanup`.
         """
-        return _open_docx(_write_baseline_docx(markdown), is_temp=True)
+        return _open_docx(
+            _write_baseline_docx(markdown), is_temp=True, markdown=markdown
+        )
 
     def cleanup(self) -> None:
         """Remove the generated baseline, if this document owns one."""
@@ -124,7 +130,7 @@ async def open_source(source: str) -> ReviewedDocument:
     reviewed as if the path itself were the manuscript.
     """
     path = Path(source)
-    if path.exists() and path.suffix.lower() == ".docx":
+    if _is_file(source) and path.suffix.lower() == ".docx":
         return _open_docx(path, is_temp=False)
 
     markdown = await _harvest_or_treat_as_markdown(source)
@@ -133,47 +139,24 @@ async def open_source(source: str) -> ReviewedDocument:
         "[source] not a .docx — reviewing the projection of a generated baseline (%s)",
         baseline,
     )
-    return _open_docx(baseline, is_temp=True)
+    return _open_docx(baseline, is_temp=True, markdown=markdown)
 
 
-async def carry_forward_edits(
-    result: ReviewResult,
-    *,
-    document: ReviewedDocument,
-    output_path: str | Path,
-    author: str,
-    model: str,
-    visible_watermark: bool = False,
+def _is_file(source: str) -> bool:
+    """True when *source* names an existing path. A string that cannot be a path
+    (it holds a line break or a NUL, or is longer than the system allows) is not
+    one: it is markdown text."""
+    if "\n" in source or "\0" in source:
+        return False
+    try:
+        return Path(source).exists()
+    except OSError:  # a name too long for the file system
+        return False
+
+
+def _open_docx(
+    path: Path, *, is_temp: bool, markdown: str | None = None
 ) -> ReviewedDocument:
-    """Write *result*'s edits into *output_path* and reopen it.
-
-    This is the whole of "revise, then re-review": *output_path*'s projection
-    excludes deletions and includes insertions (see the module docstring), so
-    reopening it hands back the text as Word shows it with these edits
-    accepted — ready for another round, with no round counter and no separate
-    accept-changes step. Editing text this round itself inserted, in a later
-    round, nests as Word's own ``<w:ins author><w:del later-author>`` markup —
-    its own representation of exactly that.
-
-    *author* names this round's edits in Word's reviewing pane. Two rounds
-    sharing one name are valid but indistinguishable there, so give each round
-    its own (see :func:`~.pipeline.reviewers.author_for`). *output_path* is working
-    state the caller owns: only the last round's file is meant for a reader.
-    """
-    from .renderers.docx import render_docx
-
-    render_docx(
-        result,
-        document=document,
-        output_path=output_path,
-        author=author,
-        model=model,
-        visible_watermark=visible_watermark,
-    )
-    return await open_source(str(output_path))
-
-
-def _open_docx(path: Path, *, is_temp: bool) -> ReviewedDocument:
     # Imported here: the .docx reader pulls in lxml, and a caller that only
     # wants the path heuristics should not pay for it.
     from .docx.reading import auxiliary_text
@@ -200,11 +183,15 @@ def _open_docx(path: Path, *, is_temp: bool) -> ReviewedDocument:
         docx_is_temp=is_temp,
         header_and_note_text=auxiliary_text(path),
         warnings=warnings,
+        markdown=markdown,
     )
 
 
 # Below this size a one-section document is simply a short document.
 _ONE_SECTION_IS_ODD = 20_000
+
+
+_LIST_OR_TABLE_LINE = re.compile(r"\s*(?:[-*+]\s|\d+[.)]\s|\|)")
 
 
 def _write_baseline_docx(markdown: str) -> Path:
@@ -235,7 +222,15 @@ def _write_baseline_docx(markdown: str) -> Path:
     notes: list[str] = []
 
     document = Document()
+    blocks: list[str] = []
     for block in _BLOCK_BREAK.split(markdown):
+        lines = block.strip().splitlines()
+        # A list or a table is one paragraph per line, not one joined paragraph.
+        if lines and all(_LIST_OR_TABLE_LINE.match(line) for line in lines):
+            blocks.extend(lines)
+        else:
+            blocks.append(block)
+    for block in blocks:
         block = block.strip()
         if not block:
             continue
@@ -316,9 +311,8 @@ async def _harvest_or_treat_as_markdown(source: str) -> str:
     # of citations needs, and what docling's PDF pipeline otherwise drops.
     if _is_url(source):
         return await extract(source, preserve_superscripts=True)
-    path = Path(source)
-    if path.exists():
-        return await extract(path, preserve_superscripts=True)
+    if _is_file(source):
+        return await extract(Path(source), preserve_superscripts=True)
     if _looks_like_filesystem_path(source):
         raise FileNotFoundError(
             f"input file not found: {source!r}. The string looks like a "

@@ -41,7 +41,7 @@ async def run_arm_a(ref: PaperRef, *, model: str) -> ArmOutput:
 
     assert ref.markdown_path, f"{ref.slug}: harvest before running arm A"
     result = await review_document(
-        str(Path(ref.markdown_path)), model=model, editor=False, cap=2
+        str(Path(ref.markdown_path)), model=model, editor=False
     )
     findings = [
         ArmFinding(title=f.title, detail=f.rationale)

@@ -23,7 +23,7 @@ from rich.console import Console
 from andamentum.whetstone import cli as cli_mod
 from andamentum.whetstone.schemas import Edit, Finding, Quote, ReviewResult
 from andamentum.whetstone.pipeline import editor as editor_mod
-from andamentum.whetstone.pipeline.editor import Declined, to_editor_finding, edit_findings
+from andamentum.whetstone.pipeline.editor import Declined, edit_findings
 from andamentum.whetstone.pipeline.model import Section
 from andamentum.whetstone.pipeline.reviewers import EDITOR_PROFILE, PROFILES, author_for
 
@@ -48,8 +48,7 @@ def test_a_list_with_the_editor_flag_ends_in_one_editor_pass() -> None:
 
 
 def test_the_editor_named_in_a_list_is_the_final_pass_not_a_round() -> None:
-    """As a round it would run claim extraction, synthesis and self-critique
-    to produce nothing; its one job is the pass at the end."""
+    """As a round it would run no criterion and produce nothing; its one job is the pass at the end."""
     args = _args([*BASE, "--reviewer", "claims,methods,editor"])
     assert args.reviewers == ["claims", "methods"]
     assert args.final_editor is True
@@ -139,32 +138,63 @@ def _finding(**kw: Any) -> Finding:
     return Finding(**base)
 
 
-def test_a_rendered_finding_maps_back_to_what_the_editor_reads() -> None:
-    internal = to_editor_finding(_finding())
-    assert internal is not None
-    assert internal.criterion == "Evidence support"
-    assert internal.severity == "moderate"
-    assert internal.span is not None
-    assert (internal.span.section_id, internal.span.start, internal.span.end) == (
-        "s1",
-        10,
-        22,
-    )
+def test_the_editor_reads_the_public_finding() -> None:
+    finding = _finding()
+    quote = editor_mod._anchor(finding)
+    assert quote is not None
+    assert (quote.section_id, quote.char_start, quote.char_end) == ("s1", 10, 22)
+    assert editor_mod._criterion(finding) == "Evidence support"
 
 
 def test_the_reviewer_is_written_into_the_issue() -> None:
     """Several reviewers' findings share one list; 'two said this' and 'one
     said this twice' must not look alike."""
-    internal = to_editor_finding(_finding())
-    assert internal is not None
-    assert internal.issue == "[Claims reviewer] The verb outruns the data."
-    untagged = to_editor_finding(_finding(perspective=None))
-    assert untagged is not None
-    assert untagged.issue == "The verb outruns the data."
+    assert (
+        editor_mod._issue(_finding())
+        == "[Claims reviewer] The verb outruns the data."
+    )
+    assert (
+        editor_mod._issue(_finding(perspective=None)) == "The verb outruns the data."
+    )
 
 
-def test_a_finding_with_no_quote_is_not_sent() -> None:
-    assert to_editor_finding(_finding(quotes=[])) is None
+def test_a_finding_with_no_quote_of_the_document_has_no_anchor() -> None:
+    assert editor_mod._anchor(_finding(quotes=[])) is None
+    only_source = Quote(
+        section_id="", char_start=3, char_end=9, text="n = 12", source="table.csv"
+    )
+    assert editor_mod._anchor(_finding(quotes=[only_source])) is None
+
+
+async def test_run_editor_sends_only_findings_that_quote_the_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: dict[str, list[str]] = {}
+
+    async def fake_section(
+        section: Any, criteria: Any, findings: Any, **kwargs: Any
+    ) -> tuple[list[Edit], list[Declined]]:
+        sent[section.id] = [f.id for f in findings]
+        return [], []
+
+    monkeypatch.setattr(editor_mod, "_run_editor_on_section", fake_section)
+    sections = [Section(id="s1", title="Intro", text="x" * 40, start=0, end=40)]
+    source_only = Quote(
+        section_id="", char_start=3, char_end=9, text="n = 12", source="table.csv"
+    )
+    kept = _finding(id="kept")
+    await editor_mod.run_editor(
+        sections,
+        criteria=["clarity"],
+        agent_model="stub:none",
+        findings=[
+            kept,
+            _finding(id="none", quotes=[]),
+            _finding(id="source", quotes=[source_only]),
+            _finding(id="lookup", source="lookup"),
+        ],
+    )
+    assert sent == {"s1": ["kept"]}
 
 
 async def test_one_call_over_all_findings_carries_the_disagreements(
@@ -192,7 +222,7 @@ async def test_one_call_over_all_findings_carries_the_disagreements(
     assert seen["sections"] is sections
     assert seen["criteria"] == ["clarity"]
     assert seen["agent_model"] == "stub:none"
-    assert len(seen["findings"]) == 2
+    assert len(seen["findings"]) == 3  # the editor itself skips the quote-less one
     assert seen["brief"].startswith("Do not evaluate the argument.")
     assert "DISAGREE" in seen["brief"]
     assert "whether the sample is large enough" in seen["brief"]
@@ -288,7 +318,7 @@ async def test_the_rounds_do_not_edit_and_the_editor_runs_once_over_all_of_them(
             Declined(section_id="s1", criterion="c", issue="i", why="author's call")
         ]
 
-    monkeypatch.setattr("andamentum.whetstone.pipeline.review_document", fake_review)
+    monkeypatch.setattr("andamentum.whetstone.review.review_document", fake_review)
     monkeypatch.setattr(
         "andamentum.whetstone.pipeline.reconcile.reconcile_reviewers", fake_reconcile
     )
@@ -323,11 +353,6 @@ async def test_the_rounds_do_not_edit_and_the_editor_runs_once_over_all_of_them(
     # Two rounds, neither editing.
     assert [r["reviewer"].name for r in rounds] == ["claims", "methods"]
     assert all(r["editor"] is False for r in rounds)
-
-    # Only round one flags the draft's novelty claims. The claims do not
-    # change because a second reviewer read the draft, so a later round
-    # spending the flag call would buy a list nobody keeps.
-    assert [r["flag_novelty"] for r in rounds] == [True, False]
 
     # One editor call, with both reviewers' findings, tagged, and the
     # disagreement the reconciliation found.
@@ -389,7 +414,7 @@ async def test_a_point_both_reviewers_raised_is_one_comment_in_the_docx(
             ],
         )
 
-    monkeypatch.setattr("andamentum.whetstone.pipeline.review_document", fake_review)
+    monkeypatch.setattr("andamentum.whetstone.review.review_document", fake_review)
     monkeypatch.setattr(
         "andamentum.whetstone.pipeline.reconcile.reconcile_reviewers", fake_reconcile
     )

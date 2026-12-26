@@ -3,8 +3,6 @@ from __future__ import annotations
 from andamentum.compose.genres import GENRES
 from andamentum.compose.log import ActionLog
 from andamentum.compose.plan import (
-    MAX_OUTLINE_AMENDMENTS,
-    amend_outline,
     check_outline,
     make_outline,
 )
@@ -14,7 +12,6 @@ from andamentum.compose.schemas import (
     Outline,
     SectionPlan,
     Source,
-    WorkItem,
 )
 
 from ._stub import install, make_brief
@@ -178,22 +175,3 @@ async def test_no_retry_when_clean(monkeypatch):
     stub = install(monkeypatch, [_outline()])
     await make_outline(make_brief(), MEMO, FACTS, tabular_sources=[], model="m")
     assert len(stub.calls) == 1
-
-
-async def test_amend_outline_sends_items(monkeypatch):
-    stub = install(monkeypatch, [_outline()])
-    items = [
-        WorkItem(level="outline", section_id=None, reason="add risks", source="critic")
-    ]
-    out = await amend_outline(
-        _outline(),
-        items,
-        brief=make_brief(),
-        genre=MEMO,
-        facts=FACTS,
-        tabular_sources=[],
-        model="m",
-    )
-    assert out == _outline()
-    assert "add risks" in stub.calls[0]["user_message"]
-    assert MAX_OUTLINE_AMENDMENTS == 1

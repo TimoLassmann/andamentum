@@ -6,6 +6,7 @@ from andamentum.compose.evidence import (
     RawFact,
     RawFacts,
     check_quotes,
+    MAX_SOURCE_CHARS,
     extract_facts,
     find_quote,
     ingest_sources,
@@ -57,7 +58,7 @@ async def test_extract_facts_caps_and_logs_drop(monkeypatch, tmp_path):
         id="src1", path="a.md", title="A", sha256="0" * 64, chars=len(TEXT), kind="file"
     )
     log = ActionLog(tmp_path)
-    facts = await extract_facts(
+    facts, _cut = await extract_facts(
         src, TEXT, brief=make_brief(), first_number=1, model="m", log=log
     )
     assert len(facts) == 25  # capped before the quote check
@@ -81,7 +82,7 @@ async def test_extract_facts_records_dropped(monkeypatch, tmp_path):
         id="src2", path="a.md", title="A", sha256="0" * 64, chars=len(TEXT), kind="file"
     )
     log = ActionLog(tmp_path)
-    facts = await extract_facts(
+    facts, _cut = await extract_facts(
         src, TEXT, brief=make_brief(), first_number=3, model="m", log=log
     )
     assert [f.id for f in facts] == ["f3"]
@@ -118,3 +119,85 @@ async def test_ingest_confidentiality_raises_unless_confirmed(tmp_path):
         [str(f)], bundle_dir=tmp_path / "b2", confirm_own_sources=True
     )
     assert len(got) == 1
+
+
+async def test_extract_facts_returns_whether_the_source_was_cut(monkeypatch, tmp_path):
+    install(monkeypatch, [RawFacts(facts=[]), RawFacts(facts=[])])
+    src = Source(
+        id="src1", path="a.md", title="A", sha256="0" * 64, chars=0, kind="file"
+    )
+    log = ActionLog(tmp_path)
+    _, cut = await extract_facts(
+        src, TEXT, brief=make_brief(), first_number=1, model="m", log=log
+    )
+    assert cut is False
+    long_text = TEXT + "x" * MAX_SOURCE_CHARS
+    _, cut = await extract_facts(
+        src, long_text, brief=make_brief(), first_number=1, model="m", log=log
+    )
+    assert cut is True
+    assert [r for r in log.records() if r.get("event") == "source_truncated"]
+
+
+# -- tables as facts ---------------------------------------------------------------------
+
+from andamentum.compose.evidence import MAX_FACTS_PER_SOURCE, table_facts  # noqa: E402
+
+
+def table_source(name: str = "apollo_scores.csv") -> Source:
+    return Source(
+        id="src2", path=name, title=name, sha256="1" * 64, chars=0, kind="file"
+    )
+
+
+def test_table_rows_become_facts_without_a_model_call():
+    text = "group,score\ntreatment,53.8\ncontrol,43.1\n"
+    result = table_facts(table_source(), text, first_number=4)
+    assert [f.id for f in result.facts] == ["f4", "f5"]
+    first, second = result.facts
+    assert first.statement == "apollo_scores.csv: group = treatment; score = 53.8"
+    assert first.quote == "treatment,53.8" and second.quote == "control,43.1"
+    for fact in result.facts:
+        assert text[fact.start : fact.end] == fact.quote
+        assert fact.source_id == "src2"
+    assert result.notes == [] and result.cut is False
+
+
+def test_a_quoted_field_with_a_comma_or_line_break_is_one_value():
+    text = 'site,note\n"Perth, WA","two\nlines"\nOslo,plain\n'
+    result = table_facts(table_source(), text, first_number=1)
+    perth, oslo = result.facts
+    assert perth.statement.endswith("site = Perth, WA; note = two\nlines")
+    assert perth.quote == '"Perth, WA","two\nlines"'
+    assert text[perth.start : perth.end] == perth.quote
+    assert oslo.quote == "Oslo,plain" and text[oslo.start : oslo.end] == "Oslo,plain"
+
+
+def test_a_tsv_file_splits_on_tabs_and_keeps_commas():
+    text = "group\tscore\nA, B\t1,5\n"
+    (fact,) = table_facts(table_source("apollo.tsv"), text, first_number=1).facts
+    assert fact.statement == "apollo.tsv: group = A, B; score = 1,5"
+
+
+def test_a_ragged_row_is_skipped_and_reported():
+    text = "group,score\ntreatment,53.8\nbroken\ncontrol,43.1\n"
+    result = table_facts(table_source(), text, first_number=1)
+    assert [f.quote for f in result.facts] == ["treatment,53.8", "control,43.1"]
+    assert result.cut is True
+    (note,) = result.notes
+    assert "1 row(s) skipped" in note and "line 3" in note
+
+
+def test_a_long_table_is_cut_and_reported():
+    rows = "".join(f"g{i},{i}\n" for i in range(MAX_FACTS_PER_SOURCE + 3))
+    result = table_facts(table_source(), "group,score\n" + rows, first_number=1)
+    assert len(result.facts) == MAX_FACTS_PER_SOURCE
+    assert result.cut is True
+    (note,) = result.notes
+    assert f"first {MAX_FACTS_PER_SOURCE} rows" in note and "3 more" in note
+
+
+def test_blank_lines_and_a_byte_order_mark_are_not_rows():
+    text = "﻿group,score\n\ntreatment,53.8\n\n"
+    (fact,) = table_facts(table_source(), text, first_number=1).facts
+    assert fact.statement == "apollo_scores.csv: group = treatment; score = 53.8"

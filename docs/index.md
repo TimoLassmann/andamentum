@@ -6,11 +6,11 @@ Andamentum is a single Python package of tightly-scoped sub-modules covering the
 
 | Module | Role |
 |---|---|
-| **compose** | A task in, a finished document out (email, memo, report, article, how-to, proposal, grant): brief, evidence, outline, draft, independent checks, revision. No approval step; never sends anything. Its `compose.bundle` subpackage holds a document as a plain document folder (markdown sections with frontmatter, figures, references), rendered to .docx / .md / .html / .txt. |
+| **compose** | A task in, a finished document out (email, memo, report, article, how-to, proposal, grant): brief, evidence, outline, draft, then one review-and-revise loop over the whole document. No approval step; never sends anything. Its `compose.bundle` subpackage holds a document as a plain document folder (markdown sections with frontmatter, figures, references), rendered to .docx / .md / .html / .txt. |
 | **word** | Work on an existing Word file: checks (citations, cross-references, statistics, numbers), answers to comments and reviewers, bound numbers that refresh from result files, verified citations, drafting into Word as tracked changes. The input file is never edited. |
 | **figures** | Publication-quality scientific figure rendering — deterministic plotting of your data with journal-matched sizing (10 chart types, 7 journal palettes and the andamentum report palette). |
 | **typeset** | Standalone typesetting system (7 visual atoms, 3 named styles, HTML + PDF output) used by other modules. |
-| [**whetstone**](./whetstone.html) | Structured review of your own drafts → markdown / HTML / .docx with comments and tracked changes. The default run reviews, rewrites, checks the references and suggests a next step; flags turn parts off, and `revise` reviews, edits and reviews again until a condition you state (`--until`) or a fixed check (`--until-clean`) holds. Three review shapes over one substrate: `review` (criterion cascade, default), `checklist` (probe bank + coverage table), `panel` (simulated experts); plus `revise`, `reviewers`, `verify-provenance`. The reference check alone is `andamentum-references`; the style check alone is `andamentum-proofread`. |
+| [**whetstone**](./whetstone.html) | Structured review of your own drafts → markdown / HTML / .docx with comments and tracked changes. The default run reviews (every call reads the whole document and the sources you name), rewrites, checks the references and suggests a next step; flags turn parts off, and `revise` reviews, rewrites the whole document and reviews again, keeping a rewrite only when a gate passes, until a condition you state (`--until`) or a fixed check (`--until-clean`) holds. Three review shapes: `review` (one call per criterion, default), `checklist` (probe bank + coverage table), `panel` (simulated experts); plus `revise`, `reviewers`, `verify-provenance`. The reference check alone is `andamentum-references`; the style check alone is `andamentum-proofread`. |
 | [**references**](./whetstone.html) | Reference checking in any citation style — numbered, superscript, author-year, footnotes, Pandoc keys: citations against the list, then each entry against Crossref. Evidence first; a model only for what the text leaves open. |
 | **proofread** | Deterministic readability + style checking (SMOG, Flesch–Kincaid, weasel words, passive voice). No LLM. |
 | **vision_critique** | Bounded vision critique of rendered figures via local multimodal models. |
@@ -50,7 +50,7 @@ from andamentum.llm_judge import judge_score, judge_compare
 
 ## CLIs
 
-Sixteen tools are installed with the package, each with its own command. `andamentum list` prints this list (`andamentum list --json` for programs and agents), `andamentum <tool> ...` runs a tool, and every command follows the rules in [interface.md](./interface.md): `-o/--out`, `--json`, `-` for stdin, `--model` with no default, and the same exit codes. Run `--help` on any command for its options and examples; the [user guide](./guide.md) shows each tool with commands to copy.
+Nineteen tools are installed with the package, each with its own command. `andamentum list` prints this list (`andamentum list --json` for programs and agents), `andamentum <tool> ...` runs a tool, and every command follows the rules in [interface.md](./interface.md): `-o/--out`, `--json`, `-` for stdin, `--model` with no default, and the same exit codes. Run `--help` on any command for its options and examples; the [user guide](./guide.md) shows each tool with commands to copy.
 
 | Command | What it does | Model? |
 |---|---|---|
@@ -64,6 +64,8 @@ Sixteen tools are installed with the package, each with its own command. `andame
 | `andamentum-proofread` | Check readability and style of a text; no model. | none |
 | `andamentum-compose` | Write a document (email, memo, report, article, proposal, grant) from a task into a folder. | required |
 | `andamentum-word` | Work on an existing Word file: check it, answer reviewer comments, refresh numbers, insert citations. | for some uses |
+| `andamentum-paper` | Write a paper from a project folder (a description of the work, notes and result tables), reviewed and revised until a revision no longer improves it. | required |
+| `andamentum-model-check` | Check in a minute how a model behaves with andamentum: time, requests, tokens, thinking and a known answer. | required |
 | `andamentum-llm-judge` | Score a text, or compare two texts, against criteria with one model or a panel. | required |
 | `andamentum-figures` | Draw a publication-quality chart from a CSV or JSON table. | none |
 | `andamentum-vision-critique` | Check a rendered figure for overlapping labels, legibility and layout with a vision model. | required |

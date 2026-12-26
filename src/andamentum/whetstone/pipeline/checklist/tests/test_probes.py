@@ -16,6 +16,9 @@ from andamentum.whetstone.pipeline.checklist.probes import (
     ProbeFinding,
     normalise_tag,
 )
+from andamentum.whetstone.schemas import Quote
+
+_QUOTE = Quote(section_id="s1", char_start=0, char_end=9, text="the model")
 
 
 def _probe(**overrides: object) -> Probe:
@@ -32,7 +35,7 @@ def _probe(**overrides: object) -> Probe:
 
 
 def test_presence_finding_with_a_quote_is_accepted() -> None:
-    finding = ProbeFinding(probe_id="term_drift", issue="drifts", quote="the model")
+    finding = ProbeFinding(probe_id="term_drift", issue="drifts", quotes=(_QUOTE,))
     assert finding.shape == "presence"
 
 
@@ -52,7 +55,7 @@ def test_quote_and_missing_item_together_are_rejected() -> None:
         ProbeFinding(
             probe_id="missing_to_act",
             issue="both shapes at once",
-            quote="the cohort was small",
+            quotes=(_QUOTE,),
             missing_item="sample size",
             search_terms=("participants",),
         )

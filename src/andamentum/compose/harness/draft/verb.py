@@ -35,7 +35,7 @@ from .works import ResearchRun
 
 EXIT_OK, EXIT_USAGE, EXIT_OPEN = 0, 2, 1
 WORD_ROUNDS = 2
-WORD_ROLES = ("drafter", "judge")  # the critic and the reader are not used
+WORD_ROLES = ("drafter", "judge")  # the critic, which reviews and revises, defaults to the drafter's model
 
 
 class DraftParams(BaseModel):
@@ -77,7 +77,6 @@ class DraftParams(BaseModel):
     drafter: str | None = Field(default=None, description="model for the drafter")
     critic: str | None = Field(default=None, description="model for the critic")
     judge: str | None = Field(default=None, description="model for the judge")
-    reader: str | None = Field(default=None, description="model for the reader")
     max_rounds: int | None = Field(
         default=None,
         description=f"most revise rounds (default {WORD_ROUNDS})",

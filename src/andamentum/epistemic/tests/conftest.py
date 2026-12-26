@@ -460,7 +460,7 @@ def stub_llm_judge(monkeypatch):
     ) -> _StubbedJudge:
         recorder = _StubbedJudge()
 
-        async def _fake(output, criterion, context, *, model, temperature):
+        async def _fake(output, criterion, context, *, model, temperature, thinking=None):
             recorder.calls.append(
                 {
                     "model": model,

@@ -13,32 +13,26 @@ break:
    the result, where a reader of the report will see it — losing it to a
    terminal scrollback is the failure this is guarding.
 4. **An empty criterion set costs no criterion calls and no gap rounds.** The
-   line editor ships one, and the gap loop used to run its full round cap over
-   nothing and label what it found with a criterion the caller never selected.
+   line editor ships one; no criterion call, gap round or refute call may run
+   over nothing.
 """
 
 from __future__ import annotations
 
 import types
-from collections.abc import Callable
 from contextlib import ExitStack
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
+from andamentum.core.tests._text_stub import TextStub
+from andamentum.whetstone import review_document
 from andamentum.whetstone.pipeline.checklist.bank import probe_for
-from andamentum.whetstone.pipeline.checklist.graph import run_checklist
-from andamentum.whetstone.pipeline.checklist.run_probes import _PresenceFindings
-from andamentum.whetstone.pipeline.consolidate import _Consolidation
-from andamentum.whetstone.pipeline.extract import _ClaimSpans, _Requote
+from andamentum.whetstone.pipeline.checklist.run import run_checklist
 from andamentum.whetstone.pipeline.extract_criteria import (
     _ExtractedCriterion,
     _ExtractionResult,
 )
-from andamentum.whetstone.pipeline.gaps import _DemandList
-from andamentum.whetstone.pipeline.graph import run_review
-from andamentum.whetstone.pipeline.review import _CriterionFindings
 from andamentum.whetstone.pipeline.reviewers import PROFILES
-from andamentum.whetstone.pipeline.synth import StructuredReview
 
 SRC = (
     "# Introduction\n\nWe propose a fast method.\n\n"
@@ -50,7 +44,7 @@ SRC = (
 
 
 def _router(defn: Any, _model: Any) -> Any:
-    """The non-criterion agents: extraction, gaps, consolidation, synthesis."""
+    """The guidelines extractor, the only agent a review run builds."""
     name = defn.name
 
     class _Agent:
@@ -58,27 +52,13 @@ def _router(defn: Any, _model: Any) -> Any:
             return fn
 
         async def run(self, _prompt: str, **_kwargs: Any) -> Any:
-            if name == "extract_claims":
-                out: Any = _ClaimSpans(claims=["We propose a fast method."])
-            elif name == "requote":
-                out = _Requote(quote="")
-            elif name == "extract_criteria":
-                out = _ExtractionResult(
+            if name == "extract_criteria":
+                out: Any = _ExtractionResult(
                     criteria=[
                         _ExtractedCriterion(
                             name="House rule", questions=["Is the house rule kept?"]
                         )
                     ]
-                )
-            elif name == "gap_analysis":
-                out = _DemandList(demands=[])
-            elif name == "consolidate":
-                out = _Consolidation(groups=[])
-            elif name in ("synthesise", "critique_revise"):
-                out = StructuredReview(
-                    synopsis="A short methods paper.",
-                    strengths=["clear contribution"],
-                    weaknesses=["no baseline"],
                 )
             else:  # pragma: no cover - a new agent would have to be routed
                 raise AssertionError(f"unexpected agent: {name}")
@@ -87,75 +67,39 @@ def _router(defn: Any, _model: Any) -> Any:
     return _Agent()
 
 
-def _criterion_recorder(prompts: list[str]) -> Callable[..., Any]:
-    def factory(_criterion: Any, _agent_model: str) -> Any:
-        class _Agent:
-            def output_validator(self, fn: Any) -> Any:
-                return fn
-
-            async def run(self, prompt: str, **_kwargs: Any) -> Any:
-                prompts.append(prompt)
-                return types.SimpleNamespace(output=_CriterionFindings(findings=[]))
-
-        return _Agent()
-
-    return factory
-
-
-def _probe_recorder(prompts: list[str]) -> Callable[..., Any]:
-    def factory(*, output_type: type, instructions: str, agent_model: str) -> Any:
-        class _Agent:
-            async def run(self, prompt: str, **_kwargs: Any) -> Any:
-                prompts.append(prompt)
-                return types.SimpleNamespace(output=_PresenceFindings(findings=[]))
-
-        return _Agent()
-
-    return factory
-
-
 async def _review(*, prompts: list[str], **kwargs: Any) -> Any:
-    with ExitStack() as stack:
-        for module in ("extract", "extract_criteria", "gaps", "consolidate", "synth"):
-            stack.enter_context(
-                patch(
-                    f"andamentum.whetstone.pipeline.{module}.build_pydantic_ai_agent",
-                    new=_router,
-                )
-            )
-            stack.enter_context(
-                patch(
-                    f"andamentum.whetstone.pipeline.{module}.resolve_model",
-                    new=lambda _x: None,
-                )
-            )
-        stack.enter_context(
-            patch(
-                "andamentum.whetstone.pipeline.review._build_agent",
-                new=_criterion_recorder(prompts),
-            )
-        )
-        return await run_review(SRC, model="stub", cap=1, **kwargs)
+    """One review of ``SRC`` by the whole-document reviewer over a stub model.
 
-
-async def _checklist(*, prompts: list[str], **kwargs: Any) -> Any:
+    The prompts of every call are appended to *prompts*. Only the guidelines
+    extractor is an agent of its own; it is routed to a fixed criterion.
+    """
+    stub = TextStub(lambda _instructions, _prompt: "NONE")
     with ExitStack() as stack:
         stack.enter_context(
             patch(
-                "andamentum.whetstone.pipeline.extract.build_pydantic_ai_agent",
+                "andamentum.whetstone.pipeline.extract_criteria.build_pydantic_ai_agent",
                 new=_router,
             )
         )
         stack.enter_context(
-            patch("andamentum.whetstone.pipeline.extract.resolve_model", new=lambda _x: None)
-        )
-        stack.enter_context(
             patch(
-                "andamentum.whetstone.pipeline.checklist.run_probes._build_agent",
-                new=_probe_recorder(prompts),
+                "andamentum.whetstone.pipeline.extract_criteria.resolve_model",
+                new=lambda _x: None,
             )
         )
-        return await run_checklist(SRC, model="stub", **kwargs)
+        result = await review_document(
+            SRC, model=cast(Any, stub.model), editor=False, **kwargs
+        )
+    prompts.extend(prompt for _instructions, prompt in stub.calls)
+    return result
+
+
+async def _checklist(*, prompts: list[str], **kwargs: Any) -> Any:
+    """One checklist run of ``SRC`` over a stub model that finds nothing."""
+    stub = TextStub(lambda _instructions, _prompt: "NONE")
+    result = await run_checklist(SRC, model=cast(Any, stub.model), **kwargs)
+    prompts.extend(prompt for _instructions, prompt in stub.calls)
+    return result
 
 
 # ── 1. no reviewer means no change ──────────────────────────────────────────
@@ -164,7 +108,7 @@ async def _checklist(*, prompts: list[str], **kwargs: Any) -> Any:
 async def test_no_reviewer_leaves_the_prompts_and_the_result_alone() -> None:
     prompts: list[str] = []
     result = await _review(prompts=prompts, document_type="academic")
-    assert prompts, "the cascade must still have run"
+    assert prompts, "the criteria must still have run"
     assert not any("REVIEWER BRIEF" in prompt for prompt in prompts)
     assert result.reviewer_header is None
 
@@ -202,7 +146,7 @@ async def test_a_reviewer_supplies_its_criteria_and_its_stance() -> None:
     for prompt, criterion in zip(prompts, profile.criteria or ()):
         assert prompt.startswith("REVIEWER BRIEF")
         assert profile.brief in prompt
-        assert f"CRITERION: {criterion.name}" in prompt
+        assert f"Criterion: {criterion.name}" in prompt
 
 
 async def test_a_reviewer_supplies_its_probes_in_its_own_order() -> None:
@@ -277,7 +221,7 @@ async def test_guidelines_survive_a_reviewer_that_carries_criteria() -> None:
         guidelines_text="Check that the house rule is kept.",
     )
     assert len(prompts) == 1
-    assert "CRITERION: House rule" in prompts[0]
+    assert "Criterion: House rule" in prompts[0]
     # The stance still arrives: the guidelines replaced the questions, not the
     # reviewer.
     assert prompts[0].startswith("REVIEWER BRIEF")
@@ -341,20 +285,12 @@ async def test_a_fitting_reviewer_warns_about_nothing() -> None:
 
 async def test_the_line_editor_makes_no_criterion_call_and_no_gap_round() -> None:
     prompts: list[str] = []
-    calls: list[Any] = []
+    result = await _review(
+        prompts=prompts,
+        document_type="academic",
+        reviewer=PROFILES["editor"],
+        depth="deep",
+    )
 
-    async def _gap_loop(*args: Any, **kwargs: Any) -> list[Any]:  # pragma: no cover
-        calls.append(kwargs)
-        return list(args[1])
-
-    with patch("andamentum.whetstone.pipeline.graph.gap_loop", new=_gap_loop):
-        result = await _review(
-            prompts=prompts, document_type="academic", reviewer=PROFILES["editor"]
-        )
-
-    assert prompts == []
-    assert calls == [], "the gap loop has no coverage to re-examine"
-    # The run still completed: claim extraction, synthesis and self-critique
-    # are unconditional, which is why the profile's description says so.
-    assert result.summary
+    assert prompts == [], "no criterion, no gap round and no refute call"
     assert result.reviewer_header is not None

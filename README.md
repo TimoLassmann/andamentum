@@ -45,12 +45,14 @@ Two commitments shape the whole package:
 
 **Reviewing your own drafts**
 - `andamentum.whetstone` — review of your own drafts. One command reviews,
-  rewrites as tracked changes, checks the references (with a Crossref
-  lookup) and lists what the draft claims as new; flags turn parts off
-  (`--offline` makes no network call besides the model). Also `revise`
-  (review → edit → re-review until a condition you state, or a fixed check,
-  holds), panel mode, checklist mode (a fixed bank of quota-driven probes →
-  deterministic coverage table), and an opt-in web novelty check
+  rewrites as tracked changes and checks the references (with a Crossref
+  lookup); every review call reads the whole document and the sources you
+  name (`--source`), and flags turn parts off (`--offline` makes no network
+  call besides the model). Also `revise` (review → rewrite the whole
+  document → keep it only if a gate passes, until a condition you state, or a
+  fixed check, holds), panel mode, checklist mode (a fixed bank of
+  quota-driven probes → deterministic coverage table), and an opt-in novelty
+  check of what the draft claims as new
 - `andamentum.references` — reference checking in any citation style
   (numbers in brackets or parentheses, superscript, author-year, footnotes,
   Pandoc keys): citations against the list, then each entry against
@@ -144,7 +146,7 @@ line; there is no environment variable and no default model.
 
 ## Command-line tools
 
-Sixteen tools are installed with the package, each with its own command.
+Nineteen tools are installed with the package, each with its own command.
 `andamentum list` prints them (`--json` for programs and agents) and
 `andamentum <tool> ...` runs one. Every command follows the same rules
 ([docs/interface.md](docs/interface.md)): `-o/--out` for output, `--json`,
@@ -165,6 +167,8 @@ has more examples for each tool; `--help` lists every flag.
 | `andamentum-proofread` | Readability and style check, the same result every time | `andamentum-proofread draft.md` | none |
 | `andamentum-compose` | Write a new document (email, memo, report, article, how-to, proposal, grant) from a task into a folder | `andamentum-compose write "A memo on the SaltLog pilot" -o memo --model M` | required to write; none for the folder commands |
 | `andamentum-word` | Work on a Word file you have: check it, answer reviewers, refresh numbers, insert citations; your file is never changed | `andamentum-word check draft.docx -o checked` | required for `respond`, `bind-numbers`, `draft` |
+| `andamentum-paper` | Write a paper from a project folder (`brief.md`, `sources/`, `results/`) into a folder: one model drafts the whole paper, then reviews and revises it, keeping a revision only when it is better | `andamentum-paper apollo-study -o apollo-paper --model M` | required |
+| `andamentum-model-check` | Check in a minute how a model behaves with andamentum: time, requests, tokens, thinking text and a known answer, at default thinking and with thinking off | `andamentum-model-check --model M` | required |
 | `andamentum-llm-judge` | Score a text, or compare two, against criteria with one judge or a panel | `andamentum-llm-judge score "TEXT" --model M` | required |
 | `andamentum-figures` | Draw a publication-quality chart from a CSV or JSON table | `andamentum-figures results.csv --kind bar --x group --y value -o figure.svg` | none |
 | `andamentum-vision-critique` | Check a rendered figure for overlapping labels, legibility and layout | `andamentum-vision-critique figure.png --model ollama:qwen3.8` | required (vision) |

@@ -2,7 +2,8 @@
 
 One code path serves every genre. The orchestrator reads a ``Genre``; nothing
 branches on a genre name. A genre is a skeleton (sections with purposes and word
-ranges), a word range, a review mode and a block of style notes.
+ranges), a word range, the reviewer and document type the review uses, and a
+block of style notes.
 """
 
 from __future__ import annotations
@@ -42,10 +43,8 @@ class Genre(BaseModel):
     word_range: tuple[int, int]
     cites: bool
     figures: bool
-    review: Literal["checklist", "review"]
     whetstone_document_type: str
     reviewer: str | None
-    max_grade_level: float | None
     reader_question_hints: list[str]
     style_notes: str
     outputs: list[OutputFormat]
@@ -108,10 +107,8 @@ EMAIL = Genre(
     word_range=(50, 300),
     cites=False,
     figures=False,
-    review="checklist",
     whetstone_document_type="general",
     reviewer=None,
-    max_grade_level=10.0,
     reader_question_hints=[
         "What is being asked of the reader?",
         "By when must the reader act?",
@@ -157,10 +154,8 @@ MEMO = Genre(
     word_range=(300, 1200),
     cites=False,
     figures=False,
-    review="review",
     whetstone_document_type="external_communication",
     reviewer="reader",
-    max_grade_level=None,
     reader_question_hints=[
         "What decision is being asked for?",
         "What is the recommendation?",
@@ -206,10 +201,8 @@ REPORT = Genre(
     word_range=(1500, 6000),
     cites=True,
     figures=True,
-    review="review",
     whetstone_document_type="general",
     reviewer=None,
-    max_grade_level=None,
     reader_question_hints=[
         "What is the main finding?",
         "What is the most important recommendation?",
@@ -255,10 +248,8 @@ ARTICLE = Genre(
     word_range=(2500, 8000),
     cites=True,
     figures=True,
-    review="review",
     whetstone_document_type="academic",
     reviewer=None,
-    max_grade_level=None,
     reader_question_hints=[
         "What question does the work address?",
         "What is the main result?",
@@ -305,10 +296,8 @@ HOWTO = Genre(
     word_range=(300, 3000),
     cites=False,
     figures=False,
-    review="review",
     whetstone_document_type="tutorial",
     reviewer=None,
-    max_grade_level=None,
     reader_question_hints=[
         "What does the reader need before starting?",
         "What is the first step?",
@@ -364,10 +353,8 @@ PROPOSAL = Genre(
     word_range=(800, 4000),
     cites=True,
     figures=False,
-    review="review",
     whetstone_document_type="external_communication",
     reviewer="adversary",
-    max_grade_level=None,
     reader_question_hints=[
         "What problem does this solve for the client?",
         "What does it cost and how long does it take?",
@@ -429,10 +416,8 @@ GRANT = Genre(
     word_range=(1500, 10000),
     cites=True,
     figures=True,
-    review="review",
     whetstone_document_type="academic",
     reviewer="adversary",
-    max_grade_level=None,
     reader_question_hints=[
         "What is the central question and why does it matter?",
         "What will be done, in what order?",

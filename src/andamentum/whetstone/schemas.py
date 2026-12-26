@@ -49,6 +49,9 @@ class Quote(BaseModel):
     char_start: int  # offset in the whole reviewed document
     char_end: int
     text: str  # what was quoted; see the note above
+    # "" is the reviewed document; otherwise the name of the ``Source`` the
+    # offsets index (the offsets are then in that source's text).
+    source: str = ""
 
 
 class Finding(BaseModel):
@@ -114,6 +117,19 @@ class Finding(BaseModel):
                 data["severity"], "consider"
             )
         return data
+
+
+def document_quotes(finding: Finding) -> list[Quote]:
+    """The quotes of *finding* that are words of the reviewed document, with a
+    real span. Only these have an address in the document; a quote of a source
+    (``Quote.source`` not empty) is in another text, and its offsets mean
+    nothing here."""
+    return [q for q in finding.quotes if not q.source and q.char_start < q.char_end]
+
+
+def source_quotes(finding: Finding) -> list[Quote]:
+    """The quotes of *finding* that are words of a source, not of the document."""
+    return [q for q in finding.quotes if q.source]
 
 
 class Edit(BaseModel):
@@ -184,6 +200,11 @@ class ReviewMetrics(BaseModel):
     edits_count: int = 0
     sections_processed: int = 0
     reflection_rounds_used: int = 0  # how many of reflection_round_cap got consumed
+    # The new reviewer's quote check: findings with no quote found in the first
+    # pass, how many the repair call anchored, how many were dropped for good.
+    quotes_unanchored: int = 0
+    quotes_repaired: int = 0
+    quotes_dropped: int = 0
 
 
 # ── Panel-mode types ────────────────────────────────────────────────────
@@ -499,12 +520,12 @@ class ReviewResult(BaseModel):
     when a caller sets them.
     """
 
-    summary: str = ""  # filled in Phase 4 (Synthesise)
+    summary: str = ""  # one line of counts, written by code
     findings: list[Finding] = Field(default_factory=list)  # post-LLM, Phase 2+
     deterministic_findings: list[Finding] = Field(default_factory=list)
     # Criteria whose reviewer call crashed and contributed nothing — recorded
     # so renderers can flag partial coverage instead of presenting an
-    # incomplete cascade as a complete review.
+    # incomplete review as a complete one.
     failed_criteria: list[str] = Field(default_factory=list)
     # Aggregate-failure flag: set (with a reason) when the soft-failure
     # rate crossed the pipeline's threshold — e.g. most review criteria
@@ -518,8 +539,8 @@ class ReviewResult(BaseModel):
     # Populated only when the editor ran (editor=True); empty otherwise,
     # which is not the same as 'every finding was fixed'.
     declined_findings: list[DeclinedFinding] = Field(default_factory=list)
-    # What the draft claims as new, found on every run and verified on none
-    # of them unless --check-novelty was passed. Empty means the extractor
+    # What the draft claims as new. Filled only when --check-novelty was
+    # passed; empty otherwise. With the flag, empty means the extractor
     # found no assertion of being first/novel/unique — a short story or a
     # tutorial produces an empty list naturally, so no document-type rule
     # is needed.
@@ -548,6 +569,10 @@ class ReviewResult(BaseModel):
     guideline_evaluations: list[GuidelineEvaluation] = Field(default_factory=list)
     # Not filled by any current pipeline (see the class docstring).
     custom_evaluations: list[CustomEvaluation] = Field(default_factory=list)
+    # The document type the review used: the caller's, or the classifier's
+    # answer. ``"auto"`` when no step needed one. A caller that reviews the same
+    # document again passes it back, so the classifier runs once.
+    document_type: str = "auto"
     # Which reviewer profile produced this and how it was configured.
     # None when the default reviewer ran — see ReviewerHeader.
     reviewer_header: ReviewerHeader | None = None

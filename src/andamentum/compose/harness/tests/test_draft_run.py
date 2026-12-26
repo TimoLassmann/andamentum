@@ -33,6 +33,8 @@ from ._draft_helpers import (
     ROLES,
     SECTIONS,
     default_script,
+    LoopStub,
+    install_loop,
     install_script,
     make_project,
     saltlog_cite_tools,
@@ -234,14 +236,14 @@ async def test_the_checks_ran_on_the_draft(written: tuple[DraftResult, Path]) ->
         for e in ProjectStore(result.project).read_events()
         if e.get("type") == "check_run"
     ]
-    assert len(runs) == 1
-    assert set(listed(runs[0], "checks")) >= {
+    assert len(runs) == 2  # the loop's built copy, then the final build
+    assert set(listed(runs[-1], "checks")) >= {
         "crossrefs",
         "statistics",
         "abstract_body",
         "numbers",
     }
-    assert "citations" in listed(runs[0], "skipped")  # offline
+    assert "citations" in listed(runs[-1], "skipped")  # offline
 
 
 # ------------------------------------------------------------- without extras
@@ -355,14 +357,11 @@ FLIPPED = "The groups differed, t(28) = 0.50, p = .01 [[f2]]."
 FIXED = "The groups did not differ, t(28) = 0.50, p = .62 [[f2]]."
 
 
-def results_with(body: str, *, fixed: str | None) -> dict:
+def results_with(body: str) -> dict:
     handlers = default_script()
     original = handlers[SectionBody]
 
     def section_body(message: str) -> SectionBody:
-        if "ISSUES TO RESOLVE" in message:
-            assert "statistics" in message and "p" in message
-            return SectionBody(body=fixed if fixed is not None else body)
         if "SECTION: Results" in message:
             return SectionBody(body=body)
         return original(message)  # type: ignore[return-value]
@@ -371,78 +370,132 @@ def results_with(body: str, *, fixed: str | None) -> dict:
     return handlers
 
 
-async def test_an_error_in_a_drafted_paragraph_sends_the_section_to_the_reviser(
+async def test_the_loop_gets_only_the_drafted_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    script = install_script(monkeypatch, results_with(FLIPPED, fixed=FIXED))
+    script = install_script(monkeypatch)
+    loop = script.loop
+    assert loop is not None
+    await write(tmp_path)
+    assert len(loop.texts) == 1
+    text = loop.texts[0]
+    assert text.startswith("# SaltLog pilot\n\n## Abstract\n\n")
+    assert all(f"## {title}" in text for title in SECTIONS)
+    assert BODIES["Results"] in text
+    names = [s.name for s in loop.calls[0]["sources"]]  # type: ignore[attr-defined]
+    assert names[:2] == ["brief", "facts"] and "scores.csv" in names
+    assert loop.calls[0]["spec"].max_rounds == 2  # type: ignore[attr-defined]
+    assert "[[f12]]" in str(loop.calls[0]["instructions"])
+
+
+async def test_a_kept_revision_is_what_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_script(monkeypatch, results_with(FLIPPED))
+    install_loop(monkeypatch, lambda text: text.replace(FLIPPED, FIXED))
     result = await write(tmp_path)
-    assert [(r.round, r.errors, r.revised) for r in result.rounds] == [
-        (0, 1, []),
-        (1, 0, ["Results"]),
-    ]
-    assert result.open_errors == [] and result.exit_code == 1  # author questions remain
+    assert result.open_errors == []
     text = open_docx(tmp_path / "paper.docx").text()
     assert "p = .62" in text and "p = .01" not in text
-    assert (
-        "revised by stub:drafter after automated checks reported errors"
-        in result.statement
-    )
-    assert (
-        sum(1 for t, m in script.calls if t is SectionBody and "ISSUES TO RESOLVE" in m)
-        == 1
-    )
+    assert "Results" in result.statement and "revised by stub:critic" in result.statement
+    assert result.stop == "condition_met"
 
 
-async def test_an_error_that_stays_is_a_comment_and_exit_4(
+async def test_the_check_errors_of_a_built_copy_are_findings_of_the_review(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    install_script(monkeypatch, results_with(FLIPPED, fixed=None))
+    script = install_script(monkeypatch, results_with(FLIPPED))
+    loop = script.loop
+    assert loop is not None
+    await write(tmp_path)
+    assert [(f.category, f.severity) for f in loop.findings] == [("statistics", "major")]
+
+
+async def test_an_error_that_stays_is_a_comment_and_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_script(monkeypatch, results_with(FLIPPED))
     result = await write(tmp_path)
     assert result.exit_code == 1
     assert len(result.open_errors) == 1 and result.open_errors[0].startswith(
         "statistics:"
     )
-    # the reviser made no change, so the loop stopped after one revision attempt
-    assert [(r.round, r.errors) for r in result.rounds] == [(0, 1)]
     view = open_docx(tmp_path / "paper.docx")
     flagged = [c for c in view.comments if c.text.startswith("[error] statistics")]
     assert len(flagged) == 1 and flagged[0].author == "andamentum compose"
     assert any(q.startswith("statistics:") for q in result.author_questions)
-    assert "## Open check errors" in result.report.read_text()
-
-
-async def test_max_rounds_bounds_the_repair(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls = {"n": 0}
-    handlers = default_script()
-    original = handlers[SectionBody]
-
-    def section_body(message: str) -> SectionBody:
-        if "ISSUES TO RESOLVE" in message:
-            calls["n"] += 1
-            return SectionBody(body=FLIPPED.replace("0.50", f"0.5{calls['n']}"))
-        if "SECTION: Results" in message:
-            return SectionBody(body=FLIPPED)
-        return original(message)  # type: ignore[return-value]
-
-    handlers[SectionBody] = section_body
-    install_script(monkeypatch, handlers)
-    result = await write(tmp_path, max_rounds=2)
-    assert calls["n"] == 2
-    assert [r.round for r in result.rounds] == [0, 1, 2]
-    assert result.exit_code == 1
+    report = result.report.read_text()
+    assert "## Open check errors" in report and "## Revise loop" in report
 
 
 async def test_max_rounds_zero_only_checks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    script = install_script(monkeypatch, results_with(FLIPPED, fixed=FIXED))
+    script = install_script(monkeypatch, results_with(FLIPPED))
     result = await write(tmp_path, max_rounds=0)
-    assert result.exit_code == 1
-    assert not any(
-        "ISSUES TO RESOLVE" in m for t, m in script.calls if t is SectionBody
+    assert script.loop is not None and script.loop.calls == []  # no loop, no revision
+    assert (result.stop, result.rounds) == ("not_run", [])
+    assert result.exit_code == 1 and len(result.open_errors) == 1  # still checked
+
+
+async def test_a_round_is_reported_with_its_gate_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from andamentum.whetstone import ReviewResult
+    from andamentum.whetstone.revise import GateResult, RoundRecord
+
+    install_script(monkeypatch)
+
+    async def loop(document: object, **kwargs: object):  # noqa: ANN202
+        stub = LoopStub()
+        done = await stub(document, **kwargs)
+        gate = GateResult(
+            kept=False,
+            reason="extra",
+            detail="typed_citations: 0 before, 1 after",
+            counts_before={},
+            counts_after={},
+            words_before=10,
+            words_after=11,
+        )
+        record = RoundRecord(
+            round=1,
+            review=ReviewResult(),
+            quotes_dropped=0,
+            condition_holds=False,
+            condition_reason="x",
+            gate=gate,
+        )
+        return done.model_copy(update={"rounds": [record], "stop": "no_gain"})
+
+    monkeypatch.setattr("andamentum.compose.harness.draft.run.revise_document", loop)
+    result = await write(tmp_path)
+    assert [(r.round, r.gate, r.kept) for r in result.rounds] == [(1, "extra", False)]
+    assert result.stop == "no_gain"
+    report = result.report.read_text()
+    assert "gate extra: typed_citations: 0 before, 1 after" in report
+
+
+async def test_a_revision_that_types_a_citation_is_refused_by_the_real_gate() -> None:
+    from andamentum.compose.harness.draft.loop import (
+        lost_markers_check,
+        typed_citations_check,
     )
+    from andamentum.whetstone.revise.gate import gate
+
+    before = "# T\n\n## Intro\n\nSchools used logs [[f1]]. Scores rose [[f2]].\n"
+    typed = before.replace("Schools used logs", "Marlowe and Idris (2021) found logs")
+    dropped = before.replace(" [[f2]]", "")
+    for after, name in ((typed, "typed_citations"), (dropped, "lost_markers")):
+        verdict = await gate(
+            before,
+            after,
+            sources=[],
+            judge_model="stub:judge",
+            extra_checks=[typed_citations_check(), lost_markers_check(before)],
+        )
+        assert (verdict.kept, verdict.reason) == (False, "extra")
+        assert verdict.detail.startswith(f"{name}: 0 before, 1 after")
 
 
 TYPED = (
@@ -467,22 +520,14 @@ def typed_citation_script(*, fixed: bool):
     return handlers
 
 
-async def test_a_typed_citation_goes_back_to_the_reviser(
+async def test_a_typed_citation_is_a_finding_of_the_review(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    script = install_script(monkeypatch, typed_citation_script(fixed=True))
-    result = await write(tmp_path)
-    assert [(r.round, r.errors, r.revised) for r in result.rounds] == [
-        (0, 1, []),
-        (1, 0, ["Introduction"]),
-    ]
-    assert result.open_errors == []
-    assert "Marlowe" not in open_docx(tmp_path / "paper.docx").text()
-    assert any(
-        "types the citation 'Marlowe and Idris (2021)'" in m
-        for t, m in script.calls
-        if t is SectionBody
-    )
+    script = install_script(monkeypatch, typed_citation_script(fixed=False))
+    assert script.loop is not None
+    await write(tmp_path)
+    typed = [f for f in script.loop.findings if f.category == "typed_citations"]
+    assert len(typed) == 1 and "Marlowe and Idris (2021)" in typed[0].rationale
 
 
 async def test_a_typed_citation_that_stays_is_an_error_comment_and_never_supported(
@@ -557,6 +602,12 @@ async def test_into_adds_the_named_section_and_leaves_the_rest(
     assert texts[6] == BODIES["Discussion"]
     # one draft call only: the other planned sections were not written
     assert sum(1 for t, _ in script.calls if t is SectionBody) == 1
+    # the loop revises the drafted text only; the existing text is one of its sources
+    assert script.loop is not None
+    assert "Reading support matters" not in script.loop.texts[0]
+    assert script.loop.texts[0].count("## ") == 1  # the one section written
+    loop_sources = {x.name: x.text for x in script.loop.calls[0]["sources"]}  # type: ignore[attr-defined]
+    assert "Reading support matters" in loop_sources["the existing document text"]
     # the existing text went to the workers as a source
     assert any("Reading support matters" in m for _, m in script.calls)
     # new paragraphs are tracked insertions, existing ones are not
@@ -670,7 +721,7 @@ async def test_out_must_not_be_the_input(tmp_path: Path) -> None:
 
 
 async def test_roles_are_required_by_type() -> None:
-    assert set(Roles.model_fields) == {"drafter", "critic", "judge", "reader"}
+    assert set(Roles.model_fields) == {"drafter", "critic", "judge"}
 
 
 async def test_into_a_zotero_document_the_citation_is_a_zotero_field(

@@ -24,11 +24,11 @@ def build_parser() -> argparse.ArgumentParser:
         description="Measure a closed question: is a lower step safe and better?",
         epilog=(
             "examples:\n"
-            "  python -m andamentum.core.questions.bench fetch --task claim-supported -o data/questions/claim-supported/cases\n"
-            "  python -m andamentum.core.questions.bench run --task claim-supported --cases data/questions/claim-supported/cases -o data/questions/claim-supported/run --model ollama:M --decision-model D\n"
-            "  python -m andamentum.core.questions.bench report data/questions/claim-supported/run\n"
+            "  python -m andamentum.core.questions.bench fetch --task sentence-role -o data/questions/sentence-role/cases\n"
+            "  python -m andamentum.core.questions.bench run --task sentence-role --cases data/questions/sentence-role/cases -o data/questions/sentence-role/run --model ollama:M --decision-model D\n"
+            "  python -m andamentum.core.questions.bench report data/questions/sentence-role/run\n"
             "  python -m andamentum.core.questions.bench prepare my-draft.md --task sentence-role -o data/questions/mine/cases\n"
-            "  python -m andamentum.core.questions.bench shadow recheck.jsonl"
+            "  python -m andamentum.core.questions.bench shadow shadow-record.jsonl"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

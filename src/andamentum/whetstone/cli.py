@@ -4,12 +4,13 @@ Review your own draft and write the review as markdown, HTML or tracked
 changes in Word. Subcommands:
 
     andamentum-whetstone [review] INPUT --model M -o OUT [...]
-        Criterion-cascade review (the default; the word ``review`` is optional
+        Whole-document review (the default; the word ``review`` is optional
         when the first argument is a file).
 
     andamentum-whetstone revise INPUT (--until TEXT | --until-clean KIND)
             --model M -o OUT [...]
-        Review, edit and review again until a condition holds.
+        Review, rewrite the whole document and review again until a
+        condition holds.
 
     andamentum-whetstone panel INPUT --model M -o OUT --i-am-the-author [...]
         Multi-expert simulated peer review.
@@ -30,7 +31,8 @@ readability and style check is ``andamentum-proofread``. ``review`` runs the
 reference check as one of its default steps (``--no-references`` skips it).
 
 Exit codes:
-    0 — success
+    0 — success (``revise``: the condition held, or ``--until-clean structure``
+        made its rounds)
     1 — ran, negative result: ``revise`` stopped before its condition held
         (its output is still written); ``verify-provenance`` found no
         marker
@@ -49,7 +51,6 @@ import logging
 import os
 import shlex
 import sys
-import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn, Sequence
@@ -63,6 +64,8 @@ from rich.table import Table
 if TYPE_CHECKING:
     from andamentum.core.decisions import DecisionModel
     from andamentum.deep_research import NoveltyResearch
+
+    from .sources import Source
 
 _LOGGER_NAME = "andamentum.whetstone"
 
@@ -88,16 +91,23 @@ first argument is a file):
   review      "help me improve this draft" — the default, and most of
               what you need in one run: findings as comments, rewrites
               as tracked changes, the reference check, and a list of
-              what the draft claims as new. --no-editor and
-              --no-references turn parts off; --offline keeps the run
-              off the network.
-  revise      "revise it until this holds" — review, edit and review
-              again until a condition holds: one you state (--until) or
-              a fixed check coming back clean (--until-clean).
-  checklist   "run the standard check" — fixed probe bank, same shape
-              every run, deterministic coverage table. Pre-submission,
-              draft-vs-draft, CI. The output centres on that table;
-              findings hang off it rather than off synthesised prose.
+              what the draft claims as new (with --check-novelty).
+              --no-editor and --no-references turn parts off;
+              --offline keeps the run off the network; --depth sets how
+              hard it looks; --source adds the files the draft was
+              written from, so numbers and claims are checked against
+              them.
+  revise      "revise it until this holds" — review, rewrite the whole
+              document and review again until a condition holds: one
+              you state (--until) or a fixed check coming back clean
+              (--until-clean). A rewrite is kept only if it adds no
+              number, interval or placeholder the sources do not give,
+              keeps its length, and a judge prefers it.
+  checklist   "run the standard check" — fixed probe bank, one call per
+              probe, same shape every run, deterministic coverage table.
+              Pre-submission, draft-vs-draft, CI. The output centres on that
+              table; findings hang off it rather than off synthesised prose.
+              --source adds the files the draft was written from.
   panel       simulated multi-expert peer review of your own draft
   reviewers   list the named reviewers you can pass to --reviewer
 
@@ -152,17 +162,16 @@ EXAMPLES
     andamentum-whetstone draft.md --model anthropic:claude-haiku-4-5 \\
         --reviewer methods -o review.md
 
-    # Revise until a condition in your words holds (or stop honestly): a
-    # separate model call judges it every round, never the pass that edited
+    # Revise until a condition in your words holds (or stop honestly): the
+    # condition is one more criterion of every round's review
     andamentum-whetstone revise draft.docx --model anthropic:claude-haiku-4-5 \\
         --reviewer reader --until "the flow is correct" \\
         -o draft.revised.docx
 
-    # Revise until the reference check comes back clean: its problems go to
-    # the editor, and the loop stops once the citations and the list agree,
-    # twice running
-    andamentum-whetstone revise draft.docx --model anthropic:claude-haiku-4-5 \\
-        --until-clean citations -o draft.revised.docx
+    # Revise against the table the draft was written from, until the review
+    # raises no major or moderate problem
+    andamentum-whetstone revise draft.md --model anthropic:claude-haiku-4-5 \\
+        --until-clean structure --source results.csv -o draft.revised.md
 
     # Which reviewers exist, and which suit this kind of document
     andamentum-whetstone reviewers --document-type academic
@@ -174,6 +183,10 @@ EXAMPLES
     # Checklist: one quota-driven probe per defect class + coverage table
     andamentum-whetstone checklist draft.md --model anthropic:claude-haiku-4-5 \\
         -o checklist.md
+
+    # The same, with the table the draft was written from
+    andamentum-whetstone checklist draft.md --model anthropic:claude-haiku-4-5 \\
+        --source results.csv -o checklist.md
 
     # Checklist against the non-academic bank, straight into Word
     andamentum-whetstone checklist memo.docx --model anthropic:claude-haiku-4-5 \\
@@ -195,28 +208,37 @@ EXIT CODES
 _REVISE_EPILOG = """\
 EXAMPLES
 
-    # A condition in your own words, judged every round by a separate call
+    # A condition in your own words, as one more criterion of every round
     andamentum-whetstone revise draft.docx --model anthropic:claude-haiku-4-5 \\
         --until "the introduction motivates the study" -o draft.revised.docx
 
-    # Until the review raises no major or moderate problem
-    andamentum-whetstone revise draft.docx --model anthropic:claude-haiku-4-5 \\
-        --until-clean structure -o draft.revised.docx
+    # Until the review raises no major or moderate problem, against the table
+    # the draft was written from; Markdown and Word at once
+    andamentum-whetstone revise draft.md --model anthropic:claude-haiku-4-5 \\
+        --until-clean structure --source results.csv \\
+        -o draft.revised.md -o draft.revised.docx
 
     # Until every named figure matches its caption and the text
     andamentum-whetstone revise draft.docx --model anthropic:claude-haiku-4-5 \\
         --until-clean figures --figure "Figure 1=fig1.png" \\
         --figure-model ollama:qwen3.8 -o draft.revised.docx
 
+OUTPUT
+    -o FILE.md      the revised text; .html the same, typeset; .docx the input
+                    with every change as a tracked change (a new heading, a
+                    table that changes shape and a changed heading level cannot
+                    be carried into a Word file; the run lists them as not done)
+
 EXIT CODES
-    0  the condition held, twice running
-    1  stopped before it held (no progress, the round cap, or a check that
-       cannot be made); the output is still written, with an author question
-       naming what is left
+    0  the condition held, or --until-clean structure made its rounds
+    1  stopped before it held (a revision the gate did not keep, the round
+       cap of another check, or a check that cannot be made); the output is
+       the last kept text
     2  usage error: a wrong or missing argument, or a refusal
-    3  the input or a --figure file could not be read
+    3  the input, a --source or a --figure file could not be read
     4  the run failed (model or network error, crash)
 """
+
 
 
 _REVIEW_EPILOG = """\
@@ -235,10 +257,9 @@ EXAMPLES
     andamentum-whetstone review draft.md --model anthropic:claude-haiku-4-5 \\
         --reviewer methods --brief @guidelines.md -o review.md
 
-    # The same review, and a local decision model's answers to the recheck
-    # question recorded beside the model's own (it decides nothing)
+    # Check the draft against the table it was written from, looking harder
     andamentum-whetstone review draft.md --model anthropic:claude-haiku-4-5 \\
-        --decision-model nimble:9b --decision-record recheck.jsonl -o review.md
+        --source results.csv --depth deep -o review.md
 """
 
 _CHECKLIST_EPILOG = """\
@@ -247,6 +268,10 @@ EXAMPLES
     # The standard check, with its coverage table
     andamentum-whetstone checklist draft.md --model anthropic:claude-haiku-4-5 \\
         -o checklist.md
+
+    # Against the results table the draft was written from
+    andamentum-whetstone checklist draft.md --model anthropic:claude-haiku-4-5 \\
+        --source results.csv -o checklist.md
 
     # The non-academic probe bank, straight into Word
     andamentum-whetstone checklist memo.docx --model anthropic:claude-haiku-4-5 \\
@@ -283,6 +308,10 @@ EXAMPLES
 _SUPPORTED_OUT_EXTENSIONS = {".md", ".html", ".docx"}
 
 _UNTIL_CLEAN_CHOICES: tuple[str, ...] = ("structure", "citations", "figures")
+
+# The values of ``review.Depth``, written out here so that ``--help`` loads no
+# model library; a test holds the two lists equal.
+_DEPTH_CHOICES: tuple[str, ...] = ("quick", "standard", "deep")
 
 _COMMANDS: tuple[str, ...] = (
     "review",
@@ -477,6 +506,50 @@ def _add_typed_flags(
     )
 
 
+def _add_depth_and_source_flags(parser: argparse.ArgumentParser) -> None:
+    """``--depth``, ``--thinking`` and ``--source``: review and revise."""
+    checks = _group(parser, "what to check")
+    checks.add_argument(
+        "--depth",
+        choices=_DEPTH_CHOICES,
+        default="standard",
+        help="How hard the review looks. 'quick': one call for all criteria. "
+        "'standard' (default): one call per criterion, each reading the whole "
+        "draft and every --source. 'deep': also gap rounds (until one finds "
+        "nothing new) and one call per finding that checks it against the text.",
+    )
+    checks.add_argument(
+        "--thinking",
+        choices=("none", "low", "medium", "high"),
+        default=None,
+        help="The thinking level asked of the model in the review calls and, "
+        "with revise, in the rewrite and the judge calls. Default: none asked, "
+        "so the model's own default applies. Only Ollama and OpenAI models read "
+        "it; 'none' makes a local model several times faster.",
+    )
+    _add_source_flag(
+        parser,
+        help="A file or web address the draft was written from: a results table, "
+        "notes, a brief. Repeat for several. Every call reads all of them, and a "
+        "finding may quote one; a finding about a source appears in the report "
+        "with the source's name. With revise the rewrite and the judge read them "
+        "too, and a rewrite that adds a number, interval or placeholder they do "
+        "not give is not kept. An unreadable one exits 3; a web address is "
+        "refused with --offline.",
+    )
+
+
+def _add_source_flag(parser: argparse.ArgumentParser, *, help: str) -> None:
+    """``--source``: review, revise and checklist."""
+    _group(parser, "what to check").add_argument(
+        "--source",
+        action="append",
+        default=[],
+        metavar="FILE_OR_URL",
+        help=help,
+    )
+
+
 def _add_brief_flag(parser: argparse.ArgumentParser) -> None:
     """``--brief``: what the review should look for, in the user's words."""
     _group(parser, "what to check").add_argument(
@@ -547,21 +620,7 @@ def build_parser() -> argparse.ArgumentParser:
     review.set_defaults(mode="review")
     _add_run_flags(review)
     _add_typed_flags(review)
-    _group(review, "model").add_argument(
-        "--decision-record",
-        type=Path,
-        default=None,
-        metavar="FILE",
-        help=(
-            "Needs --decision-model. Measure the decision model on the "
-            "review's recheck question, without letting it decide: for every "
-            "finding the gap loop rechecks, its answer is appended to FILE "
-            "(one JSON line) beside the --model verdict; findings no recheck "
-            "covered are recorded alone, marked unpaired. The review is "
-            "identical with and without the flag and makes no extra "
-            "--model call. A decision-model failure stops the run."
-        ),
-    )
+    _add_depth_and_source_flags(review)
     _add_brief_flag(review)
     checks = _group(review, "what to check")
     editing = _group(review, "editing")
@@ -585,26 +644,25 @@ def build_parser() -> argparse.ArgumentParser:
     checks.add_argument(
         "--check-novelty",
         action="store_true",
-        help="VERIFY the novelty claims against the literature, by searching "
-        "the scholarly sources (OpenAlex, Europe PMC, arXiv) and judging what "
-        "they report with the review model; a claim the search cannot settle "
-        "is reported as not assessed, never guessed. Every review already LISTS what the draft claims as new — "
-        "that costs one call to the model already reading your draft and "
-        "discloses nothing further. This flag takes those sentences and sends "
-        "them to a search engine, so it is off by default: an unpublished "
-        "manuscript should not reach a third party without you deciding it "
-        "should. Adds one search and one judge call per finding read, for each "
-        "claim found, over at most 8 claims. With a list of reviewers this runs once, before the "
-        "second reviewer starts — never once per reviewer. Refused with "
-        "--offline.",
+        help="List what the draft claims as new and VERIFY those claims against "
+        "the literature, by searching the scholarly sources (OpenAlex, Europe "
+        "PMC, arXiv) and judging what they report with the review model; a "
+        "claim the search cannot settle is reported as not assessed, never "
+        "guessed. This sends those sentences to a search engine, so it is off "
+        "by default: an unpublished manuscript should not reach a third party "
+        "without you deciding it should. Adds one extraction call, then one "
+        "search and one judge call per claim, over at most 8 claims. With a "
+        "list of reviewers this runs once, with the first reviewer — never once "
+        "per reviewer. Refused with --offline.",
     )
 
     # ── revise ─────────────────────────────────────────────────────────
     revise = add(
         "revise",
-        "Revise a draft until a condition holds: review, edit and review "
-        "again, until the condition holds twice running, a round changes "
-        "nothing, or 4 rounds are done. The editor runs every round.",
+        "Revise a draft until a condition holds: review, rewrite the whole "
+        "document, keep the rewrite if it passes the gate, and review again, "
+        "until the condition holds, a rewrite is not kept, or 4 revisions are "
+        "made.",
         epilog=_REVISE_EPILOG,
     )
     revise.set_defaults(mode="revise")
@@ -616,8 +674,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="TEXT",
         help="A condition in your own words, for example \"the flow is "
-        "correct\". A separate model call judges it every round — never the "
-        "pass that wrote the edit.",
+        "correct\". It becomes one more criterion of every round's review, "
+        "and holds when that criterion raises no major or moderate finding.",
     )
     until.add_argument(
         "--until-clean",
@@ -626,10 +684,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Stop when a fixed check comes back clean. 'structure': the "
         "review (see --reviewer, --brief) raises no major or moderate "
         'finding; for "the flow is correct", pair it with --reviewer '
-        "reader. 'citations': the reference check (the same one as "
+        "reader. It makes at most 4 rounds and stops early when the review is "
+        "clean; the rounds ending is a normal end (exit 0), with the findings "
+        "left open listed. 'citations': the reference check (the same one as "
         "`andamentum-references`, no Crossref lookup) finds no problem — "
         "every citation points to an entry and every entry is cited; its "
-        "problems go to the editor each round. Never whether a citation "
+        "problems go to the rewrite each round. Never whether a citation "
         "says what the sentence claims. 'figures': each --figure image "
         "matches its caption and the sentences that mention it.",
     )
@@ -652,22 +712,24 @@ def build_parser() -> argparse.ArgumentParser:
         "ollama:qwen3.8). No default; required with --until-clean figures.",
     )
     _add_typed_flags(revise, one_reviewer=True)
+    _add_depth_and_source_flags(revise)
     _add_brief_flag(revise)
     _add_references_flags(
         revise,
         references_help="Check the citations of the revised draft against the "
-        "reference list, once, after the last round, and add the problems to "
-        "the report. On by default; --no-references skips it. With "
+        "reference list, once, after the last round, and print the problems. "
+        "On by default; --no-references skips it. With "
         "--until-clean citations the check already runs every round.",
     )
 
     # ── checklist ──────────────────────────────────────────────────────
     #
-    # Checklist mode has no flags of its own. It is configured by
-    # --document-type (which bank) and --model, both shared with review, and it
-    # writes the same -o formats. That is not an oversight: the mode's whole
-    # proposition is that the machinery is fixed and only the probe bank
-    # varies, so a knob here would be a knob that makes two runs less
+    # Checklist mode has one flag of its own, --source. Otherwise it is
+    # configured by --document-type (which bank) and --model, both shared with
+    # review, and it writes the same -o formats. There is no --depth: one call
+    # per probe is the cost the mode promises. That is not an oversight: the
+    # mode's whole proposition is that the machinery is fixed and only the probe
+    # bank varies, so a knob here would be a knob that makes two runs less
     # comparable. A caller who wants a different bank passes ``probes=[...]``
     # to ``run_checklist`` in Python rather than assembling one from flags.
     checklist = add(
@@ -679,6 +741,13 @@ def build_parser() -> argparse.ArgumentParser:
     checklist.set_defaults(mode="checklist")
     _add_run_flags(checklist)
     _add_typed_flags(checklist)
+    _add_source_flag(
+        checklist,
+        help="A file or web address the draft was written from: a results table, "
+        "notes, a brief. Repeat for several. Every probe call reads all of them, "
+        "and a finding may quote one; a finding about a source appears in the "
+        "report with the source's name. An unreadable one exits 3.",
+    )
 
     # ── panel ──────────────────────────────────────────────────────────
     panel = add(
@@ -813,33 +882,13 @@ def _validate_decision_args(args: argparse.Namespace) -> None:
     The decision model answers only the document-type question, which only
     review, revise and checklist ask, and only under ``--document-type auto``.
     """
-    record = getattr(args, "decision_record", None)
-    if record is not None:
-        if args.decision_model is None:
-            _die(
-                _EXIT_USAGE,
-                "--decision-record records a decision model's answers; "
-                "pass --decision-model with it.",
-            )
-        if record.is_dir() or not record.parent.is_dir():
-            _die(
-                _EXIT_USAGE,
-                f"--decision-record {record} cannot be written: it must be "
-                "a file in an existing folder.",
-            )
     if args.decision_model is None:
         return
-    if args.document_type != "auto" and record is None:
-        remedy = (
-            "Drop one, or add --decision-record to measure it on the "
-            "recheck question."
-            if args.mode == "review"
-            else "Drop one."
-        )
+    if args.document_type != "auto":
         _die(
             _EXIT_USAGE,
             "--decision-model answers the document-type question, which "
-            f"--document-type {args.document_type} already settles. {remedy}",
+            f"--document-type {args.document_type} already settles. Drop one.",
         )
 
 
@@ -858,6 +907,13 @@ def _validate_offline_args(args: argparse.Namespace) -> None:
             _EXIT_USAGE,
             f"--offline rules out fetching {args.input}; save it as a file first",
         )
+    for source in getattr(args, "source", []):
+        if source.startswith(("http://", "https://")):
+            _die(
+                _EXIT_USAGE,
+                f"--offline rules out fetching the source {source}; save it as "
+                "a file first",
+            )
     if getattr(args, "check_novelty", False):
         _die(
             _EXIT_USAGE,
@@ -985,8 +1041,8 @@ def _split_off_the_final_editor(args: argparse.Namespace) -> bool:
     editor in the list (``--reviewer claims,methods,editor``) asks for the
     same pass, so it is refused beside ``--no-editor``. The line editor named
     in a list is taken OUT of the rounds here —
-    as a round it would run claim extraction, synthesis and self-critique to
-    produce nothing, and its one job is the final pass. ``args.reviewers``
+    as a round it would run no criterion and produce nothing, and its one job
+    is the final pass. ``args.reviewers``
     is left holding the rounds only.
 
     A single reviewer keeps its in-graph editor: there is one set of findings
@@ -1016,10 +1072,8 @@ def _reject_a_review_that_would_review_nothing(args: argparse.Namespace) -> None
 
     The mirror of :func:`_reject_the_line_editor_under_checklist`, and refused
     for the same reason: a reviewer that selects no criteria has nothing for
-    the criterion cascade to run and nothing for the gap loop to re-ground, so
-    with ``--no-editor`` the run does claim extraction, synthesis and
-    self-critique, costs model calls for all three, and produces a report with
-    no findings and no edits — which reads like a draft that passed rather
+    the reviewer to run, so with ``--no-editor`` the run makes no model call
+    and produces a report with no findings and no edits — which reads like a draft that passed rather
     than like a run that examined nothing.
 
     Stated as "does this run examine anything" rather than as the name of a
@@ -1236,11 +1290,6 @@ async def _check_references(
     from .references_check import check_open_document
 
     lookup = not args.offline
-    # An explicit --document-type leaves the decision model no live job: it is
-    # only measured (--decision-record), and a measured model decides nothing,
-    # so the reference check must not use it.
-    if args.document_type != "auto":
-        decision_model = None
     console.print(
         "[dim]reference check"
         + (" with the Crossref lookup" if lookup else ", offline")
@@ -1321,6 +1370,12 @@ def _next_steps(args: argparse.Namespace, result: Any) -> list[str]:
         parts += ["--decision-model", shlex.quote(args.decision_model)]
     if args.confirm_own_draft:
         parts.append("--confirm-own-draft")
+    for source in getattr(args, "source", []):
+        parts += ["--source", shlex.quote(source)]
+    if getattr(args, "depth", "standard") != "standard":
+        parts += ["--depth", args.depth]
+    if getattr(args, "thinking", None):
+        parts += ["--thinking", args.thinking]
     if args.offline:
         parts.append("--offline")
     if not args.references:
@@ -1352,8 +1407,9 @@ def _next_steps(args: argparse.Namespace, result: Any) -> list[str]:
 
     max_rounds = RevisionSpec.model_fields["max_rounds"].default
     steps.append(
-        f"*Each round of the loop is a full review, so it costs up to "
-        f"{max_rounds} times this run.*"
+        f"*Each round of the loop is a full review, a rewrite of the document "
+        f"and a judge's comparison of the two texts, so it costs up to "
+        f"{max_rounds + 1} times this run.*"
     )
     return steps
 
@@ -1453,7 +1509,7 @@ async def _run(args: argparse.Namespace, console: Console) -> int:
     """Resolve the input once, then review it and write every output.
 
     Returns the exit code: 0, or 1 when a ``revise`` run stopped before its
-    condition held (its output is still written).
+    condition held (``rounds_done`` under ``structure`` is a normal end) (its output is still written).
     """
     if args.verbose:
         _log_run_config(console, args)
@@ -1484,6 +1540,14 @@ async def _run(args: argparse.Namespace, console: Console) -> int:
     # A non-.docx source left a generated baseline on disk, and it is this
     # function's to remove — including when the review crashes, which is when
     # the file is least likely to be noticed.
+    sources = []
+    if args.mode in ("review", "revise", "checklist"):
+        try:
+            sources = await _read_sources(args.source)
+        except Exception as exc:
+            document.cleanup()
+            _die(_EXIT_INPUT, f"could not read source: {exc}")
+
     from andamentum.core.decisions import DecisionModel, DecisionModelUnavailable
 
     decision_model = None
@@ -1495,7 +1559,7 @@ async def _run(args: argparse.Namespace, console: Console) -> int:
             _die(_EXIT_USAGE, str(exc))
     try:
         return await _review_and_write(
-            args, console, document, decision_model=decision_model
+            args, console, document, sources=sources, decision_model=decision_model
         )
     finally:
         document.cleanup()
@@ -1522,21 +1586,43 @@ def _novelty_research(args: argparse.Namespace) -> NoveltyResearch | None:
     )
 
 
+async def _read_sources(values: list[str]) -> list[Source]:
+    """The ``--source`` files and web addresses, read through harvest.
+
+    Each is named by the value as given. A failure names the source and stops
+    the run before any model call.
+    """
+    from andamentum.harvest import extract
+
+    from .sources import Source
+
+    sources: list[Source] = []
+    for value in values:
+        try:
+            text = await extract(value)
+        except Exception as exc:
+            raise ValueError(f"{value}: {exc}") from exc
+        sources.append(Source(name=value, text=text))
+    return sources
+
+
 async def _review_and_write(
     args: argparse.Namespace,
     console: Console,
     document,
     *,
+    sources: list[Source] | None = None,
     decision_model: DecisionModel | None = None,
 ) -> int:
     """Run the requested pipeline over *document* and write every output.
 
-    *decision_model* is the opened ``--decision-model`` handle (the caller
-    closes it), or None. Returns the exit code (see :func:`_run`).
+    *sources* are the ``--source`` texts of a review. *decision_model* is the
+    opened ``--decision-model`` handle (the caller closes it), or None. Returns
+    the exit code (see :func:`_run`).
     """
     novelty_research = _novelty_research(args)
     from .renderers import render_docx, render_html, render_markdown
-    from .pipeline import review_document
+    from .review import review_document
     from .pipeline.checklist import checklist_document
     from .pipeline.panel import run_panel
     from .pipeline.reviewers import PROFILES
@@ -1553,13 +1639,14 @@ async def _review_and_write(
     # Set only by a revise run; read after the write loop to decide the exit
     # code (1: the run wrote its output, but the condition was not met).
     revision: Any = None
+    result: Any = None
 
     try:
         _t0 = time.perf_counter()
         if args.mode == "panel":
             # Panel mode runs its own graph (different shape — multi-
-            # expert fan-out + synthesis); criterion-cascade kwargs do
-            # not apply.
+            # expert fan-out + synthesis); the review's criteria and
+            # depth do not apply.
             panel_disciplines = tuple(
                 d.strip() for d in args.panel_disciplines.split(",") if d.strip()
             )
@@ -1578,9 +1665,9 @@ async def _review_and_write(
                 confirm_own_draft=True,
             )
         elif args.mode == "checklist":
-            # Checklist mode runs its own graph (one quota-driven probe per
-            # defect class + a deterministic coverage table); the
-            # criterion-cascade kwargs do not apply. The confidentiality
+            # Checklist mode runs one quota-driven probe per defect class and
+            # builds a deterministic coverage table; the review's criteria
+            # and depth do not apply. The confidentiality
             # tripwire does — --confirm-own-draft is threaded through exactly
             # as it is for review, and unlike panel there is no mandatory
             # authorship affirmation, because checklist output is a defect
@@ -1588,6 +1675,7 @@ async def _review_and_write(
             result = await checklist_document(
                 document,
                 model=args.model,
+                sources=sources or (),
                 document_type=args.document_type,
                 confirm_own_draft=args.confirm_own_draft,
                 reviewer=PROFILES[
@@ -1597,32 +1685,26 @@ async def _review_and_write(
                 decision_model=decision_model,
             )
         elif args.mode == "revise":
-            # One reviewer (_validate_revise_args refuses a list), and it
-            # reviews-edits-re-reviews that reviewer's own findings until the
-            # condition holds — a different shape from the reviewer-list loop
-            # below, not an extension of it.
+            # One reviewer (_validate_revise_args refuses a list). The loop
+            # rewrites the whole document each round; what it returns is the
+            # final text and the edits that turn the file into it.
             from .revise import FigureRef, RevisionSpec, revise_document
 
-            # Where the loop keeps the document between rounds. Temporary
-            # because only the LAST round's file is the user's; the ones in
-            # between are working state, and leaving numbered .docx files
-            # beside their output would be files to explain and delete. Held
-            # for the whole run, because the final render reads the document
-            # the last round produced.
-            interim = tempfile.TemporaryDirectory(prefix="whetstone-rounds-")
-            check = args.until_clean or "judged"
             revision = await revise_document(
                 document,
+                model=args.model,
+                sources=sources or (),
                 spec=RevisionSpec(
                     text=args.until or "",
-                    check=check,
+                    check=args.until_clean or "judged",
                     figures=tuple(
                         FigureRef(label=label, path=path)
                         for label, path in getattr(args, "figures", [])
                     ),
                     figure_model=args.figure_model,
                 ),
-                model=args.model,
+                depth=args.depth,
+                thinking=getattr(args, "thinking", None),
                 # _validate_args parses the name; derived again for a caller
                 # that built the namespace itself (the tests do).
                 reviewer=PROFILES[
@@ -1634,22 +1716,12 @@ async def _review_and_write(
                 guidelines_text=brief_text or None,
                 document_type=args.document_type,
                 confirm_own_draft=args.confirm_own_draft,
-                patch_author=args.patch_author,
-                workdir=Path(interim.name),
                 decision_model=decision_model,
+                word_output=any(o.suffix.lower() == ".docx" for o in args.out),
+                progress=(lambda line: console.print(f"[dim]{line}[/dim]"))
+                if args.verbose
+                else None,
             )
-            result = revision.final_review
-            document = revision.final_document
-            # With --until-clean citations the loop already ran the reference
-            # check every round, and its last reading is in the result. With
-            # any other condition it runs once, on the draft the loop hands
-            # back — the one being written.
-            if args.references and check != "citations":
-                references = await _check_references(
-                    args, console, document, decision_model=decision_model
-                )
-                result = _with_references(result, references)
-                comment_authors = _sign_references(comment_authors)
         else:
             # The review path. --brief is one model call that turns the
             # user's text into criteria (``guidelines_text``).
@@ -1704,15 +1776,16 @@ async def _review_and_write(
                     # over one abstract, each rewriting the last one's
                     # insertions.
                     editor=args.editor and not final_editor,
-                    # Only the first reviewer lists the novelty claims,
-                    # and only the first can verify them. The draft's
-                    # assertions do not change because a second reviewer
-                    # read it, so the later rounds neither pay the flag
-                    # call nor put another copy of the same list in the
-                    # document.
+                    # Only the first reviewer lists the novelty claims and
+                    # verifies them. The draft's assertions do not change
+                    # because a second reviewer read it, so the later rounds
+                    # neither pay the extraction call nor put another copy of
+                    # the same list in the document.
                     check_novelty=args.check_novelty and index == 0,
-                    flag_novelty=index == 0,
                     novelty_research=novelty_research if index == 0 else None,
+                    sources=sources or (),
+                    depth=args.depth,
+                    thinking=getattr(args, "thinking", None),
                     # The profile is resolved inside the pipeline, not
                     # here: the document type it resolves against is
                     # only known once the classifier has run, and
@@ -1723,10 +1796,9 @@ async def _review_and_write(
                     extra_findings=(
                         references.findings
                         if references is not None and single
-                        else None
+                        else ()
                     ),
                     decision_model=decision_model,
-                    decision_record=getattr(args, "decision_record", None),
                 )
                 reviews.append((profile.identity, result))
             result = reviews[-1][1]
@@ -1780,7 +1852,8 @@ async def _review_and_write(
                 result = result.model_copy(update=update)
                 result.metrics.edits_count = len(edits)
             result.next_steps = _next_steps(args, result)
-        result.metrics.wall_seconds = time.perf_counter() - _t0
+        if revision is None:
+            result.metrics.wall_seconds = time.perf_counter() - _t0
     except Exception as exc:
         # Confidentiality tripwire — its own error class so we can give a
         # focused error code (1: configuration) instead of pipeline-crash (3).
@@ -1797,6 +1870,11 @@ async def _review_and_write(
             _die(_EXIT_INPUT, f"could not load input {args.input!r}: {exc}")
         else:
             _die(_EXIT_FAILED, f"review pipeline failed: {exc}")
+
+    if revision is not None:
+        return await _write_revision(
+            args, console, document, revision, decision_model=decision_model
+        )
 
     _print_reviewer_configuration(console, result)
 
@@ -1845,15 +1923,6 @@ async def _review_and_write(
 
     print(f"\nNote: {DISCLOSURE_REMINDER}", file=sys.stderr)
 
-    # A revise run's own outcome, printed after everything else is written:
-    # the output above is real and usable whether or not the condition was
-    # met, so the note comes last rather than pre-empting it. Exit 1 says
-    # "the pipeline ran and wrote its output, but the condition was not met";
-    # a crash is exit 4.
-    if revision is not None:
-        _print_revision_outcome(console, revision)
-        if not revision.condition_met:
-            return _EXIT_NEGATIVE
     return 0
 
 
@@ -1880,7 +1949,7 @@ def _log_run_config(console: Console, args: argparse.Namespace) -> None:
         table.add_row("pipeline:", "checklist (probe bank + coverage table)")
     else:
         if args.mode == "revise":
-            table.add_row("pipeline:", "revise (review, edit, review again)")
+            table.add_row("pipeline:", "revise (review, rewrite, gate, repeat)")
             table.add_row(
                 "until:",
                 f'"{args.until}" (judged)'
@@ -1890,10 +1959,11 @@ def _log_run_config(console: Console, args: argparse.Namespace) -> None:
             from .revise import RevisionSpec
 
             table.add_row(
-                "round cap:", str(RevisionSpec.model_fields["max_rounds"].default)
+                "revision cap:", str(RevisionSpec.model_fields["max_rounds"].default)
             )
+            table.add_row("depth:", args.depth)
         else:
-            table.add_row("pipeline:", "review (criterion cascade + gap loop)")
+            table.add_row("pipeline:", f"review ({args.depth})")
         if args.brief:
             brief_preview = (
                 f"@{args.brief[1:]}"
@@ -1973,28 +2043,147 @@ def _print_summary(console: Console, result, written: list[Path]) -> None:
     console.print(Panel(table, title="review complete", border_style="green"))
 
 
-def _print_revision_outcome(console: Console, revision: Any) -> None:
-    """What a revise run decided, and why — always shown, met or not."""
-    rounds = len(revision.rounds)
-    if revision.condition_met:
-        console.print(
-            Panel(
-                f'Condition met after {rounds} round(s): "{revision.spec.text}"\n'
-                f"{revision.reason}",
-                title="condition met",
-                border_style="green",
+async def _write_revision(
+    args: argparse.Namespace,
+    console: Console,
+    document: Any,
+    revision: Any,
+    *,
+    decision_model: DecisionModel | None,
+) -> int:
+    """Write the outputs of a revise run, say what happened, return the exit code.
+
+    ``.md`` is the final text, ``.html`` the same typeset, ``.docx`` the input
+    with the final text's changes as tracked changes. What the edits could not
+    carry into a Word file is printed as not done.
+    """
+    import shutil
+
+    from ._watermark import (
+        DISCLOSURE_REMINDER,
+        metadata_markdown_comment,
+        stamp_docx_core_properties,
+        write_provenance_customxml,
+    )
+
+    logger = logging.getLogger(_LOGGER_NAME)
+    author = _resolve_author(args)
+    written: list[Path] = []
+    for out in args.out:
+        ext = out.suffix.lower()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if ext == ".md":
+            out.write_text(
+                f"{metadata_markdown_comment(model=args.model)}\n\n{revision.text}\n",
+                encoding="utf-8",
             )
-        )
-        return
+        elif ext == ".html":
+            from andamentum.typeset import render as typeset_render
+
+            out.write_text(typeset_render(revision.text), encoding="utf-8")
+        elif ext == ".docx":
+            if not revision.edits:
+                shutil.copyfile(document.docx_path, out)
+            else:
+                from .revise.word_text import (
+                    EditsNotApplied,
+                    read_word_text,
+                    write_tracked_changes,
+                )
+
+                try:
+                    write_tracked_changes(
+                        document.docx_path,
+                        edits=revision.edits,
+                        reviewed_text=read_word_text(document.docx_path).projection,
+                        output_path=out,
+                        author=author,
+                    )
+                except EditsNotApplied as exc:
+                    _die(_EXIT_FAILED, f"the tracked changes could not be written: {exc}")
+                stamp_docx_core_properties(out, model=args.model)
+                write_provenance_customxml(out, model=args.model)
+        written.append(out)
+        logger.info("[output] wrote %s", out)
+
+    references = None
+    if args.references and args.until_clean != "citations":
+        from .reviewed_document import ReviewedDocument
+
+        final = ReviewedDocument.from_markdown(revision.text)
+        try:
+            references = await _check_references(
+                args, console, final, decision_model=decision_model
+            )
+        finally:
+            final.cleanup()
+    _print_revision_outcome(console, revision, written, references=references)
+    print(f"\nNote: {DISCLOSURE_REMINDER}", file=sys.stderr)
+    return 0 if revision.finished else _EXIT_NEGATIVE
+
+
+def _gate_line(record: Any) -> str:
+    gate = record.gate
+    if gate is None:
+        return "no revision"
+    counts = ", ".join(
+        f"{name} {gate.counts_before[name]}->{gate.counts_after[name]}"
+        for name in gate.counts_before
+    )
+    judged = (
+        f"judge {gate.judge_winner}"
+        + ("" if gate.order_consistent else " (orders disagree)")
+        if gate.judge_winner
+        else "judge not called"
+    )
+    return (
+        f"{'kept' if gate.kept else 'not kept (' + gate.reason + ')'}: "
+        f"{gate.words_before}->{gate.words_after} words, {counts}, {judged}"
+    )
+
+
+def _print_revision_outcome(
+    console: Console,
+    revision: Any,
+    written: list[Path],
+    *,
+    references: Any = None,
+) -> None:
+    """What a revise run decided and why, what is still open, what was not done."""
+    lines = [
+        f"{revision.spec.text}",
+        f"Stopped ({revision.stop}) after {len(revision.rounds)} review(s) and "
+        f"{revision.revisions_kept} kept revision(s): {revision.reason}",
+        "",
+    ]
+    for record in revision.rounds:
+        lines.append(f"round {record.round}: {_gate_line(record)}")
+    if revision.open_findings:
+        lines += ["", f"Open findings ({len(revision.open_findings)}):"]
+        lines += [f"  [{f.severity}] {f.title}" for f in revision.open_findings]
+    if references is not None and references.findings:
+        lines += ["", f"Reference problems ({len(references.findings)}):"]
+        lines += [f"  {f.title}" for f in references.findings]
+    if revision.left_for_authors:
+        lines += ["", "Left for you (the sources do not support these):"]
+        lines += [f"  {item}" for item in revision.left_for_authors]
+    if revision.unhandled:
+        lines += ["", "Not done (a Word file cannot carry these changes):"]
+        lines += [f"  {item}" for item in revision.unhandled]
+    if written:
+        lines += ["", "Written: " + ", ".join(str(p) for p in written)]
+    met = revision.finished
+    from rich.text import Text
+
     console.print(
         Panel(
-            f'Condition not met: "{revision.spec.text}"\n'
-            f"Stopped ({revision.stopped_reason}) after {rounds} "
-            f"round(s): {revision.reason}\n"
-            "The output above is the last round's real review — see its "
-            "author question for what still needs you.",
-            title="condition not met",
-            border_style="yellow",
+            Text("\n".join(lines)),  # Text, not markup: a finding's "[major]" is text
+            title=(
+                "rounds done"
+                if revision.stop == "rounds_done"
+                else "condition met" if met else "condition not met"
+            ),
+            border_style="green" if met else "yellow",
         )
     )
 

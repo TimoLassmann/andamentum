@@ -5,7 +5,7 @@ tasks all increment the same object instance (asyncio tasks inherit
 their parent's context snapshot; the snapshot is shallow, so the
 mutable counter object is shared across tasks).
 
-Used by ``run_review`` to populate ``ReviewMetrics.llm_calls`` and
+Used by ``review_document`` to populate ``ReviewMetrics.llm_calls`` and
 ``ReviewMetrics.reflection_rounds_used`` honestly — before this module
 existed those fields silently reported ``0`` because no code
 counted the calls.
@@ -14,7 +14,7 @@ the shared counter after each agent run (a State counter cannot reach
 concurrently-gathered calls).
 
 Single-call-per-task contract: ``start_run()`` resets the counter for
-the current context. Concurrent ``run_review`` calls from the same
+the current context. Concurrent ``review_document`` calls from the same
 task context would share counters; in practice each top-level call
 runs in its own asyncio task and gets its own context, so this is
 not a problem.

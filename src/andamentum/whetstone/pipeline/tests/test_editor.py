@@ -16,8 +16,7 @@ from unittest.mock import patch
 
 import pytest
 
-from andamentum.whetstone.pipeline.model import Span
-from andamentum.whetstone.pipeline.review import Finding, Severity
+from andamentum.whetstone.schemas import Finding, Quote
 from pydantic_ai import ModelRetry
 
 from andamentum.whetstone.pipeline.editor import (
@@ -329,80 +328,6 @@ async def test_run_editor_respects_concurrency_cap() -> None:
     assert peak[0] <= 5, f"concurrency cap violated: peak={peak[0]}"
 
 
-async def test_editor_disabled_by_default_via_graph(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """End-to-end: run_review with editor=False (the default) skips
-    the EditSections node — no editor LLM call, no Edits on the result."""
-    from andamentum.whetstone.pipeline import graph as graph_mod
-
-    called = {"editor": False}
-
-    async def _spy_run_editor(*_args, **_kwargs):
-        called["editor"] = True
-        return []
-
-    # Patch the symbol used by EditSections.run via its imported alias
-    monkeypatch.setattr(graph_mod, "run_editor", _spy_run_editor)
-
-    # Stub the whole graph: we only want to verify EditSections gating.
-    # Easiest: directly construct the node + state + deps and call run().
-    from andamentum.whetstone.pipeline.graph import EditSections, Finalize, ReviewDeps, ReviewState
-
-    state = ReviewState(source="...")
-    deps = ReviewDeps(agent_model="stub", editor_enabled=False)
-
-    class _Ctx:
-        def __init__(self, state, deps):
-            self.state = state
-            self.deps = deps
-
-    node = EditSections()
-    result = await node.run(_Ctx(state, deps))
-    assert isinstance(result, Finalize)
-    assert called["editor"] is False
-    assert state.edits == []
-
-
-async def test_editor_enabled_via_graph_invokes_run_editor(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """End-to-end: editor=True fires the editor pass and populates
-    state.edits before flowing to Finalize."""
-    from andamentum.whetstone.pipeline import graph as graph_mod
-    from andamentum.whetstone.schemas import Edit
-
-    sentinel = Edit(
-        title="t",
-        rationale="r",
-        section_id="s1",
-        char_start=0,
-        char_end=4,
-        original_text="abcd",
-        new_text="ABCD",
-    )
-
-    async def _stub_run_editor(*_args, **_kwargs):
-        return [sentinel], []
-
-    monkeypatch.setattr(graph_mod, "run_editor", _stub_run_editor)
-
-    from andamentum.whetstone.pipeline.graph import EditSections, Finalize, ReviewDeps, ReviewState
-
-    state = ReviewState(source="...")
-    deps = ReviewDeps(agent_model="stub", editor_enabled=True)
-
-    class _Ctx:
-        def __init__(self, state, deps):
-            self.state = state
-            self.deps = deps
-
-    node = EditSections()
-    result = await node.run(_Ctx(state, deps))
-    assert isinstance(result, Finalize)
-    assert state.edits == [sentinel]
-
-
 # ── the editor answering the review ─────────────────────────────────────
 
 
@@ -412,16 +337,17 @@ def _finding(
     end: int,
     *,
     criterion: str = "Story",
-    severity: Severity = "major",
+    severity: str = "major",
     issue: str = "the claim is unsupported",
     quote: str = "q",
 ):
     return Finding(
-        criterion=criterion,
-        issue=issue,
-        quote=quote,
-        severity=severity,
-        span=Span(section_id=section_id, start=start, end=end),
+        title=issue[:40],
+        severity=severity,  # type: ignore[arg-type]
+        confidence="medium",
+        rationale=issue,
+        category=criterion,
+        quotes=[Quote(section_id=section_id, char_start=start, char_end=end, text=quote)],
     )
 
 
@@ -473,7 +399,11 @@ async def test_a_finding_with_no_span_is_never_sent() -> None:
     """It names something missing, or the document as a whole. Inviting a
     rewrite for it is inviting invention."""
     homeless = Finding(
-        criterion="Story", issue="the limitations are never stated", quote="", span=None
+        title="Limitations",
+        severity="major",
+        confidence="medium",
+        rationale="the limitations are never stated",
+        category="Story",
     )
     _edits, declined, fake = await _run(
         [EditorOutput(edits=[])], [homeless], sections=[SECTIONS[0]]

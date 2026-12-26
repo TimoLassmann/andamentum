@@ -7,9 +7,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+# "reader" is no role of ``Roles``; the Word draft's cite loop still logs its
+# per-sentence verdict under that name (``harness/draft/cite.py``).
 Role = Literal["drafter", "critic", "judge", "reader"]
-ROLE_NAMES: tuple[Role, ...] = ("drafter", "critic", "judge", "reader")
-StopReason = Literal["goal_met", "no_progress", "cap_reached", "unresolvable"]
+ROLE_NAMES: tuple[Role, ...] = ("drafter", "critic", "judge")
+StopReason = Literal[
+    "goal_met", "rounds_done", "no_progress", "cap_reached", "unresolvable"
+]
 
 
 class Roles(BaseModel):
@@ -20,11 +24,10 @@ class Roles(BaseModel):
     drafter: str
     critic: str
     judge: str
-    reader: str
 
     @classmethod
     def all(cls, model: str) -> Roles:
-        return cls(drafter=model, critic=model, judge=model, reader=model)
+        return cls(drafter=model, critic=model, judge=model)
 
 
 class ReaderQuestion(BaseModel):
@@ -104,19 +107,48 @@ class CheckResult(BaseModel):
     section_id: str | None = None
 
 
-class WorkItem(BaseModel):
-    level: Literal["section", "outline"]
-    section_id: str | None
-    reason: str
-    source: str  # the name of the check that raised it
-
-
 class RoundRecord(BaseModel):
+    """One round of the revise loop: what the review found and what the gate did."""
+
     round: int
-    checks: list[CheckResult]
-    work: list[WorkItem]
-    changed_sections: list[str]
+    findings: int
+    blocking: int
+    """Findings of major or moderate severity: what keeps the condition from holding."""
     goal_met: bool
+    reason: str
+    """Why the condition held or did not."""
+    gate: str = ""
+    """What the gate decided about the revision: ``kept``, or the reason it was
+    refused (``length``, ``numbers``, ``extra``, ``judge``, ...); empty when no
+    revision was made."""
+    gate_detail: str = ""
+
+
+class Improvement(BaseModel):
+    """What the revise loop did to the document (``improve.json``)."""
+
+    stop_reason: StopReason
+    reason: str
+    rounds: list[RoundRecord]
+    changed_sections: list[str]
+    checks: list[CheckResult]
+    """The deterministic checks over the final text."""
+    open_findings: list[str]
+    """The findings of the last review, one line each (empty when it was clean)."""
+    left_for_authors: list[str]
+    """What the code checks still find: ``check: item``."""
+
+
+class ForAuthors(BaseModel):
+    """What is still open when the run stops, for the people who own the document."""
+
+    to_fill: list[str] = []
+    """``[TO FILL: ...]`` markers left in the text."""
+    open_findings: list[str] = []
+    """Findings the last review still held, and what the code checks still found
+    (numbers no source gives, intervals no source line holds)."""
+    partly_read: list[str] = []
+    """Sources the run read only in part: cut at the size limit, or research findings only."""
 
 
 class ComposeResult(BaseModel):
@@ -125,7 +157,10 @@ class ComposeResult(BaseModel):
     goal_met: bool
     stop_reason: StopReason
     rounds: list[RoundRecord]
+    failing_checks: list[str]
+    """Names of the error-level deterministic checks that fail on the final text."""
     open_questions: list[str]
+    for_authors: ForAuthors
     brief: Brief
     usage: dict[str, int]  # tokens per role
 
@@ -135,7 +170,15 @@ class ComposeResult(BaseModel):
             f"folder: {self.folder}",
             f"goal met: {'yes' if self.goal_met else 'no'} ({self.stop_reason})",
         ]
+        if self.failing_checks:
+            lines.append(f"failing: {', '.join(self.failing_checks)}")
         lines += [f"output: {path}" for path in self.outputs]
         lines.append(f"report: {self.folder / 'report.md'}")
         lines += [f"open: {question}" for question in self.open_questions]
+        authors = self.for_authors
+        lines.append(
+            f"for the authors: {len(authors.to_fill)} to fill, "
+            f"{len(authors.open_findings)} open findings, "
+            f"{len(authors.partly_read)} sources partly read"
+        )
         return lines

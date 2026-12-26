@@ -43,7 +43,7 @@ def test_models_sections_and_revisions() -> None:
     assert 'Section "Methods" was drafted by m:a.' in text
     assert 'Section "Results" was drafted by m:b.' in text
     assert (
-        'Section "Results" was revised by m:b after automated checks reported errors.'
+        'Section "Results" was revised by m:b after a review of the whole draft.'
         in text
     )
     assert "m:j" not in text

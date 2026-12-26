@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from andamentum.references.models import Problem, ReferenceEntry, ReferenceReport
-from andamentum.whetstone.pipeline.editor import to_editor_finding
+from andamentum.whetstone.pipeline import editor as editor_mod
 from andamentum.whetstone.references_check import to_review_result
 from andamentum.whetstone.reviewed_document import ReviewedDocument
 from andamentum.whetstone.schemas import Finding, Quote
@@ -186,9 +186,34 @@ def _public(source: str) -> Finding:
     )
 
 
-def test_the_editor_gets_no_lookup_finding() -> None:
-    assert to_editor_finding(_public("lookup")) is None
+async def _sent_to_the_editor(source: str, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    sent: list[str] = []
+
+    async def fake_section(
+        section: object, criteria: object, findings: list[Finding], **kwargs: object
+    ) -> tuple[list, list]:
+        sent.extend(f.id for f in findings)
+        return [], []
+
+    monkeypatch.setattr(editor_mod, "_run_editor_on_section", fake_section)
+    from andamentum.whetstone.pipeline.model import Section
+
+    await editor_mod.run_editor(
+        [Section(id="s1", title="T", text="SaltLog", start=0, end=7)],
+        criteria=[],
+        agent_model="stub:none",
+        findings=[_public(source)],
+    )
+    return sent
 
 
-def test_the_editor_still_gets_a_deterministic_reference_finding() -> None:
-    assert to_editor_finding(_public("deterministic")) is not None
+async def test_the_editor_gets_no_lookup_finding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert await _sent_to_the_editor("lookup", monkeypatch) == []
+
+
+async def test_the_editor_still_gets_a_deterministic_reference_finding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert len(await _sent_to_the_editor("deterministic", monkeypatch)) == 1

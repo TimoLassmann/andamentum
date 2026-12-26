@@ -1,7 +1,7 @@
 """Panel-mode graph.
 
 Five-node pydantic-graph chain (run_panel receives already-harvested
-markdown the same way run_review does):
+markdown the same way review_document does):
 
     Sectionize → ExtractKeywords → GenerateExpertPanel → ExpertReview
        (D)            (A)                    (A)               (A)

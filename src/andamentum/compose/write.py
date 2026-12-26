@@ -31,17 +31,6 @@ and do not repeat what earlier sections already said.
     + MARKER_RULES
 )
 
-REVISE_INSTRUCTIONS = (
-    """\
-You revise one section of a document. Rewrite the whole section so that every \
-listed issue is resolved. Keep what already works; change only what the issues \
-need. Keep the section's purpose and key points.
-
-"""
-    + MARKER_RULES
-)
-
-
 class SectionBody(BaseModel):
     body: str
 

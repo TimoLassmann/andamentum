@@ -20,7 +20,7 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
-    ToolCallPart,
+    TextPart,
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -682,11 +682,7 @@ def _texts(messages: list[ModelMessage]) -> tuple[str, str]:
 
 
 def _tool_call(info: AgentInfo, fields: dict[str, object]) -> ModelResponse:
-    return ModelResponse(
-        parts=[
-            ToolCallPart(tool_name=info.output_tools[0].name, args=json.dumps(fields))
-        ]
-    )
+    return ModelResponse(parts=[TextPart(json.dumps(fields))])
 
 
 def _slow_model(gauge: dict[str, int]) -> FunctionModel:

@@ -37,6 +37,7 @@ import yaml
 from pydantic import BaseModel
 
 from andamentum.compose._call import call_model
+from andamentum.compose.claim_kinds import MIXED_KINDS_RULE, kind_lines
 from andamentum.compose.log import ActionLog, sha
 from andamentum.compose.schemas import Fact, Source
 
@@ -52,17 +53,11 @@ ClaimKind = Literal["result", "method", "background", "interpretation"]
 NUMBER_TOKEN = re.compile(r"[-−+]?\d+(?:,\d{3})*(?:\.\d+)?%?|[-−+]?\.\d+%?")
 _LEDGER_ID = re.compile(r"^d(\d+)$")
 
-CLASSIFY_INSTRUCTIONS = """\
-You label the sentences of one section of a document by what kind of claim each \
-makes. Answer with one label per sentence, using its number. The labels:
-- result: reports what the authors' own data or analysis showed.
-- method: describes what was done or how it was done.
-- background: states established knowledge or context from outside the \
-authors' own work.
-- interpretation: draws an inference, explains why, evaluates, recommends or \
-predicts; a judgement the authors must own.
-When a sentence mixes kinds, pick interpretation.
-"""
+CLASSIFY_INSTRUCTIONS = (
+    "You label the sentences of one section of a document by what kind of claim each "
+    "makes. Answer with one label per sentence, using its number. The labels:\n"
+    f"{kind_lines()}\n{MIXED_KINDS_RULE}\n"
+)
 
 
 class ClaimLabel(BaseModel):

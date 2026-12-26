@@ -41,6 +41,12 @@ from pydantic_ai.output import PromptedOutput
 from pydantic_ai.settings import ModelSettings
 
 from andamentum.core import resolve_model
+from andamentum.core.agents import (
+    ThinkingLevel,
+    structured_output,
+    temperature_settings,
+    thinking_settings,
+)
 
 from .prompts import (
     SCORE_INSTRUCTIONS,
@@ -57,6 +63,12 @@ T = TypeVar("T", bound=BaseModel)
 # see module docstring for why this is load-bearing, not a style choice.
 FAST_TEMPERATURE = 0.0
 PANEL_SAMPLING_TEMPERATURE = 0.7
+
+# The most one judge call may write. A verdict is short, so this is far above
+# a normal answer, thinking included; it stops an answer that does not end (a
+# self-hosted model has no read timeout). A call cut here raises, as any other
+# failed call does.
+MAX_OUTPUT_TOKENS = 16_000
 
 
 # The field descriptions below are not decoration: they are compiled into the
@@ -185,7 +197,11 @@ def _get_agent(
         _AGENT_CACHE.move_to_end(key)
         return cached
     resolved = _get_resolved_model(model)
-    built_output_type = PromptedOutput(output_type) if prompted else output_type
+    built_output_type = (
+        PromptedOutput(output_type)
+        if prompted
+        else structured_output(resolved, output_type)
+    )
     agent = Agent(resolved, instructions=instructions, output_type=built_output_type)
     _AGENT_CACHE[key] = agent
     if len(_AGENT_CACHE) > _AGENT_CACHE_MAXSIZE:
@@ -210,6 +226,7 @@ async def _run(
     prompt: str,
     output_type: type[T],
     temperature: float,
+    thinking: ThinkingLevel | None = None,
 ) -> T:
     """Run one elicitation call: tool-based output, falling back to
     ``PromptedOutput`` exactly once when — and only when — the failure is one
@@ -217,7 +234,12 @@ async def _run(
     other exception, or a failure of the fallback itself, propagates — this
     function never swallows an error.
     """
-    settings = ModelSettings(temperature=temperature)
+    resolved = _get_resolved_model(model)
+    settings = ModelSettings(
+        max_tokens=MAX_OUTPUT_TOKENS,
+        **temperature_settings(temperature, model=resolved),  # type: ignore[typeddict-item]
+        **thinking_settings(thinking, model=resolved),  # type: ignore[typeddict-item]
+    )
     try:
         agent = _get_agent(model, instructions, output_type, prompted=False)
         result = await agent.run(prompt, model_settings=settings)
@@ -237,10 +259,13 @@ async def elicit_criterion_score(
     *,
     model: str,
     temperature: float,
+    thinking: ThinkingLevel | None = None,
 ) -> _CriterionDist:
     """One judge_score call: score ``output`` against a single ``criterion``."""
     prompt = build_score_prompt(output, criterion, context)
-    return await _run(model, SCORE_INSTRUCTIONS, prompt, _CriterionDist, temperature)
+    return await _run(
+        model, SCORE_INSTRUCTIONS, prompt, _CriterionDist, temperature, thinking
+    )
 
 
 async def elicit_pairwise(
@@ -252,6 +277,7 @@ async def elicit_pairwise(
     model: str,
     order: Literal["AB", "BA"],
     temperature: float,
+    thinking: ThinkingLevel | None = None,
 ) -> _PairwiseDist:
     """One judge_compare call for one presentation order.
 
@@ -271,7 +297,7 @@ async def elicit_pairwise(
         raise ValueError(f"order must be 'AB' or 'BA', got {order!r}")
     instructions = build_compare_instructions(criteria)
     prompt = build_compare_prompt(r1, r2, context)
-    return await _run(model, instructions, prompt, _PairwiseDist, temperature)
+    return await _run(model, instructions, prompt, _PairwiseDist, temperature, thinking)
 
 
 __all__ = [

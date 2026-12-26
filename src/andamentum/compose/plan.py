@@ -1,6 +1,6 @@
 """Planning: outline the document from the brief and the facts, then check it.
 
-``make_outline`` and ``amend_outline`` are model calls; ``check_outline`` is
+``make_outline`` is a model call; ``check_outline`` is
 deterministic. A failed check gets one retry with the problems fed back, then
 the outline proceeds and the remaining problems are logged as warnings.
 """
@@ -10,9 +10,8 @@ from __future__ import annotations
 from ._call import call_model
 from .genres import Genre
 from .log import ActionLog
-from .schemas import Brief, CheckResult, Fact, Outline, Source, WorkItem
+from .schemas import Brief, CheckResult, Fact, Outline, Source
 
-MAX_OUTLINE_AMENDMENTS = 1
 MAX_STATEMENT_CHARS = 300
 WORD_TOLERANCE_NOTE = (
     "The target_words of all sections must add up inside the word range."
@@ -40,17 +39,6 @@ flexible you may add, rename or drop sections that are not required, and when \
 GUIDELINES are given the guidelines decide the sections. Use facts only for what \
 they support.
 """
-
-AMEND_INSTRUCTIONS = (
-    OUTLINE_INSTRUCTIONS
-    + """\
-
-You are amending an existing outline, not starting again. Change only what the \
-listed problems require (add, remove, rename or reorder sections, or move key \
-points); keep every other section as it is. Return the full amended outline.
-"""
-)
-
 
 def _facts_block(facts: list[Fact]) -> str:
     if not facts:
@@ -270,40 +258,3 @@ async def make_outline(
     if remaining and log is not None:
         log.event(node="plan", event="outline_warnings", problems=remaining)
     return outline
-
-
-async def amend_outline(
-    outline: Outline,
-    items: list[WorkItem],
-    *,
-    brief: Brief,
-    genre: Genre,
-    facts: list[Fact],
-    tabular_sources: list[Source],
-    model: str,
-    log: ActionLog | None = None,
-) -> Outline:
-    """One amendment call. The caller allows at most ``MAX_OUTLINE_AMENDMENTS`` per run."""
-    message = (
-        _context(brief, genre, facts, tabular_sources)
-        + "\n\nCURRENT OUTLINE:\n"
-        + outline.model_dump_json(indent=1)
-        + "\n\nPROBLEMS TO FIX:\n"
-        + "\n".join(f"- ({i.source}) {i.reason}" for i in items)
-    )
-    amended = await call_model(
-        model=model,
-        instructions=AMEND_INSTRUCTIONS,
-        output_type=Outline,
-        user_message=message,
-        node="plan",
-        log=log,
-    )
-    remaining = _problems(
-        check_outline(
-            amended, brief, genre, facts=facts, tabular_sources=tabular_sources
-        )
-    )
-    if remaining and log is not None:
-        log.event(node="plan", event="amendment_warnings", problems=remaining)
-    return amended

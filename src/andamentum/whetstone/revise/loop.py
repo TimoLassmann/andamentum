@@ -1,485 +1,448 @@
-"""The revision loop: review, edit, re-review until a stated condition holds.
+"""The revision loop: review, revise the whole document, gate, repeat.
 
-A plain bounded loop over functions whetstone already has — not a second
-pydantic-graph graph beside ``pipeline/graph.py``. The house style
-(``agentic_dialect``'s laws) allows this explicitly: a bounded loop that
-generates, checks, and retries within one run is ordinary control flow, not
-an external driver, as long as the stop decision is a deterministic function
-of typed state and the bound traces to a named value (here,
-``RevisionSpec.max_rounds``, checked through :func:`_loop_allowed`, structurally
-the same guard as ``andamentum.forge.runtime.loop_allowed`` — mirrored, not
-imported, since whetstone must not depend on ``forge`` for a two-line helper).
+A plain bounded loop (dialect Law 5: the bound is ``RevisionSpec.max_rounds``,
+the stop is a function of typed state). Each round:
 
-Each round:
+1. **Review** the current text with ``review_document`` (no editor), with the
+   findings of the condition's check merged in (:mod:`.conditions`).
+2. **Stop** when the condition holds: ``condition_met``.
+3. **Revise**: one call that writes the whole document again
+   (:mod:`.reviser`), from the sources, the text and the findings.
+4. **Gate** the revision (:mod:`.gate`): the code checks, then the judge. A
+   revision that passes replaces the text and the loop goes back to 1; one that
+   does not stops the loop: ``no_gain``. When a code check refuses the rewrite
+   the reviser is called once more, told the refusal, and the retry is gated in
+   full; a judge refusal gets no retry.
 
-1. Run the ordinary ``review_document(..., editor=True)`` over the
-   document as it currently stands.
-2. Compute the round's verdict for THAT document (from the round's findings,
-   for ``structure``; from the reference checker, for ``citations``, whose
-   problems are also handed to the round's editor beside the review's own
-   findings; from the document text directly, for ``figures``; from a separate ``llm_judge.judge_score`` call, for
-   ``judged`` — never the reviewer/editor pass that produced the edit).
-3. Stop once the verdict is satisfied twice in a row — confirming the next
-   round's ordinary edits, which may touch criteria unrelated to the condition,
-   did not undo it. When the condition already holds and the editor finds
-   nothing to change, the SAME text is reviewed again for that second
-   confirmation, rather than treating "nothing left to change" as
-   stalling — it is only stalling when the condition is NOT yet met. Otherwise,
-   apply this round's edits and continue.
+``max_rounds`` is the most revisions made; the text after the last one is
+reviewed once more, so ``condition_met`` can still be the answer at the cap.
+Under ``check="structure"`` the cap is a normal end: the loop is a fixed number
+of rounds, the gate keeps only a better text, and the findings of the last review
+are left for the authors (``rounds_done``). The other checks end at the cap with
+``cap_reached``, which is a failure to meet the condition.
+A condition that cannot be checked at all (no reference list, a figure the
+text never names) stops before any revision: ``unresolvable``.
 
-The loop never trusts a single pass, never lets the condition itself change
-once the run has started (:class:`~.spec.RevisionSpec` is frozen), and always stops
-with a typed, visible reason: ``condition_met``, ``no_progress`` (no edits
-while the condition is unmet, edits with no net effect, or the draft alternating
-between two prior states),
-``cap_reached``, or ``unresolvable`` (checked once, before spending a single
-round, for a check that cannot be evaluated at all).
+The text the loop works on is the input's own text. For a markdown input it is
+the markdown, which the reviser reads and returns, so headings, lists, tables and
+code fences come back as written. For a ``.docx`` input it is the text form of
+the file (:mod:`.word_text`): headings as ``#`` lines, tables as pipe rows, one
+line per paragraph. The edits that turn the first text into the final one are made
+by :mod:`.diff`, in the coordinates of the file, so that the tracked-change writer
+can write them; for a markdown input they are made between the text forms of the
+baseline files of the first and the final markdown.
 """
 
 from __future__ import annotations
 
-import tempfile
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from andamentum.core.decisions import DecisionModel
+from pydantic import BaseModel
 
-from ..reviewed_document import ReviewedDocument, carry_forward_edits
-from ..schemas import AuthorQuestion, ReviewResult
+from ...core.agents import ThinkingLevel
 from ..pipeline.criteria import Criterion
-from ..pipeline.graph import review_document
-from ..pipeline.reviewers import DEFAULT_PROFILE, ReviewerProfile, author_for
-from .figures import check_figure_text_match, unmentioned_figures
-from .references import ReferenceCheckReport, check_references_clean
+from ..reviewed_document import ReviewedDocument, open_source
+from ..review import Depth, review_document
+from ..schemas import Edit, Finding, ReviewResult
+from ..sources import Source
+from .checks import CHECKS, Check
+from .conditions import extra_criteria, holds, read_condition
+from .diff import diff_word_text
+from .gate import LENGTH_SLACK, GateResult, gate
+from .reviser import Revision, revise_text
 from .spec import RevisionSpec
 from .structure import structure_clean
-from .verdict import RoundVerdict
+from .word_text import read_word_text
 
 if TYPE_CHECKING:
-    from andamentum.deep_research import NoveltyResearch
+    from andamentum.core.decisions import DecisionModel
 
-StoppedReason = Literal["condition_met", "no_progress", "cap_reached", "unresolvable"]
+    from ..pipeline.reviewers import ReviewerProfile
 
-# How many times running does a check have to report "satisfied" before the
-# loop trusts it — see the module docstring. Not user-configurable: it is
-# the loop's own defence against a single lucky pass, not a cost/quality
-# knob like `max_rounds`.
-_CONFIRMATIONS_NEEDED = 2
+StoppedReason = Literal[
+    "condition_met", "rounds_done", "no_gain", "cap_reached", "unresolvable"
+]
 
 
-@dataclass(frozen=True)
-class RoundRecord:
-    """What happened in one round, kept in full — nothing summarised away."""
+class RoundRecord(BaseModel):
+    """What happened in one round, kept in full."""
 
-    index: int
-    verdict: RoundVerdict
+    round: int
     review: ReviewResult
-    document_text_before: str
+    quotes_dropped: int
+    condition_holds: bool
+    condition_reason: str
+    gate: GateResult | None = None
+    """``None`` when no revision was made (the condition held, or the cap was reached)."""
+    revise_requests: int = 0
+    revise_seconds: float = 0.0
+    revise_input_tokens: int = 0
+    revise_output_tokens: int = 0
+    retried: bool = False
+    """True when a code check refused the first rewrite and a second one was made;
+    ``gate`` and the revise counts then cover both attempts."""
 
 
-@dataclass(frozen=True)
-class RevisionResult:
-    """What a revision did: every round in full, whether the condition was
-    met, why the loop stopped, and the document it ended on."""
+class RevisionResult(BaseModel):
+    """What a revision did: the text it ended on, why it stopped, every round."""
 
     spec: RevisionSpec
-    rounds: list[RoundRecord]
-    condition_met: bool
-    stopped_reason: StoppedReason
+    first_text: str
+    text: str
+    """The final text, in the form of the input: markdown for a markdown input, the
+    text form of the file for a ``.docx``."""
+    stop: StoppedReason
     reason: str
-    final_document: ReviewedDocument
-    final_review: ReviewResult
+    rounds: list[RoundRecord]
+    edits: list[Edit]
+    """The edits that turn the file into :attr:`text`, in the coordinates of its
+    projection (``diff.diff_word_text``); what ``write_tracked_changes`` writes into
+    ``document.docx_path``."""
+    unhandled: list[str]
+    """Changes of the final text that the edits do not make (a new heading, a table
+    that changed shape, a changed heading level). Never left out of a report."""
+    open_findings: list[Finding]
+    """The findings of the review of the final text; empty when it was clean."""
+    left_for_authors: list[str]
+    """What the code checks still find in the final text: numbers no source gives,
+    intervals no source line holds, placeholders. ``check: item``."""
+
+    @property
+    def condition_met(self) -> bool:
+        return self.stop == "condition_met"
+
+    @property
+    def finished(self) -> bool:
+        """True for a normal end: the condition held, or the ``structure`` rounds were done."""
+        return self.stop in ("condition_met", "rounds_done")
+
+    @property
+    def revisions_kept(self) -> int:
+        return sum(1 for r in self.rounds if r.gate is not None and r.gate.kept)
 
 
 def _loop_allowed(count: int, cap: int) -> bool:
-    """True while a bounded loop may run again (dialect Law 5).
-
-    Structurally identical to ``andamentum.forge.runtime.loop_allowed`` —
-    mirrored rather than imported, since whetstone must not depend on
-    ``forge`` for a two-line helper. Termination is a comparison against a
-    value on ``RevisionSpec``, never the model's own judgment.
-    """
+    """True while a bounded loop may run again (dialect Law 5)."""
     return count < cap
 
 
-def _unresolvable_reason(
-    spec: RevisionSpec,
-    document: ReviewedDocument,
-    *,
-    references: ReferenceCheckReport | None,
-) -> str | None:
-    """Checked once, before spending a round. ``None`` means resolvable."""
-    if references is not None and references.unresolvable is not None:
-        return references.unresolvable
-    if spec.check == "figures":
-        missing = unmentioned_figures(document.text, spec.figures)
-        if missing:
-            return (
-                f"{', '.join(missing)} never appear in the text (no "
-                '"Figure N" / "Fig. N" match), so there is nothing to '
-                "check them against."
-            )
-    return None
+_JUDGE_REASONS = ("judge", "judge_order")
 
 
-async def _compute_verdict(
-    spec: RevisionSpec,
-    *,
-    document: ReviewedDocument,
-    result: ReviewResult,
-    judge_model: str,
-    references: ReferenceCheckReport | None,
-) -> RoundVerdict:
-    """Dispatch on ``spec.check`` — a closed, caller-supplied value, never a
-    classifier's guess (dialect Law 4). *references* is the round's reference
-    check, already run on *document* before the review so its problems could
-    reach the editor; set exactly when ``spec.check == "citations"``."""
-    if spec.check == "structure":
-        report = structure_clean(result)
-        if report.satisfied:
-            reason = "No major or moderate findings this round."
-        else:
-            reason = (
-                f"{report.blocking_count} major/moderate finding(s) remain: "
-                + "; ".join(report.blocking_titles)
-            )
-        return RoundVerdict(satisfied=report.satisfied, reason=reason)
-
-    if spec.check == "citations":
-        assert references is not None
-        return RoundVerdict(satisfied=references.satisfied, reason=references.reason)
-
-    if spec.check == "judged":
-        # Imported here, not at module level: this is the one branch that
-        # needs llm_judge, and it is a separate call from the reviewer/editor
-        # pass above — never the same pass certifying its own edit.
-        from andamentum.llm_judge import Criterion as JudgeCriterion
-        from andamentum.llm_judge import judge_score
-
-        score = await judge_score(
-            document.text,
-            criteria=[JudgeCriterion(name="condition", description=spec.text)],
-            model=judge_model,
-        )
-        satisfied = score.overall == "meets" and not score.needs_review
-        reason = (
-            score.per_criterion[0].reasoning if score.per_criterion else score.overall
-        )
-        return RoundVerdict(
-            satisfied=satisfied, reason=reason, progress_score=score.expected_score
-        )
-
-    if spec.check == "figures":
-        # RevisionSpec's own validator guarantees figure_model is set whenever
-        # check == "figures" — asserted here only so the type checker knows
-        # it too.
-        assert spec.figure_model is not None
-        report = await check_figure_text_match(
-            document.text, spec.figures, model=spec.figure_model
-        )
-        if report.satisfied:
-            reason = f"All {len(report.checks)} figure(s) match their caption and text."
-        else:
-            problems = []
-            for check in report.checks:
-                if check.matched is None:
-                    problems.append(f"{check.label}: {check.error}")
-                elif not check.matched.matches_description:
-                    detail = "; ".join(check.matched.discrepancies) or "does not match"
-                    problems.append(f"{check.label}: {detail}")
-            reason = "; ".join(problems)
-        return RoundVerdict(satisfied=report.satisfied, reason=reason)
-
-    raise NotImplementedError(
-        f"check {spec.check!r} is not wired into the loop yet."
+def _refusal_statement(verdict: GateResult) -> str:
+    """What the retry is told: the refusal in words and what to do about it."""
+    return (
+        f"Your previous revision of this document was refused: {verdict.reason}"
+        + (f" ({verdict.detail})" if verdict.detail else "")
+        + ". Write the revision again without that defect: a number that is not "
+        "in the previous text or the sources must not appear."
     )
 
 
-def _with_author_question(
-    review: ReviewResult, *, condition_text: str, reason: str
-) -> ReviewResult:
-    """A non-``condition_met`` stop gets one ``AuthorQuestion`` naming what the
-    loop could not settle — the same schema whetstone already carries for
-    "only the author can answer this", given its first real producer here."""
-    question = AuthorQuestion(
-        question=f'The revision stopped without confirming "{condition_text}": {reason}',
-        sections_involved=[],
-        why=reason,
+def _write_round(
+    out: Path,
+    record: RoundRecord,
+    revision: str | None,
+    refused: tuple[str, GateResult] | None = None,
+) -> None:
+    folder = out / f"round-{record.round:02d}"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "review.json").write_text(
+        record.review.model_dump_json(indent=2), encoding="utf-8"
     )
-    return review.model_copy(
-        update={"author_questions": [*review.author_questions, question]}
-    )
+    if revision is not None:
+        (folder / "revision.md").write_text(revision, encoding="utf-8")
+    if record.gate is not None:
+        (folder / "gate.json").write_text(
+            record.gate.model_dump_json(indent=2), encoding="utf-8"
+        )
+    if refused is not None:
+        (folder / "revision-refused.md").write_text(refused[0], encoding="utf-8")
+        (folder / "gate-refused.json").write_text(
+            refused[1].model_dump_json(indent=2), encoding="utf-8"
+        )
+
+
+def _form_of_file(markdown: str) -> str:
+    """The text form of the baseline file of *markdown*: what the file holds once
+    the change is made, in the form ``diff_word_text`` compares."""
+    final = ReviewedDocument.from_markdown(markdown)
+    try:
+        return read_word_text(final.docx_path).text
+    finally:
+        final.cleanup()
 
 
 async def revise_document(
-    document: ReviewedDocument,
+    document: str | ReviewedDocument,
     *,
-    spec: RevisionSpec,
     model: str,
+    sources: Sequence[Source] = (),
+    spec: RevisionSpec | None = None,
+    criteria: Sequence[Criterion] | None = None,
+    depth: Depth = "standard",
     reviewer: ReviewerProfile | None = None,
-    criteria: list[Criterion] | None = None,
-    guidelines_text: str | None = None,
     document_type: str = "auto",
+    guidelines_text: str | None = None,
     confirm_own_draft: bool = False,
-    editor_criteria: list[str] | None = None,
-    check_novelty: bool = False,
-    novelty_search_depth: int = 2,
-    novelty_research: NoveltyResearch | None = None,
+    instructions: str = "",
+    target_words: tuple[int, int] | None = None,
     judge_model: str | None = None,
-    patch_author: str | None = None,
-    workdir: Path | None = None,
+    length_slack: float = LENGTH_SLACK,
+    word_output: bool = False,
+    extra_findings: Callable[[str], Awaitable[list[Finding]]] | None = None,
+    extra_checks: Sequence[Check] = (),
     decision_model: DecisionModel | None = None,
+    max_output_tokens: int = 32_000,
+    thinking: ThinkingLevel | None = None,
+    out: Path | None = None,
+    progress: Callable[[str], None] | None = None,
 ) -> RevisionResult:
-    """Review, edit, and re-review *document* until *spec*'s condition holds.
+    """Review *document*, rewrite it and review it again, until the condition holds.
 
-    *document* is a document the caller already opened (see
-    :func:`~..reviewed_document.open_source`) and still owns — this function
-    never closes it. Every later round's document is this function's own
-    working state, written under *workdir* (a caller-owned directory, or a
-    temporary one this function creates and removes).
+    Under ``check="structure"`` the loop makes at most ``max_rounds`` revisions and
+    ends there normally (``stop == "rounds_done"``, :attr:`RevisionResult.finished`);
+    the findings still open are ``open_findings``. The other checks end at the
+    limit with ``cap_reached``.
 
-    *judge_model* is the model used for ``spec.check == "judged"``; ``None``
-    reuses *model*. It is deliberately a separate parameter, not implicitly
-    the same call, so a caller can hand the arbiter a different model from
-    the one drafting the edits.
+    *document* is a path, a URL, markdown text or a document already opened (the
+    caller then owns it). *spec* is the condition, fixed for the run; ``None``
+    stops when the review has no major or moderate finding. *sources* are what
+    the draft was written from: the reviewer, the reviser and the judge read them.
+    *instructions* are the writer's own rules, which the reviser keeps.
+    *target_words* is the length the revision must have; without it a revision
+    may be 50% longer or shorter than the text before. *judge_model* is the
+    model of the gate's judge (``None``: *model*). *length_slack* is the share a
+    revision may differ in length when there is no *target_words*. *word_output* says a
+    ``.docx`` will be written from the result, so the reviser is held to what a Word
+    file can carry (as it is for a Word input). *extra_findings* is called
+    with each round's text and adds findings to its review; *extra_checks* are
+    counters that a revision must not raise, beside the numbers, intervals and
+    placeholders. *out* is a folder that gets one sub-folder per round (the
+    review, the revision, the gate record); ``None`` writes nothing.
 
-    *decision_model* is handed to every round's review, where it may answer
-    the document-type question instead of the LLM classifier
-    (see :func:`~..pipeline.graph.run_review`); ``None`` changes nothing.
-
-    *novelty_research* runs the first round's novelty check on deep_research
-    (see :func:`~..pipeline.graph.run_review`); it needs ``check_novelty=True``.
-
-    See :mod:`.loop`'s module docstring for the stop conditions.
+    Raises ``ConfidentialityMarkerError`` for a text that looks like peer-review
+    material, and whatever the model calls raise (a revision cut at
+    *max_output_tokens* raises ``TextCutError``). *thinking* is the thinking
+    level asked of the model in the review calls, the rewrite and the judge
+    calls of the gate; ``None`` asks for none, so each model's own default
+    applies.
     """
-    if workdir is None:
-        with tempfile.TemporaryDirectory(prefix="whetstone-revise-") as tmp:
-            return await _revise(
-                document,
-                spec,
-                model=model,
-                reviewer=reviewer,
-                criteria=criteria,
-                guidelines_text=guidelines_text,
-                document_type=document_type,
-                confirm_own_draft=confirm_own_draft,
-                editor_criteria=editor_criteria,
-                check_novelty=check_novelty,
-                novelty_search_depth=novelty_search_depth,
-                novelty_research=novelty_research,
-                judge_model=judge_model,
-                patch_author=patch_author,
-                workdir=Path(tmp),
-                decision_model=decision_model,
-            )
-    return await _revise(
-        document,
-        spec,
-        model=model,
-        reviewer=reviewer,
-        criteria=criteria,
-        guidelines_text=guidelines_text,
-        document_type=document_type,
-        confirm_own_draft=confirm_own_draft,
-        editor_criteria=editor_criteria,
-        check_novelty=check_novelty,
-        novelty_search_depth=novelty_search_depth,
-        novelty_research=novelty_research,
-        judge_model=judge_model,
-        patch_author=patch_author,
-        workdir=workdir,
-        decision_model=decision_model,
-    )
+    spec = spec if spec is not None else RevisionSpec(check="structure")
+    owned = not isinstance(document, ReviewedDocument)
+    opened = await open_source(document) if isinstance(document, str) else document
+    try:
+        return await _revise(
+            opened, model=model, sources=sources, spec=spec, criteria=criteria,
+            depth=depth, reviewer=reviewer, document_type=document_type,
+            guidelines_text=guidelines_text, confirm_own_draft=confirm_own_draft,
+            instructions=instructions, target_words=target_words,
+            judge_model=judge_model or model, length_slack=length_slack,
+            word_output=word_output, extra_findings=extra_findings,
+            extra_checks=extra_checks, decision_model=decision_model,
+            max_output_tokens=max_output_tokens, thinking=thinking, out=out,
+            progress=progress,
+        )  # fmt: skip
+    finally:
+        if owned:
+            opened.cleanup()
 
 
 async def _revise(
-    document: ReviewedDocument,
-    spec: RevisionSpec,
+    opened: ReviewedDocument,
     *,
     model: str,
+    sources: Sequence[Source],
+    spec: RevisionSpec,
+    criteria: Sequence[Criterion] | None,
+    depth: Depth,
     reviewer: ReviewerProfile | None,
-    criteria: list[Criterion] | None,
-    guidelines_text: str | None,
     document_type: str,
+    guidelines_text: str | None,
     confirm_own_draft: bool,
-    editor_criteria: list[str] | None,
-    check_novelty: bool,
-    novelty_search_depth: int,
-    novelty_research: NoveltyResearch | None,
-    judge_model: str | None,
-    patch_author: str | None,
-    workdir: Path,
+    instructions: str,
+    target_words: tuple[int, int] | None,
+    judge_model: str,
+    length_slack: float,
+    word_output: bool,
+    extra_findings: Callable[[str], Awaitable[list[Finding]]] | None,
+    extra_checks: Sequence[Check],
     decision_model: DecisionModel | None,
+    max_output_tokens: int,
+    thinking: ThinkingLevel | None,
+    out: Path | None,
+    progress: Callable[[str], None] | None,
 ) -> RevisionResult:
-    resolved_judge_model = judge_model or model
-    profile = reviewer if reviewer is not None else DEFAULT_PROFILE
-    base_author = author_for(profile=profile, patch_author=patch_author)
-
-    # Before anything reads the draft: the citations check below may call the
-    # model before round 1's review would have run its own tripwire.
     if not confirm_own_draft:
         from .._confidentiality import check_confidentiality
 
-        check_confidentiality(document.confidentiality_text)
+        check_confidentiality(opened.confidentiality_text)
 
-    # The citations check runs BEFORE each round's review, not after: its
-    # problems are findings the round's editor answers. The first round's
-    # reading doubles as the resolvability check, so it is not made twice.
-    references = (
-        await check_references_clean(
-            document, model=model, decision_model=decision_model
-        )
-        if spec.check == "citations"
-        else None
-    )
-    unresolvable = _unresolvable_reason(spec, document, references=references)
-    if unresolvable is not None:
-        return RevisionResult(
-            spec=spec,
-            rounds=[],
-            condition_met=False,
-            stopped_reason="unresolvable",
-            reason=unresolvable,
-            final_document=document,
-            final_review=_with_author_question(
-                ReviewResult(), condition_text=spec.text, reason=unresolvable
-            ),
-        )
+    def say(line: str) -> None:
+        if progress:
+            progress(line)
 
+    # The one seam: the loop holds "the text". A markdown input is its own text;
+    # a .docx is read into the text form of the file.
+    word_text = read_word_text(opened.docx_path)
+    markdown_input = opened.markdown is not None
+    first_text = opened.markdown if opened.markdown is not None else word_text.text
+    text = first_text
+    word_input = word_output or not opened.docx_is_temp
     rounds: list[RoundRecord] = []
-    recent_texts: list[str] = [document.text]
-    consecutive_met = 0
-    round_idx = 0
+    last_review = ReviewResult()
+    stop: StoppedReason
+    reason: str
+    revisions = 0
 
-    while _loop_allowed(round_idx, spec.max_rounds):
-        round_idx += 1
-        if spec.check == "citations" and round_idx > 1:
-            references = await check_references_clean(
-                document, model=model, decision_model=decision_model
-            )
-        result = await review_document(
-            document,
-            model=model,
-            cap=2,  # each round's review keeps two gap-loop rounds
-            reviewer=reviewer,
-            criteria=criteria,
-            guidelines_text=guidelines_text,
-            document_type=document_type,
-            confirm_own_draft=confirm_own_draft,
-            editor=True,
-            editor_criteria=editor_criteria,
-            check_novelty=check_novelty and round_idx == 1,
-            flag_novelty=round_idx == 1,
-            novelty_search_depth=novelty_search_depth,
-            novelty_research=novelty_research if round_idx == 1 else None,
-            patch_author=patch_author,
-            extra_findings=references.findings if references is not None else None,
+    while True:
+        number = len(rounds) + 1
+        reading = await read_condition(
+            spec, text, model=model, opened=opened, opened_text=first_text,
             decision_model=decision_model,
-        )
-        verdict = await _compute_verdict(
-            spec,
-            document=document,
-            result=result,
-            judge_model=resolved_judge_model,
-            references=references,
-        )
-        rounds.append(
-            RoundRecord(
-                index=round_idx,
-                verdict=verdict,
-                review=result,
-                document_text_before=document.text,
-            )
-        )
+        )  # fmt: skip
+        if reading.unresolvable is not None:
+            stop, reason = "unresolvable", reading.unresolvable
+            break
+        added = list(reading.findings)
+        if extra_findings is not None:
+            added += await extra_findings(text)
 
-        if verdict.satisfied:
-            consecutive_met += 1
-            if consecutive_met >= _CONFIRMATIONS_NEEDED:
-                return RevisionResult(
-                    spec=spec,
-                    rounds=rounds,
-                    condition_met=True,
-                    stopped_reason="condition_met",
-                    reason=verdict.reason,
-                    final_document=document,
-                    final_review=result,
-                )
-            if not result.edits:
-                # The condition already holds and the editor found nothing else
-                # to fix — re-review the SAME text next round for the second
-                # confirmation, rather than treating "nothing left to
-                # change" as stalling, which it is only when the condition is NOT
-                # yet met (the branch below).
-                continue
+        say(f"round {number}: review ({depth})")
+        current = ReviewedDocument.from_markdown(text)
+        try:
+            review = await review_document(
+                current, model=model, sources=sources, criteria=criteria,
+                depth=depth, reviewer=reviewer, document_type=document_type,
+                guidelines_text=guidelines_text,
+                confirm_own_draft=True,  # checked once, above, for the file as a whole
+                editor=False, extra_findings=added,
+                extra_criteria=extra_criteria(spec),
+                decision_model=decision_model, max_output_tokens=max_output_tokens,
+                thinking=thinking, progress=progress,
+            )  # fmt: skip
+        finally:
+            current.cleanup()
+        last_review = review
+        document_type = review.document_type  # classified once, in the first round
+        holding, why = holds(spec, review, reading)
+        record = RoundRecord(
+            round=number,
+            review=review,
+            quotes_dropped=review.metrics.quotes_dropped,
+            condition_holds=holding,
+            condition_reason=why,
+        )
+        rounds.append(record)
+
+        if holding:
+            stop, reason = "condition_met", why
+        elif not _loop_allowed(revisions, spec.max_rounds) and spec.check == "structure":
+            stop, reason = (
+                "rounds_done",
+                f"{revisions} revision(s) made; {structure_clean(review).blocking_count} "
+                "major or moderate finding(s) are left for the authors",
+            )
+        elif not _loop_allowed(revisions, spec.max_rounds):
+            stop, reason = (
+                "cap_reached",
+                f"{spec.max_rounds} revision(s) made and the condition does not hold: {why}",
+            )
+        elif not review.findings:
+            stop, reason = (
+                "no_gain",
+                f"the condition does not hold ({why}) and the review has no finding to revise",
+            )
         else:
-            consecutive_met = 0
-            if not result.edits:
-                reason = (
-                    "The editor found nothing left to change, and the condition was not met."
+            say(f"round {number}: revise ({len(review.findings)} findings)")
+            revision = await revise_text(
+                text, review.findings, model=model, sources=sources,
+                word_input=word_input, markdown=markdown_input, length_slack=length_slack, rules=instructions,
+                target_words=target_words, max_output_tokens=max_output_tokens,
+                thinking=thinking,
+            )  # fmt: skip
+            say(f"round {number}: gate")
+            verdict = await gate(
+                text, revision.text, sources=sources, judge_model=judge_model,
+                target_words=target_words, extra_checks=extra_checks,
+                length_slack=length_slack, thinking=thinking,
+            )  # fmt: skip
+            refused: tuple[str, GateResult] | None = None
+            usage = revision
+            if not verdict.kept and verdict.reason not in _JUDGE_REASONS:
+                # A code check refused the rewrite: one more attempt, told why.
+                say(f"round {number}: retry ({verdict.reason})")
+                refused = (revision.text, verdict)
+                retry = await revise_text(
+                    text, review.findings, model=model, sources=sources,
+                    word_input=word_input, markdown=markdown_input,
+                    length_slack=length_slack, rules=instructions,
+                    target_words=target_words, max_output_tokens=max_output_tokens,
+                    refusal=_refusal_statement(verdict), thinking=thinking,
+                )  # fmt: skip
+                verdict = await gate(
+                    text, retry.text, sources=sources, judge_model=judge_model,
+                    target_words=target_words, extra_checks=extra_checks,
+                    length_slack=length_slack, thinking=thinking,
+                )  # fmt: skip
+                usage = Revision(
+                    text=retry.text,
+                    requests=revision.requests + retry.requests,
+                    seconds=revision.seconds + retry.seconds,
+                    input_tokens=revision.input_tokens + retry.input_tokens,
+                    output_tokens=revision.output_tokens + retry.output_tokens,
                 )
-                return RevisionResult(
-                    spec=spec,
-                    rounds=rounds,
-                    condition_met=False,
-                    stopped_reason="no_progress",
-                    reason=reason,
-                    final_document=document,
-                    final_review=_with_author_question(
-                        result, condition_text=spec.text, reason=reason
-                    ),
-                )
-
-        interim = workdir / f"round{round_idx}.docx"
-        new_document = await carry_forward_edits(
-            result,
-            document=document,
-            output_path=interim,
-            author=f"{base_author} (round {round_idx})",
-            model=model,
-            visible_watermark=False,
-        )
-
-        if new_document.text == document.text:
-            reason = "This round's edits had no net effect on the text."
-            return RevisionResult(
-                spec=spec,
-                rounds=rounds,
-                condition_met=False,
-                stopped_reason="no_progress",
-                reason=reason,
-                final_document=new_document,
-                final_review=_with_author_question(
-                    result, condition_text=spec.text, reason=reason
-                ),
+                revision = retry
+            record = record.model_copy(
+                update={
+                    "gate": verdict,
+                    "retried": refused is not None,
+                    "revise_requests": usage.requests,
+                    "revise_seconds": usage.seconds,
+                    "revise_input_tokens": usage.input_tokens,
+                    "revise_output_tokens": usage.output_tokens,
+                }
             )
-        if len(recent_texts) >= 2 and new_document.text == recent_texts[-2]:
-            reason = "The draft is alternating between two states across rounds."
-            return RevisionResult(
-                spec=spec,
-                rounds=rounds,
-                condition_met=False,
-                stopped_reason="no_progress",
-                reason=reason,
-                final_document=new_document,
-                final_review=_with_author_question(
-                    result, condition_text=spec.text, reason=reason
-                ),
+            rounds[-1] = record
+            if out is not None:
+                _write_round(out, record, revision.text, refused)
+            if verdict.kept:
+                text = revision.text
+                revisions += 1
+                say(f"round {number}: kept")
+                continue
+            stop = "no_gain"
+            reason = (
+                f"the revision was not kept ({verdict.reason}"
+                + (f": {verdict.detail}" if verdict.detail else "")
+                + ")"
             )
+            break
+        if out is not None:
+            _write_round(out, record, None)
+        break
 
-        recent_texts.append(new_document.text)
-        document = new_document
-
-    reason = f"Reached the {spec.max_rounds}-round cap with the condition not yet met."
-    last_review = rounds[-1].review if rounds else ReviewResult()
+    edits: list[Edit] = []
+    unhandled: list[str] = []
+    if text != first_text:
+        after = _form_of_file(text) if markdown_input else text
+        difference = diff_word_text(word_text, after)
+        edits, unhandled = difference.edits, difference.unhandled
     return RevisionResult(
         spec=spec,
-        rounds=rounds,
-        condition_met=False,
-        stopped_reason="cap_reached",
+        first_text=first_text,
+        text=text,
+        stop=stop,
         reason=reason,
-        final_document=document,
-        final_review=_with_author_question(
-            last_review, condition_text=spec.text, reason=reason
-        ),
+        rounds=rounds,
+        edits=edits,
+        unhandled=unhandled,
+        open_findings=[] if stop == "condition_met" else list(last_review.findings),
+        left_for_authors=[
+            f"{check.name}: {item}"
+            for check in (*CHECKS, *extra_checks)
+            for item in check.find(text, sources)
+        ],
     )

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import ast
 import inspect
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from andamentum.document_store import Hit, Store, agent
@@ -45,7 +46,7 @@ def _answers(*citations: list[dict[str, Any]]) -> FunctionModel:
     def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         cites = queue.pop(0) if len(queue) > 1 else queue[0]
         args = {"text": "1969", "citations": cites, "confidence": "high"}
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
+        return ModelResponse(parts=[TextPart(json.dumps(args))])
 
     return FunctionModel(fn)
 
@@ -140,7 +141,7 @@ async def test_closed_book_makes_one_call_and_sends_no_passages() -> None:
     def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         seen.append(str(messages))
         args = {"text": "Jane Doe", "confidence": "low"}
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, args)])
+        return ModelResponse(parts=[TextPart(json.dumps(args))])
 
     answer, usage = await answer_closed_book("Who?", model=FunctionModel(fn))
     assert answer.text == "Jane Doe" and answer.citations == []

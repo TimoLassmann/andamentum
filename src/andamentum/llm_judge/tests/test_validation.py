@@ -98,7 +98,7 @@ async def test_a_one_element_model_list_is_still_a_legal_panel(monkeypatch):
     """A single-model list is a deliberate panel request, NOT a degenerate
     input — the validation must not reject it."""
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         assert temperature == elicit_module.PANEL_SAMPLING_TEMPERATURE
         return elicit_module._CriterionDist(
             reasoning="r", meets=70, partial=20, fails=10

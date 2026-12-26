@@ -26,6 +26,8 @@ andamentum list
 | check readability and style, without a model | [`andamentum-proofread`](#proofread-readability-and-style) |
 | write a new document (email, memo, report, article, proposal, grant) from a task | [`andamentum-compose`](#compose-write-a-new-document) |
 | work on a Word file I already have: check it, answer reviewers, refresh numbers, add citations | [`andamentum-word`](#word-work-on-an-existing-word-file) |
+| write a paper from my claims, sources and result tables | [`andamentum-paper`](#paper-write-a-paper-from-a-project-folder) |
+| check a new model before a long run | [`andamentum-model-check`](#model-check-check-a-model-before-a-long-run) |
 | score a text, or compare two texts, against criteria | [`andamentum-llm-judge`](#llm-judge-score-or-compare-texts) |
 | draw a chart from a table | [`andamentum-figures`](#figures-charts-from-a-table) |
 | check a chart image for layout problems | [`andamentum-vision-critique`](#vision-critique-check-a-chart-image) |
@@ -150,7 +152,7 @@ Python: `andamentum.references.check_references(text)`.
 
 ### whetstone: review your own draft
 
-Reviews a draft that you wrote. The default run reviews, writes the suggested edits as tracked changes, checks the references and lists what the draft claims as new. The format of each `-o` file comes from its extension: `.md`, `.html` or `.docx`, and you can give `-o` more than once. whetstone refuses material that someone shared with you in confidence, such as a manuscript you review for a journal.
+Reviews a draft that you wrote. The default run reviews, writes the suggested edits as tracked changes, checks the references (with `--check-novelty` it also lists what the draft claims as new and checks those claims against the literature). The format of each `-o` file comes from its extension: `.md`, `.html` or `.docx`, and you can give `-o` more than once. whetstone refuses material that someone shared with you in confidence, such as a manuscript you review for a journal.
 
 ```bash
 andamentum-whetstone review draft.docx --model anthropic:claude-haiku-4-5 \
@@ -160,29 +162,36 @@ andamentum-whetstone review draft.docx --model anthropic:claude-haiku-4-5 \
 andamentum-whetstone review draft.md --model anthropic:claude-haiku-4-5 \
     --reviewer methods --brief @guidelines.md -o review.md
 andamentum-whetstone review draft.md --model anthropic:claude-haiku-4-5 \
-    --decision-model nimble:9b --decision-record recheck.jsonl -o review.md
+    --source results.csv --depth deep -o review.md
 ```
 
 - `--reviewer` picks a named reviewer: `default`, `claims`, `methods`, `framing`, `reader`, `adversary` or `editor`. `andamentum-whetstone reviewers` lists them. A comma-separated list runs them one after another.
 - `--brief TEXT` (or `@FILE`) says what to review against, for example a journal's guidelines.
 - `--no-editor` gives comments only, `--no-references` skips the reference check, and `--offline` keeps the reference check but skips the Crossref lookup.
-- `--decision-model NAME --decision-record FILE` measures a local decision model without letting it decide. For each finding the review re-checks, the model's answer to "is this finding borne out by the quoted text?" is appended to FILE (one JSON line) beside the `--model` verdict; findings that were not re-checked are recorded alone. The review is the same with and without it, and it makes no extra `--model` call. `--decision-record` needs `--decision-model`.
-- Other commands: `checklist` (a fixed set of checks and a coverage table that you can compare between versions), `panel` (several simulated experts), `verify-provenance` (no model).
+- `--depth quick|standard|deep` sets how hard the review looks (default `standard`). `quick` is one call for all criteria; `standard` is one call per criterion, each reading the whole draft; `deep` adds gap rounds and one call per finding that checks it against the text.
+- `--thinking none|low|medium|high` asks the model for a thinking level in every call (with `revise`: the review, the rewrite and the judge). Without the flag the model uses its own default. Only Ollama and OpenAI models read it. A local model is several times faster with `--thinking none`: one paper through `revise` took 68 minutes with it and did not complete in 100 minutes without it (one measurement, one 20 GB model, a 64 GB laptop).
+- `--source FILE_OR_URL` (repeatable) names a file the draft was written from, for example a results table. Every call reads all sources, and a finding may quote one: it is listed in the report with the source's name, and in the `.docx` it is in the report body, not a comment. An unreadable source exits 3; a web address is refused with `--offline`.
+- `--decision-model NAME` lets a local decision model answer the document-type question instead of `--model`.
+- Other commands: `checklist` (a fixed set of checks, one call per check, and a coverage table that you can compare between versions; `--source` works as on `review`, and there is no `--depth`), `panel` (several simulated experts), `verify-provenance` (no model).
 
 Full guide: [whetstone.html](./whetstone.html).
 
 ### revise: until a condition holds
 
-`revise` reviews, edits and reviews again until a condition holds, for at most 4 rounds. Give the condition in your own words with `--until`, or choose a fixed check with `--until-clean structure|citations|figures`. A condition counts as met only when it passes two rounds in a row. Exit 1 when the run stops before the condition holds; the revised draft is still written.
+`revise` reviews the draft, rewrites the whole document in one call and reviews it again, until a condition holds, for at most 4 revisions. Give the condition in your own words with `--until` (it becomes one more criterion of every review), or choose a fixed check with `--until-clean structure|citations|figures`. `--depth` and `--source` work as on `review`: the reviewer, the rewrite and the judge all read the sources. The condition counts as met the first time it holds.
+
+A rewrite replaces the text only when it passes a gate. Code checks come first: the rewrite may not add a number no source gives, an interval no source line holds, or a `[TO FILL]` or `[CITE]` marker, and its length must stay within 50% of the text before. Only then does a judge read both texts, in both orders, with the sources, and the rewrite is kept only if the judge prefers it (a tie is not kept). The run stops when a rewrite is not kept; the output is the last text that was kept. Exit 1 when the run stops before the condition holds.
 
 ```bash
 andamentum-whetstone revise draft.docx --model anthropic:claude-haiku-4-5 \
     --until "the introduction motivates the study" -o draft.revised.docx
-andamentum-whetstone revise draft.docx --model anthropic:claude-haiku-4-5 \
-    --until-clean structure -o draft.revised.docx
+andamentum-whetstone revise draft.md --model anthropic:claude-haiku-4-5 \
+    --until-clean structure --source results.csv -o draft.revised.md -o draft.revised.docx
 ```
 
-`--until-clean structure` holds when the review finds no major or moderate problem; pair it with `--reviewer reader` for the flow of the text. `--until-clean citations` holds when every citation matches the reference list. `andamentum-whetstone revise --help` also shows the figure check.
+`-o FILE.md` is the revised text, `.html` the same typeset, and `.docx` the input with every change as a tracked change. A Word file cannot carry a new heading, a table that changes shape or a changed heading level; the rewrite is told not to make them (also when the input is markdown but a `.docx` is among the outputs), and whatever it made anyway is printed as "not done", never dropped. Numbers and intervals the code checks still find in the final text are printed as "left for you".
+
+`--until-clean structure` makes up to 4 rounds of review, rewrite and gate and stops early when the review finds no major or moderate problem; reaching the 4 rounds is a normal end (`rounds_done`, exit 0), and the findings still open are listed for you; pair it with `--reviewer reader` for the flow of the text. `--until-clean citations` holds when every citation matches the reference list. `andamentum-whetstone revise --help` also shows the figure check.
 
 ### proofread: readability and style
 
@@ -200,7 +209,7 @@ Python: `andamentum.proofread.analyze(text)`.
 
 ### compose: write a new document
 
-Give a task and get a finished document. compose writes a brief, collects the evidence from your sources, plans an outline, drafts each section and revises against independent checks. There is no approval step and nothing is sent anywhere: an email is written as a text file. The result is a folder of markdown sections plus `.docx`, `.md`, `.html` and `.txt` files.
+Give a task and get a finished document. compose writes a brief, collects the evidence from your sources, plans an outline, drafts each section, then reviews and revises the whole document until a review finds nothing major or moderate. There is no approval step and nothing is sent anywhere: an email is written as a text file. The result is a folder of markdown sections plus `.docx`, `.md`, `.html` and `.txt` files.
 
 ```bash
 andamentum-compose write "A memo on the SaltLog pilot" -o memo --model anthropic:claude-haiku-4-5
@@ -212,7 +221,7 @@ andamentum-compose genres
 
 ### word: work on an existing Word file
 
-Every command writes a copy into `-o DIR`. Your file is never changed. `check` looks at citations, retractions, web addresses, cross-references, statistics and numbers. `respond` answers comments and reviewer reports. `bind-numbers` and `refresh` keep the numbers in the text the same as your result files. `draft` writes new text into the file as tracked changes, then cites it: each uncited background sentence gets a paper that was read and supports it, and the papers read are kept in a document store (`--store PATH`).
+Every command writes a copy into `-o DIR`. Your file is never changed. `check` looks at citations, retractions, web addresses, cross-references, statistics and numbers. `respond` answers comments and reviewer reports. `bind-numbers` and `refresh` keep the numbers in the text the same as your result files. `draft` writes new text into the file as tracked changes, reviews and revises it in the one revise loop (at most 2 revisions, each kept only when its gate passes), then cites it: each uncited background sentence gets a paper that was read and supports it, and the papers read are kept in a document store (`--store PATH`).
 
 ```bash
 andamentum-word check draft.docx -o checked
@@ -221,6 +230,28 @@ andamentum-word draft "A methods paragraph on the SaltLog assay" --into draft.do
 ```
 
 `andamentum-word mcp` gives the same commands to Claude Code and Claude for Word. Full guide: [word.md](./word.md).
+
+### paper: write a paper from a project folder
+
+Describe the work in `apollo-study/brief.md` (the question, what you expect, the audience and the length), put your notes in `apollo-study/sources/` and your result tables in `apollo-study/results/`; both folders are optional. `andamentum-paper` gives everything to one model, which drafts the whole paper and finds the findings in the tables itself. Then the one revise loop of `andamentum-whetstone` takes over: each round it reviews the paper against your inputs, rewrites the whole paper, and keeps the rewrite only when the code checks pass (no more numbers that are not in your inputs, no more placeholders, a length within bounds) and a judge prefers it in both orders. The run stops when a review finds nothing major or moderate, when a rewrite is not kept, or after 4 rounds. `--depth {quick,standard,deep}` sets how thoroughly each round reviews (default `standard`). The folder keeps `draft.md`, `rounds/round-NN/` (review, rewrite, gate record), `paper.md` (the final version) and `result.json` (rounds and gate records). Nothing is searched or sent: references the paper needs are marked `[CITE: ...]` and missing information `[TO FILL: ...]`.
+
+```bash
+andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b-cloud
+andamentum-paper apollo-study -o apollo-paper --model ollama:gemma4:31b-cloud --depth quick --json
+```
+
+`--thinking none|low|medium|high` works as for `andamentum-whetstone`: it applies to the draft and to every call of the loop.
+
+To work on a Word file you already have, use `andamentum-word draft`.
+
+### model-check: check a model before a long run
+
+Sends one small job with a known answer to the model, the way every andamentum command sends its calls: once at the model's default thinking and once with thinking off. It prints the seconds, the number of requests, the output tokens, the length of the thinking text and whether the answer was right, and lists each problem (more than one request for one answer, a wrong answer, thinking text with thinking off). It takes about a minute. Run it before you start a long run on a model you have not used before.
+
+```bash
+andamentum-model-check --model ollama:gemma4:26b
+andamentum-model-check --model ollama:gpt-oss:20b --json -o check.json
+```
 
 ### llm-judge: score or compare texts
 

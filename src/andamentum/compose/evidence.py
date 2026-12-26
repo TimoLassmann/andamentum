@@ -7,9 +7,12 @@ the source text, so every ``[[fN]]`` marker in a draft traces to real words.
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import shutil
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import BaseModel
 
@@ -24,6 +27,93 @@ MAX_FACTS_PER_SOURCE = 25
 MAX_SOURCE_CHARS = 60000
 TABULAR_SUFFIXES = (".csv", ".tsv")
 SOURCES_SUBDIR = Path("evidence") / "sources"
+
+
+def was_cut(chars: int) -> bool:
+    """True when a source of this length is read only up to ``MAX_SOURCE_CHARS``."""
+    return chars > MAX_SOURCE_CHARS
+
+
+class TableFacts(NamedTuple):
+    """The facts of one table, what was left out (as notes), and whether any row was."""
+
+    facts: list[Fact]
+    notes: list[str]
+    cut: bool
+
+
+def table_facts(
+    source: Source, text: str, *, first_number: int, log: ActionLog | None = None
+) -> TableFacts:
+    """One fact per data row of a csv or tsv source, with no model call.
+
+    The statement reads ``<title>: <header> = <value>; ...``; the quote is the
+    row exactly as it stands in ``text`` (``text[start:end] == quote``), so the
+    grounding check reads the row itself. The delimiter comes from the file
+    suffix and the ``csv`` module parses it, so a quoted field may hold a comma
+    or a line break. A row with another number of fields than the header is
+    skipped; rows beyond ``MAX_FACTS_PER_SOURCE`` are cut. Each is named in the
+    notes (and in ``log``, when given), and ``cut`` is true: nothing is left out
+    silently.
+    """
+    delimiter = "\t" if source.path.lower().endswith(".tsv") else ","
+    lines = list(io.StringIO(text, newline=""))
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line))
+    reader = csv.reader(iter(lines), delimiter=delimiter)
+    header = next(reader, None)
+    if not header or not any(h.strip() for h in header):
+        return TableFacts([], [f"{source.title}: no header row, so no facts"], True)
+    header = [h.strip().lstrip("\ufeff") for h in header]
+    facts: list[Fact] = []
+    skipped: list[int] = []
+    beyond = 0
+    previous = reader.line_num
+    for row in reader:
+        first, last = previous, reader.line_num  # lines [first, last) hold this row
+        previous = last
+        if not any(cell.strip() for cell in row):
+            continue
+        if len(row) != len(header):
+            skipped.append(first + 1)
+            continue
+        if len(facts) >= MAX_FACTS_PER_SOURCE:
+            beyond += 1
+            continue
+        start, end = offsets[first], offsets[last]
+        quote = text[start:end].rstrip("\r\n")
+        end = start + len(quote)
+        cells = "; ".join(f"{h} = {v.strip()}" for h, v in zip(header, row))
+        facts.append(
+            Fact(
+                id=f"f{first_number + len(facts)}",
+                source_id=source.id,
+                statement=f"{source.title}: {cells}",
+                quote=quote,
+                start=start,
+                end=end,
+            )
+        )
+    notes: list[str] = []
+    if skipped:
+        lines_text = ", ".join(str(n) for n in skipped)
+        notes.append(
+            f"{source.title}: {len(skipped)} row(s) skipped, the number of fields "
+            f"differs from the header (line {lines_text})"
+        )
+    if beyond:
+        notes.append(
+            f"{source.title}: only the first {MAX_FACTS_PER_SOURCE} rows are facts; "
+            f"{beyond} more row(s) were left out"
+        )
+    if log is not None:
+        for note in notes:
+            log.event(
+                node="evidence", event="table_cut", source_id=source.id, note=note
+            )
+    return TableFacts(facts, notes, bool(notes))
+
 
 EXTRACT_INSTRUCTIONS = """\
 You extract facts from one source for a writer who will use them in a document.
@@ -195,13 +285,15 @@ async def extract_facts(
     first_number: int,
     model: str,
     log: ActionLog | None = None,
-) -> list[Fact]:
-    """One call for one source, then the quote check.
+) -> tuple[list[Fact], bool]:
+    """One call for one source, then the quote check: the facts and whether the source was cut.
 
     ``first_number`` makes ids global: pass ``len(facts_so_far) + 1``. Callers
     run sources sequentially. Facts whose quote is absent are dropped and the
-    count is logged.
+    count is logged. The flag is True when the source is longer than
+    ``MAX_SOURCE_CHARS``, so only its start was read; the caller tells the authors.
     """
+    cut = was_cut(len(text))
     sent = text[:MAX_SOURCE_CHARS]
     message = (
         f"PURPOSE: {brief.purpose}\n"
@@ -232,7 +324,7 @@ async def extract_facts(
                 dropped=dropped,
                 kept=len(facts),
             )
-        if len(text) > MAX_SOURCE_CHARS:
+        if cut:
             log.event(
                 node="evidence",
                 event="source_truncated",
@@ -240,4 +332,4 @@ async def extract_facts(
                 sent_chars=MAX_SOURCE_CHARS,
                 chars=len(text),
             )
-    return facts
+    return facts, cut

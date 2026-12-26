@@ -12,9 +12,9 @@ from .run import (
     DEFAULT_MAX_ROUNDS,
     DraftResult,
     DraftUsageError,
-    RoundNote,
     draft_document,
 )
+from .loop import RoundNote
 from .works import CitableWork
 
 __all__ = [

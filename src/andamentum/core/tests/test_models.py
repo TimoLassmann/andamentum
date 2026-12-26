@@ -85,3 +85,38 @@ class TestResolveModelFromArgs:
         monkeypatch.setenv("ANDAMENTUM_MAIN_LLM_MODEL", "anthropic:claude-haiku-4-5")
         with pytest.raises(ValueError, match="--model"):
             resolve_model_from_args(None)
+
+
+class TestOllamaTimeouts:
+    """A local answer that takes long is waited for, never cut off and sent again."""
+
+    def test_self_hosted_ollama_has_no_read_timeout(self, monkeypatch):
+        monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+        timeout = resolve_model("ollama:llama3").client.timeout
+        assert timeout.read is None
+        assert timeout.connect == 5.0
+
+    def test_ollama_cloud_keeps_the_library_timeout(self, monkeypatch):
+        monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+        for name in ("ollama:gemma4:31b-cloud", "ollama:apollo:cloud"):
+            assert resolve_model(name).client.timeout.read == 600
+
+    def test_self_hosted_ollama_sends_the_output_limit_as_max_tokens(self, monkeypatch):
+        """The server ignores ``max_completion_tokens``; an ignored limit never stops a call."""
+        monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+        key = "openai_chat_supports_max_completion_tokens"
+        assert resolve_model("ollama:llama3").profile[key] is False
+        assert resolve_model("ollama:gemma4:31b-cloud").profile.get(key, True) is True
+
+    def test_which_ollama_models_are_self_hosted(self, monkeypatch):
+        from andamentum.core.models import is_self_hosted_ollama
+
+        monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+        assert is_self_hosted_ollama("ollama:llama3")
+        assert is_self_hosted_ollama(resolve_model("ollama:llama3"))
+        assert not is_self_hosted_ollama("ollama:gemma4:31b-cloud")
+        assert not is_self_hosted_ollama("ollama:apollo:cloud")
+        assert not is_self_hosted_ollama(resolve_model("ollama:apollo:cloud"))
+        assert not is_self_hosted_ollama("openai:gpt-5.4-nano")
+        monkeypatch.setenv("OLLAMA_BASE_URL", "https://ollama.com/v1")
+        assert not is_self_hosted_ollama("ollama:llama3")

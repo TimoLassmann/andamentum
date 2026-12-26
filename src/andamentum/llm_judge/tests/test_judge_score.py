@@ -37,7 +37,7 @@ async def test_judge_score_fast_assembles_in_order_and_derives_signals(monkeypat
         "clarity": _dist("clear enough", 60, 30, 10),
     }
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         assert temperature == elicit_module.FAST_TEMPERATURE
         return scripted[criterion.name]
 
@@ -71,7 +71,7 @@ async def test_judge_score_fast_needs_review_follows_doubt_threshold(monkeypatch
     # though there is only one judge (no split possible in fast mode).
     scripted = {"correctness": _dist("torn", 34, 33, 33)}
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return scripted[criterion.name]
 
     monkeypatch.setattr(
@@ -90,7 +90,7 @@ async def test_judge_score_fast_needs_review_follows_doubt_threshold(monkeypatch
 async def test_judge_score_fast_low_doubt_no_review(monkeypatch):
     scripted = {"correctness": _dist("confident", 95, 3, 2)}
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return scripted[criterion.name]
 
     monkeypatch.setattr(
@@ -109,7 +109,7 @@ async def test_judge_score_fast_low_doubt_no_review(monkeypatch):
 async def test_judge_score_default_criteria_used(monkeypatch):
     from andamentum.llm_judge import DEFAULT_CRITERIA
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return _dist("fine", 100, 0, 0)
 
     monkeypatch.setattr(
@@ -136,7 +136,7 @@ async def test_judge_score_panel_split_returns_majority_and_needs_review(monkeyp
         "m3": _dist("partial, confident", 10, 80, 10),
     }
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         assert temperature == elicit_module.PANEL_SAMPLING_TEMPERATURE
         return scripted[model]
 
@@ -187,7 +187,7 @@ async def test_judge_score_panel_unanimous_low_doubt_no_review(monkeypatch):
         "m3": _dist("meets", 92, 4, 4),
     }
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return scripted[model]
 
     monkeypatch.setattr(
@@ -218,7 +218,7 @@ async def test_judge_score_panel_unanimous_high_doubt_still_flagged(monkeypatch)
         "m3": _dist("torn but leaning meets", 36, 34, 30),
     }
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return scripted[model]
 
     monkeypatch.setattr(
@@ -241,7 +241,7 @@ async def test_judge_score_single_element_list_is_panel_path(monkeypatch):
     # `judges` list of length 1, not the fast path's `judges=None`.
     scripted = {"m1": _dist("meets", 90, 5, 5)}
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         assert temperature == elicit_module.PANEL_SAMPLING_TEMPERATURE
         return scripted[model]
 
@@ -263,7 +263,7 @@ async def test_judge_score_panel_per_criterion_is_pooled_mean(monkeypatch):
         "m2": _dist("meets", 60, 30, 10),
     }
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return scripted[model]
 
     monkeypatch.setattr(
@@ -301,7 +301,7 @@ async def test_panel_per_criterion_rows_sum_to_exactly_100(monkeypatch):
     }
     by_model = {"m1": thirds, "m2": seconds, "m3": thirds_c}
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return by_model[model][criterion.name]
 
     monkeypatch.setattr(
@@ -327,7 +327,7 @@ async def test_fast_path_publishes_the_normalized_row_not_the_models_raw_triple(
     normalized and reported 43 for the identical judge. One judge, two
     contracts, and the discrepancy is invisible."""
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return _dist("independent confidences", 60, 50, 30)
 
     monkeypatch.setattr(
@@ -348,7 +348,7 @@ async def test_fast_path_publishes_the_normalized_row_not_the_models_raw_triple(
 async def test_fast_path_row_still_matches_a_well_behaved_judge_exactly(monkeypatch):
     """Normalisation must be a no-op when the model does what it was asked."""
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return _dist("well behaved", 80, 15, 5)
 
     monkeypatch.setattr(
@@ -368,7 +368,7 @@ async def test_judge_score_fast_exposes_expected_score(monkeypatch):
         "clarity": _dist("clear enough", 60, 30, 10),
     }
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return scripted[criterion.name]
 
     monkeypatch.setattr(
@@ -395,7 +395,7 @@ async def test_judge_score_expected_score_ranks_within_a_verdict(monkeypatch):
     point of exposing the continuous value."""
 
     async def elicit_for(meets, partial, fails):
-        async def fake(output, criterion, context, *, model, temperature):
+        async def fake(output, criterion, context, *, model, temperature, thinking=None):
             return _dist("x", meets, partial, fails)
 
         return fake
@@ -429,7 +429,7 @@ async def test_judge_score_panel_expected_score_pools_the_judges(monkeypatch):
         "m3": _dist("partial", 10, 80, 10),
     }
 
-    async def fake_elicit(output, criterion, context, *, model, temperature):
+    async def fake_elicit(output, criterion, context, *, model, temperature, thinking=None):
         return scripted[model]
 
     monkeypatch.setattr(

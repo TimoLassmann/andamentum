@@ -164,7 +164,7 @@ def test_mailto_is_a_research_flag_only(tmp_path, capsys):
 def test_write_puts_files_only_into_the_out_folder(tmp_path, monkeypatch):
     """A (stubbed) write creates files only inside the folder named by --out."""
     from andamentum.compose import api
-    from andamentum.compose.schemas import ComposeResult
+    from andamentum.compose.schemas import ComposeResult, ForAuthors
 
     async def fake_graph(deps):
         (deps.bundle_dir / "report.md").write_text("report", encoding="utf-8")
@@ -174,7 +174,9 @@ def test_write_puts_files_only_into_the_out_folder(tmp_path, monkeypatch):
             goal_met=True,
             stop_reason="goal_met",
             rounds=[],
+            failing_checks=[],
             open_questions=[],
+            for_authors=ForAuthors(),
             brief=None,
             usage={},
         )
@@ -195,7 +197,7 @@ def test_write_puts_files_only_into_the_out_folder(tmp_path, monkeypatch):
 
 def test_exit_one_when_the_goal_is_not_met(tmp_path, monkeypatch):
     from andamentum.compose import api
-    from andamentum.compose.schemas import ComposeResult
+    from andamentum.compose.schemas import ComposeResult, ForAuthors
 
     async def fake_graph(deps):
         return ComposeResult.model_construct(
@@ -204,7 +206,9 @@ def test_exit_one_when_the_goal_is_not_met(tmp_path, monkeypatch):
             goal_met=False,
             stop_reason="cap_reached",
             rounds=[],
+            failing_checks=[],
             open_questions=[],
+            for_authors=ForAuthors(),
             brief=None,
             usage={},
         )
@@ -234,7 +238,7 @@ def test_a_crash_exits_4(tmp_path, monkeypatch, capsys):
 def _capture_graph(monkeypatch) -> list:
     """Replace the graph with a stub that records its deps and meets the goal."""
     from andamentum.compose import api
-    from andamentum.compose.schemas import ComposeResult
+    from andamentum.compose.schemas import ComposeResult, ForAuthors
 
     seen: list = []
 
@@ -246,7 +250,9 @@ def _capture_graph(monkeypatch) -> list:
             goal_met=True,
             stop_reason="goal_met",
             rounds=[],
+            failing_checks=[],
             open_questions=[],
+            for_authors=ForAuthors(),
             brief=None,
             usage={},
         )

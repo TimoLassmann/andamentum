@@ -143,6 +143,7 @@ def _build_agent(model: Any) -> Any:
     """
     from pydantic_ai import Agent, RunContext
 
+    from andamentum.core.agents import structured_output
     from andamentum.core.models import resolve_model
 
     resolved = resolve_model(model) if isinstance(model, str) else model
@@ -151,7 +152,7 @@ def _build_agent(model: Any) -> Any:
         resolved,
         system_prompt=_BASE_PROMPT,
         deps_type=AlignmentCheck,
-        output_type=AlignmentResult,
+        output_type=structured_output(resolved, AlignmentResult),
         retries={"tools": 2, "output": 3},
     )
 

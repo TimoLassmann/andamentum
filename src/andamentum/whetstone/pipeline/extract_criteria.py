@@ -80,8 +80,8 @@ async def extract_criteria_from_guidelines(
 ) -> list[Criterion]:
     """Decompose ``prose`` into a ``list[Criterion]`` via one LLM call.
 
-    Each extracted criterion becomes a ``Criterion(name=..., questions=...,
-    facets=["claims", "gists"])`` ready to feed the criterion cascade.
+    Each extracted criterion becomes a ``Criterion(name=..., questions=...)``
+    ready to feed the reviewer.
 
     Raises
     ------
@@ -127,13 +127,12 @@ async def extract_criteria_from_guidelines(
             "document-type default."
         )
 
-    # Cap and wrap into Criterion objects with safe default facets.
+    # Cap and wrap into Criterion objects 
     capped = extracted[:max_criteria]
     out = [
         Criterion(
             name=ec.name.strip() or f"Criterion {i + 1}",
             questions=[q.strip() for q in ec.questions if q.strip()],
-            facets=["claims", "gists"],
         )
         for i, ec in enumerate(capped)
     ]

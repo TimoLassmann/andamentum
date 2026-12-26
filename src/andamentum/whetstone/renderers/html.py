@@ -40,6 +40,8 @@ from ._finding_text import (
     declined_line,
     editor_answers,
     fix_line,
+    location_title,
+    passages,
     reading_order,
     severity_note,
     summary_body,
@@ -401,22 +403,22 @@ def _findings_atoms(
             }
         )
         for f in group:
-            section_id = (
-                f.quotes[0].section_id
-                if f.quotes
-                else (f.sections_involved[0] if f.sections_involved else "")
+            out.append(
+                {"kind": "prose", "content": f"#### {location_title(f, section_titles)}"}
             )
-            title = section_titles.get(
-                section_id, section_id or "The document as a whole"
-            )
-            out.append({"kind": "prose", "content": f"#### {title}"})
 
             # Verbatim passage (serif italic with left rule via
             # tone-quote — the existing typeset atom for "this is the
-            # author's text, set apart from review prose").
-            for q in f.quotes[:1]:
-                preview = q.text.replace("\n", " ").strip()
-                out.append({"kind": "callout", "tone": "quote", "content": preview})
+            # author's text, set apart from review prose"); a quote of a
+            # source is labelled with the source's name.
+            for name, words in passages(f):
+                out.append(
+                    {
+                        "kind": "callout",
+                        "tone": "quote",
+                        "content": f"**{name}:** {words}" if name else words,
+                    }
+                )
 
             # Comment block: tone-warning for must fix, tone-note otherwise,
             # so the visual weight follows the urgency. Tags only where they

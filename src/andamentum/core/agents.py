@@ -5,6 +5,14 @@ Provides:
 - AgentRunner: executes agents with caching and PromptedOutput fallback
 - run_agent_with_fallback: one-shot agent execution with fallback
 - run_agent_with_usage: the same, returning (output, token usage)
+- run_text: one plain-text call (no schema, no tools), returning a TextResult;
+  raises TextCutError when the answer stopped at the output limit
+
+How a structured answer is asked for (:func:`structured_output`, one rule for
+every helper here): a server that enforces a JSON schema while it generates is
+asked for that schema (``NativeOutput``), so the answer is valid in one request
+whatever the model; any other server is asked for a tool call, which depends
+on the model obeying it. The rule depends on the server, never on the model name.
 
 The PromptedOutput fallback catches both UnexpectedModelBehavior (model
 ignores tool definitions) and ModelHTTPError (model returns invalid
@@ -21,11 +29,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Awaitable, Callable, Iterable, TypeVar, cast
+from typing import Any, Awaitable, Callable, Iterable, Literal, TypeVar, cast
 
 from pydantic import BaseModel
+
+from .errors import CoreError
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +65,87 @@ def is_local_model(model: Any) -> bool:
     # Resolved-object form: check the class name to avoid hard-importing
     # pydantic-ai's optional Ollama provider.
     return type(model).__name__.lower().startswith("ollama")
+
+
+def structured_output(
+    model: Any, output_type: Any, *, function_tools: bool = False
+) -> Any:
+    """The ``output_type`` to give pydantic-ai for *model*.
+
+    One rule, which depends on the server and never on the model name: when
+    the server enforces a JSON schema, the answer is asked for as that schema
+    (``NativeOutput``); when it does not, as a tool call. With the schema the
+    answer is valid in one request and no model has to obey a tool call. A
+    forced tool call is not an option on every model: Claude Sonnet 5.5
+    refuses it with HTTP 400.
+
+    Whether the server enforces a schema is read from the model's pydantic-ai
+    profile. An Ollama model is the exception: the profile does not know every
+    Ollama Cloud name, so ``is_self_hosted_ollama`` decides (a self-hosted
+    server enforces a schema, Ollama Cloud does not). An id that
+    ``resolve_model`` passes through unresolved (``openai:...``) has no
+    profile here and keeps the tool call.
+
+    *function_tools* is true for an agent that also has function tools. A
+    self-hosted Ollama model then keeps the tool call: with the schema
+    enforced it cannot call a tool (two local models made no tool call and
+    answered wrong). Every other server takes the schema and the tools together.
+    """
+    from pydantic_ai.output import NativeOutput
+
+    from .models import is_self_hosted_ollama, resolve_model
+
+    resolved = resolve_model(model) if isinstance(model, str) else model
+    if type(resolved).__name__ == "OllamaModel":
+        enforced = is_self_hosted_ollama(resolved) and not function_tools
+    else:
+        profile = getattr(resolved, "profile", None)
+        enforced = bool(profile and profile.get("supports_json_schema_output", False))
+    return NativeOutput(output_type) if enforced else output_type
+
+
+#: Thinking levels a model may be given. ``none`` turns thinking off where the
+#: model can; a model that always thinks (gpt-oss) treats it as unknown.
+ThinkingLevel = Literal["none", "low", "medium", "high"]
+
+
+def thinking_settings(level: ThinkingLevel | None, *, model: Any) -> dict[str, str]:
+    """The ``model_settings`` that ask *model* for a thinking level.
+
+    The level goes in ``openai_reasoning_effort``, which an Ollama or OpenAI
+    model sends as ``reasoning_effort``; pydantic-ai's unified ``thinking``
+    setting is dropped for an Ollama model whose profile does not declare
+    thinking. Any other provider, and ``level=None``, gets no setting, so its
+    own default applies. ``andamentum-model-check`` shows whether a model obeys.
+    """
+    if level is None:
+        return {}
+    if isinstance(model, str):
+        reads = model.startswith(("ollama:", "openai:"))
+    else:
+        from pydantic_ai.models.openai import OpenAIChatModel
+
+        reads = isinstance(model, OpenAIChatModel)
+    return {"openai_reasoning_effort": level} if reads else {}
+
+
+def temperature_settings(temperature: float | None, *, model: Any) -> dict[str, float]:
+    """The ``model_settings`` that ask *model* for a sampling temperature.
+
+    A server that refuses sampling settings gets none, so its own sampling
+    applies: the current Claude models answer ``temperature`` with HTTP 400.
+    Read from the model's pydantic-ai profile, never from its name.
+    ``temperature=None`` gives no setting.
+    """
+    if temperature is None:
+        return {}
+    from .models import resolve_model
+
+    resolved = resolve_model(model) if isinstance(model, str) else model
+    profile = getattr(resolved, "profile", None)
+    if profile and profile.get("anthropic_disallows_sampling_settings", False):
+        return {}
+    return {"temperature": temperature}
 
 
 def llm_concurrency(model: Any) -> int:
@@ -123,7 +215,9 @@ class AgentRunner:
 
         # Global semaphore bounding in-flight LLM calls, sized by
         # ``llm_concurrency`` (local 1, cloud 8) unless the caller passes ``concurrency``.
-        concurrency = max(1, concurrency) if concurrency is not None else llm_concurrency(model)
+        concurrency = (
+            max(1, concurrency) if concurrency is not None else llm_concurrency(model)
+        )
         self._concurrency = concurrency
         self._semaphore = asyncio.Semaphore(concurrency)
         logger.info(
@@ -187,7 +281,7 @@ class AgentRunner:
             agent = Agent(
                 self.model,
                 instructions=defn.prompt,
-                output_type=defn.output_model,
+                output_type=structured_output(self.model, defn.output_model),
                 retries={"tools": defn.retries, "output": defn.output_retries},
             )
             if validators:
@@ -246,7 +340,9 @@ class AgentRunner:
         self._cache.clear()
 
 
-def build_pydantic_ai_agent(defn: AgentDefinition, model: Any, *, prompted: bool = False) -> Any:
+def build_pydantic_ai_agent(
+    defn: AgentDefinition, model: Any, *, prompted: bool = False
+) -> Any:
     """Build a pydantic-ai ``Agent`` from an ``AgentDefinition`` + model.
 
     Used by sub-modules whose graph nodes need direct access to the agent
@@ -278,7 +374,11 @@ def build_pydantic_ai_agent(defn: AgentDefinition, model: Any, *, prompted: bool
     return Agent(
         model,
         instructions=defn.prompt,
-        output_type=PromptedOutput(defn.output_model) if prompted else defn.output_model,
+        output_type=(
+            PromptedOutput(defn.output_model)
+            if prompted
+            else structured_output(model, defn.output_model)
+        ),
         retries={"tools": defn.retries, "output": defn.output_retries},
     )
 
@@ -330,7 +430,7 @@ async def run_agent_with_usage(
     agent = Agent(
         resolved,
         instructions=instructions,
-        output_type=output_type,
+        output_type=structured_output(resolved, output_type),
         retries={"tools": retries, "output": output_retries},
     )
     if validators:
@@ -383,3 +483,105 @@ async def run_agent_with_fallback(
         model_settings=model_settings,
     )
     return output
+
+
+# ── The plain-text call ──────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class TextResult:
+    """The answer of one :func:`run_text` call, with what it cost."""
+
+    text: str
+    input_tokens: int
+    output_tokens: int
+    requests: int
+    seconds: float
+
+
+class TextCutError(CoreError):
+    """The model stopped at its output limit, so the text is not whole."""
+
+
+#: Resolved models by id. ``resolve_model`` builds a new client on every call
+#: (for ``bedrock:`` a boto3 session and client), so one is kept per id.
+_TEXT_MODELS: dict[str, Any] = {}
+
+
+def _resolved_for_text(model: Any) -> Any:
+    if not isinstance(model, str):
+        return model
+    if model not in _TEXT_MODELS:
+        from .models import resolve_model
+
+        _TEXT_MODELS[model] = resolve_model(model)
+    return _TEXT_MODELS[model]
+
+
+async def run_text(
+    prompt: str,
+    *,
+    model: Any,
+    instructions: str,
+    max_tokens: int | None = None,
+    thinking: ThinkingLevel | None = None,
+) -> TextResult:
+    """One model call that returns plain text: no schema, no tools, no retry.
+
+    *model* is a model id or a pydantic-ai model object. *max_tokens* is the
+    output limit sent to the server; ``None`` sends none, so the server's own
+    limit applies. *thinking* is the thinking level asked of the model
+    (``thinking_settings``); ``None`` asks for none, so the model's own default
+    applies. The text is returned as the model wrote it.
+
+    Raises :class:`TextCutError` when the last response stopped at the output
+    limit (pydantic-ai's ``finish_reason == "length"``), whether some text
+    came back or none: a cut document must never pass as a whole one. Any
+    other error of the call is raised as it is.
+    """
+    from pydantic_ai import Agent, capture_run_messages
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+    from pydantic_ai.messages import ModelResponse
+
+    resolved = _resolved_for_text(model)
+    agent = Agent(
+        resolved,
+        instructions=instructions,
+        output_type=str,
+        retries=0,
+    )
+    asked: dict[str, Any] = dict(thinking_settings(thinking, model=resolved))
+    if max_tokens is not None:
+        asked["max_tokens"] = max_tokens
+    settings = cast(Any, asked) if asked else None
+    limit = (
+        "the server's output limit" if max_tokens is None else f"{max_tokens} tokens"
+    )
+    start = time.monotonic()
+    with capture_run_messages() as messages:
+        try:
+            result = await agent.run(prompt, model_settings=settings)
+        except UnexpectedModelBehavior as exc:
+            # pydantic-ai raises this itself when the limit was reached before
+            # any text was written (for example while the model was thinking)
+            last = next(
+                (m for m in reversed(messages) if isinstance(m, ModelResponse)), None
+            )
+            if last is not None and last.finish_reason == "length":
+                raise TextCutError(
+                    f"the model stopped at {limit} before it wrote any text"
+                ) from exc
+            raise
+    usage = result.usage
+    if result.response.finish_reason == "length":
+        raise TextCutError(
+            f"the model stopped at {limit} after {usage.output_tokens} output "
+            f"tokens ({len(result.output)} characters); the text is not whole"
+        )
+    return TextResult(
+        text=result.output,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        requests=usage.requests,
+        seconds=round(time.monotonic() - start, 1),
+    )

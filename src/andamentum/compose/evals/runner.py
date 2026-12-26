@@ -25,10 +25,10 @@ from andamentum.compose.bundle import Bundle
 
 from .. import store
 from ..api import check_folder, write_document
-from ..assess import Assessment
 from ..evidence import is_tabular, stored_source_path
 from ..genres import GENRES, genre_for
 from ..graph import DEFAULT_MAX_ROUNDS
+from ..improve import Assessment
 from ..log import ActionLog
 from ..render import plain_text
 from ..schemas import Roles
@@ -53,9 +53,8 @@ class EvalTask(BaseModel):
 class ArmMetrics(BaseModel):
     checks_passed: list[str]
     checks_failed: list[str]
-    reader_correct: int
-    reader_total: int
-    grounding_unsupported: int
+    findings_blocking: int
+    findings_total: int
     words: int
     rounds: int
     stop_reason: str
@@ -88,7 +87,7 @@ class EvalReport(BaseModel):
 
     def markdown(self) -> str:
         head = (
-            "| genre | task | arm | checks failed | reader | unsupported | words "
+            "| genre | task | arm | checks failed | blocking findings | findings | words "
             "| rounds | stop | tokens |\n|---|---|---|---|---|---|---|---|---|---|"
         )
         rows = [head]
@@ -97,7 +96,7 @@ class EvalReport(BaseModel):
                 failed = ", ".join(m.checks_failed) or "none"
                 rows.append(
                     f"| {t.genre} | {t.name} | {arm} | {failed} "
-                    f"| {m.reader_correct}/{m.reader_total} | {m.grounding_unsupported} "
+                    f"| {m.findings_blocking} | {m.findings_total} "
                     f"| {m.words} | {m.rounds} | {m.stop_reason} | {_tokens(m)} |"
                 )
         wins = {
@@ -159,9 +158,10 @@ def metrics(
     return ArmMetrics(
         checks_passed=sorted({c.name for c in assessment.checks if c.passed}),
         checks_failed=sorted({c.name for c in assessment.checks if not c.passed}),
-        reader_correct=assessment.reader.correct,
-        reader_total=assessment.reader.total,
-        grounding_unsupported=assessment.grounding_unsupported,
+        findings_blocking=sum(
+            1 for f in assessment.findings if f.severity in ("major", "moderate")
+        ),
+        findings_total=len(assessment.findings),
         words=sum(len(s.body.split()) for s in bundle.sections()),
         rounds=rounds,
         stop_reason=stop_reason,

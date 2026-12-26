@@ -131,32 +131,113 @@ def test_profile_criteria_are_in_the_registry_and_in_no_type_set() -> None:
         )
 
 
-def test_profile_criteria_do_not_declare_the_inert_gists_facet() -> None:
-    """``gists`` gates nothing — section gists reach every criterion prompt
-    unconditionally. New criteria omit it rather than imply a projection rule
-    that does not exist. Shipped criteria keep theirs; changing them would
-    change shipped data for no gain."""
-    constants = _registry_constants()
-    shipped = {id(c) for shipped_set in TYPE_SETS.values() for c in shipped_set}
-    for object_id, name in constants.items():
-        if object_id in shipped:
-            continue
-        criterion = getattr(registry, name)
-        assert "gists" not in criterion.facets, (
-            f"{name} declares the inert 'gists' facet"
-        )
+# ── the document-type sets ──────────────────────────────────────────────────
 
 
-def test_walking_criteria_carry_the_walk_instruction_first() -> None:
-    """The criteria that need the document in reading order say so in one
-    shared wording, as their first question."""
-    walking = [
-        registry.REPRODUCIBILITY,
-        registry.MOTIVATED_CHOICES,
-        registry.PROMISE_AND_DELIVERY,
-        registry.READER_PATH,
-        registry.ASSUMED_KNOWLEDGE,
+def test_specs_is_the_academic_default() -> None:
+    assert criterion_set_for("academic") == registry.SPECS
+    assert [c.name for c in registry.SPECS] == [
+        "Story",
+        "Presentation",
+        "Evaluations",
+        "Correctness",
+        "Significance",
     ]
-    first = {c.questions[0] for c in walking}
-    assert len(first) == 1, f"the walk instruction has drifted: {first}"
-    assert "read_section" in first.pop()
+    assert all(c.questions for c in registry.SPECS)
+
+
+def test_external_comms_set_is_routed_for_external_communication() -> None:
+    """Issue 1: blog posts, articles, op-eds get their own criteria
+    (Hook/Argument/Evidence/Voice/Clarity), not registry.SPECS — applying
+    Evaluations and Correctness to a non-academic piece produces
+    forced findings that don't serve the author."""
+    assert criterion_set_for("external_communication") == registry.EXTERNAL_COMMS
+    assert [c.name for c in registry.EXTERNAL_COMMS] == [
+        "Hook",
+        "Argument",
+        "Evidence",
+        "Voice",
+        "Clarity",
+    ]
+    assert all(c.questions for c in registry.EXTERNAL_COMMS)
+
+
+def test_general_set_is_routed_for_general() -> None:
+    """Issue 1: notes, drafts, books, technical documentation get
+    registry.GENERAL (Purpose/Structure/Completeness/Clarity)."""
+    assert criterion_set_for("general") == registry.GENERAL
+    assert [c.name for c in registry.GENERAL] == [
+        "Purpose",
+        "Structure",
+        "Completeness",
+        "Clarity",
+    ]
+    assert all(c.questions for c in registry.GENERAL)
+
+
+def test_essay_set_is_routed_for_essay() -> None:
+    """Phase A: personal/narrative/opinion essays get registry.ESSAY
+    (Thesis/Narrative arc/Specificity/Voice/Fresh observation) — not
+    the academic registry.SPECS or the generic registry.GENERAL."""
+    assert criterion_set_for("essay") == registry.ESSAY
+    assert [c.name for c in registry.ESSAY] == [
+        "Thesis",
+        "Narrative arc",
+        "Specificity",
+        "Voice",
+        "Fresh observation",
+    ]
+    assert all(c.questions for c in registry.ESSAY)
+
+
+def test_tutorial_set_is_routed_for_tutorial() -> None:
+    """Phase A: how-tos / walkthroughs / cookbooks get registry.TUTORIAL
+    (Goal/Prerequisites/Step ordering/Correctness/Completeness) —
+    the reader is trying to accomplish a task."""
+    assert criterion_set_for("tutorial") == registry.TUTORIAL
+    assert [c.name for c in registry.TUTORIAL] == [
+        "Goal",
+        "Prerequisites",
+        "Step ordering",
+        "Correctness",
+        "Completeness",
+    ]
+    assert all(c.questions for c in registry.TUTORIAL)
+
+
+def test_creative_set_is_routed_for_creative() -> None:
+    """Phase A: short fiction / memoir / narrative non-fiction get
+    registry.CREATIVE (Premise/Character & voice/Scene & sensory grounding/
+    Tension/Prose craft) — story craft is the substance."""
+    assert criterion_set_for("creative") == registry.CREATIVE
+    assert [c.name for c in registry.CREATIVE] == [
+        "Premise",
+        "Character & voice",
+        "Scene & sensory grounding",
+        "Tension",
+        "Prose craft",
+    ]
+    assert all(c.questions for c in registry.CREATIVE)
+
+
+def test_unknown_document_type_falls_back_to_general() -> None:
+    """Issue 1: the previous behaviour silently fell back to registry.SPECS for
+    unknown types — meaning Evaluations and Correctness would run on
+    essays. registry.GENERAL is the safe neutral default."""
+    assert criterion_set_for("anything-unknown") == registry.GENERAL
+    assert criterion_set_for("") == registry.GENERAL
+
+
+def test_six_sets_are_disjoint() -> None:
+    """Sanity check that the six criterion sets are distinct objects —
+    not aliases of each other (a copy/paste bug would silently regress
+    routing)."""
+    all_sets = [registry.SPECS, registry.EXTERNAL_COMMS, registry.ESSAY, registry.TUTORIAL, registry.CREATIVE, registry.GENERAL]
+    # Every pair is a distinct object
+    for i, a in enumerate(all_sets):
+        for j, b in enumerate(all_sets):
+            if i != j:
+                assert a is not b, (
+                    f"criterion sets at positions {i} and {j} are the same "
+                    f"object — copy/paste bug in pipeline/criteria.py"
+                )

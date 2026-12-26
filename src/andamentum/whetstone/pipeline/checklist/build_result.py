@@ -28,8 +28,8 @@ from __future__ import annotations
 import logging
 
 from ...schemas import Finding as PublicFinding
-from ...schemas import Quote, ReviewMetrics, ReviewResult, SectionCard
-from ..model import DocumentModel
+from ...schemas import ReviewMetrics, ReviewResult, SectionCard
+from ..model import Section
 from .probes import Probe, ProbeFinding
 from .summary import coverage_table
 
@@ -80,7 +80,7 @@ def _rationale(finding: ProbeFinding) -> str:
     a stutter.
     """
     issue = finding.issue.strip()
-    missing = finding.missing_item.strip()
+    missing = finding.missing_item.strip().rstrip(".")
     if not missing or missing.casefold() in issue.casefold():
         return issue
     return _append_sentence(issue, tail=f"Missing from the document: {missing}.")
@@ -88,7 +88,6 @@ def _rationale(finding: ProbeFinding) -> str:
 
 def _to_public_finding(
     finding: ProbeFinding,
-    model: DocumentModel,
     *,
     title: str,
     corroborator_titles: list[str],
@@ -100,12 +99,9 @@ def _to_public_finding(
     (docx concatenates them, markdown and HTML stack them), so mapping one
     statement into both fields shows the reader the same sentence twice.
 
-    ``Quote`` and ``Span`` are the same coordinate system — the whole reviewed
-    document — so the span is copied across untouched. It used to be rebased
-    onto the section, and the docx renderer then had to find the quote by text
-    instead; that search lost 15 of 43 rewrites on one real manuscript. Any
-    arithmetic here is a bug: the offsets are addresses, and an address you
-    adjust is an address you have lost.
+    The quotes are copied across untouched: their offsets are addresses in the
+    whole reviewed document (or in a source), and an address you adjust is an
+    address you have lost.
 
     ``corroborator_titles`` names the OTHER checks that landed on this same
     passage. It is written into ``corroborated_by`` (as probe ids) for machine
@@ -122,27 +118,6 @@ def _to_public_finding(
     defect needs their prose compared, which is the model call this mode
     deliberately does not make. See :mod:`.corroborate`.
     """
-    quotes: list[Quote] = []
-    if finding.shape == "presence":
-        if finding.span is None:
-            # verify.py is supposed to have dropped these. Rendering one
-            # without an anchor is survivable; doing it silently is not,
-            # because the reader gets an unquoted presence claim.
-            logger.warning(
-                "[checklist.build_result] presence finding from probe %r has "
-                "no located span — rendering it without a quote anchor: %r",
-                finding.probe_id,
-                finding.quote[:60],
-            )
-        else:
-            quotes.append(
-                Quote(
-                    section_id=finding.span.section_id,
-                    char_start=finding.span.start,
-                    char_end=finding.span.end,
-                    text=finding.quote,
-                )
-            )
     rationale = _rationale(finding)
     if corroborator_titles:
         rationale = _append_sentence(
@@ -166,8 +141,10 @@ def _to_public_finding(
         confidence="medium",
         rationale=rationale,
         fix=finding.fix.strip(),
-        quotes=quotes,
-        sections_involved=[finding.span.section_id] if finding.span else [],
+        quotes=list(finding.quotes),
+        sections_involved=sorted(
+            {q.section_id for q in finding.document_quotes if q.section_id}
+        ),
         source="checklist",
         # The probe id, verbatim — it is the join key back to the bank, the
         # coverage-table row label, and what corroboration cross-links on.
@@ -178,13 +155,13 @@ def _to_public_finding(
 
 
 def build_checklist_result(
-    model: DocumentModel,
+    sections: list[Section],
     findings: list[ProbeFinding],
     probes: list[Probe],
     *,
     failed_probe_ids: list[str],
     unverifiable_counts: dict[str, int],
-    llm_calls: int,
+    metrics: ReviewMetrics,
 ) -> ReviewResult:
     """Assemble the run's ``ReviewResult``. Deterministic; no model is called.
 
@@ -236,7 +213,6 @@ def build_checklist_result(
         )
         logger.warning("[checklist.build_result] degraded — %s", degraded_reason)
 
-    gist_by_section = {g.section_id: g.gist for g in model.gists}
     summary = coverage_table(
         probes,
         findings,
@@ -249,7 +225,6 @@ def build_checklist_result(
         findings=[
             _to_public_finding(
                 f,
-                model,
                 title=title_by_id.get(f.probe_id, f.probe_id),
                 corroborator_titles=[
                     title_by_id.get(other, other) for other in f.corroborated_by
@@ -264,24 +239,13 @@ def build_checklist_result(
         failed_criteria=[title_by_id.get(i, i) for i in failed],
         degraded=bool(degraded_reason),
         degraded_reason=degraded_reason,
-        document_map=[
-            SectionCard(
-                section_id=s.id,
-                title=s.title,
-                one_line_gist=gist_by_section.get(s.id, ""),
-            )
-            for s in model.sections
-        ],
-        metrics=ReviewMetrics(
-            llm_calls=llm_calls,
-            # The shared metrics type's generic "how many findings" slot; it is
-            # named for review mode's investigate stage, which checklist mode
-            # does not have. Nothing was investigated — these are probe hits.
-            investigated_findings_count=len(findings),
-            sections_processed=len(model.sections),
-            edits_count=0,
-            # Checklist mode has no gap loop and no reflection rounds by
-            # design — predictable cost is the point.
-            reflection_rounds_used=0,
+        document_map=[SectionCard(section_id=s.id, title=s.title) for s in sections],
+        metrics=metrics.model_copy(
+            update={
+                # The shared metrics type's generic "how many findings" slot;
+                # nothing was investigated — these are probe hits.
+                "investigated_findings_count": len(findings),
+                "sections_processed": len(sections),
+            }
         ),
     )

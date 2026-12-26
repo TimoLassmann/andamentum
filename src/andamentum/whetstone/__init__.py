@@ -1,11 +1,12 @@
-"""Whetstone — pydantic-graph driven review of YOUR OWN DRAFTS.
+"""Whetstone — review of YOUR OWN DRAFTS.
 
-Three modes, each its own graph, all returning the same ``ReviewResult``
-for the same three renderers:
+Four modes, all returning the same ``ReviewResult`` for the same three
+renderers (``revise`` returns a ``RevisionResult`` built from them):
 
 - **review** — the default. ``await review_document(source, *, model)``
-  harvests a path or URL first; ``await run_review(markdown, *, model)``
-  takes text you already have.
+  harvests a path or URL first, reads the whole draft (and any ``sources=``
+  it was written from) in each call, and returns findings that quote the
+  words they rest on; ``depth=`` is ``quick``, ``standard`` or ``deep``.
 - **panel** — ``await run_panel(markdown, *, model)``.
 - **revise** — ``await revise_document(document, spec=RevisionSpec(...),
   model=...)`` reviews, edits and re-reviews until a stated condition holds (the
@@ -23,11 +24,11 @@ landscape and the in-code protections (confidentiality-marker tripwire,
 tiered watermarking, locked AI-author attribution, panel-mode
 authorship gate).
 
-Review pipeline: deterministic substrate (sectionize + claim extraction +
-document model) → criterion cascade (one of six pluggable sets:
-academic / external_communication / essay / tutorial / creative /
-general) → gap-loop re-grounding → consolidate → gate → synthesise →
-optional editor → finalize. Optional novelty check via deep_research
+Review: one criterion set (one of six: academic / external_communication /
+essay / tutorial / creative / general), each criterion a call that reads the
+whole draft and all sources; findings merged in code, their quotes checked
+against the text, and at ``deep`` depth gap rounds and one refute call per
+finding; then the optional editor. Optional novelty check via deep_research
 (opt-in with ``check_novelty=True``).
 
 Panel mode (multi-expert simulated peer review) lives in
@@ -39,7 +40,7 @@ the ``andamentum-whetstone checklist`` subcommand, ``await
 checklist_document(source, *, model)`` (path or URL, harvested first)
 or ``await run_checklist(markdown, *, model)``. It runs a bank of
 ``Probe``s — each one defect class, under a quota — instead of the
-criterion cascade, and summarises with a deterministic coverage table
+criterion set, and summarises with a deterministic coverage table
 rather than synthesised prose. Use it when the question is "run the
 standard check" (pre-submission, draft-vs-draft, CI); use review mode
 when the question is "help me improve this draft". Same
@@ -69,15 +70,21 @@ from .pipeline import (
     criterion_set_for,  # noqa: F401
     extract_criteria_from_guidelines,  # noqa: F401
     probe_bank_for,  # noqa: F401
-    review_document,
     run_checklist,
-    run_review,
 )
 from .pipeline.panel import run_panel
 from .pipeline.reviewers import PROFILES, ReviewerProfile
 from .renderers import render_docx, render_html, render_markdown
+from .review import review_document
 from .reviewed_document import ReviewedDocument, open_source
 from .revise import FigureRef, RevisionResult, RevisionSpec, revise_document
+from .revise.checks import (
+    Check,
+    placeholders,
+    unmatched_numbers,
+    unsupported_intervals,
+)
+from .sources import Source, sources_block
 from .accept import AcceptedEdits, NotApplied, accept_edits
 from .schemas import (  # noqa: F401
     AuthorQuestion,
@@ -122,7 +129,6 @@ def reviewer_profile(name: str) -> ReviewerProfile:
 __all__ = [
     # main functions
     "review_document",
-    "run_review",
     "run_panel",
     "checklist_document",
     "run_checklist",
@@ -141,6 +147,13 @@ __all__ = [
     "ReviewedDocument",
     "RevisionSpec",
     "FigureRef",
+    "Source",
+    "sources_block",
+    # the code checks of the revise gate
+    "Check",
+    "unmatched_numbers",
+    "unsupported_intervals",
+    "placeholders",
     # results
     "ReviewResult",
     "Finding",

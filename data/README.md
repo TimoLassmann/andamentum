@@ -57,3 +57,49 @@ Fetch a dataset with the command named below; each command writes its `PROVENANC
 - Fetch: `uv run python -m andamentum.core.questions.bench fetch --task claim-supported
   -o data/questions/claim-supported/cases`.
 - Used by: `core.questions`.
+
+## benchmarks/ai_scientist
+
+- What: the ten example papers of The AI Scientist, each with the text of the paper
+  (`review_ai_scientist/parsed_ai_papers/manual_papers/*.txt`), its `notes.txt` and the
+  result file of every run (`run_*/final_info.json`). Model-written papers that ship
+  their own result files, so a wrong number can be planted and checked by code.
+- Source: https://github.com/SakanaAI/AI-Scientist, pinned commit
+  `1de1dbc1f4ee2c5f61e9c94348d55eb51d7fa2eb`, sparse checkout of two folders.
+- Licence status: the repository's `LICENSE` is The AI Scientist Source Code License,
+  version 1.0, based on the Responsible AI Source Code License v1.1; it requires the
+  licence with any distribution and forbids named uses. Treated as: local evaluation
+  only; no text of these papers in a committed file, a test, a report or a commit message.
+- Citation: Lu, Lu, Lange, Foerster, Clune, Ha. The AI Scientist: Towards Fully Automated
+  Open-Ended Scientific Discovery. arXiv:2408.06292.
+- Fetch: `uv run python benchmarks/unify/bench.py fetch --set ai_scientist`.
+- Used by: `benchmarks/unify`, the reviewer measure with sources.
+
+## benchmarks/paperaudit
+
+- What: 20 ICLR 2025 papers of PaperAudit as parsed text (`paper_final.json`) with the
+  set's own find-and-replace error records (`paper_synth_gpt-5-2025-08-07.json`). No
+  PDFs, no image folders.
+- Source: https://huggingface.co/datasets/mayiwen/PaperAudit_Dataset, pinned revision
+  `5bfb78951414d014608aeb487992ad0665a6f607`.
+- Licence status: the dataset card declares apache-2.0; the papers are conference
+  submissions and keep their authors' rights. Treated as: local evaluation only, do not
+  redistribute. The error records were written by a model and not checked by a person.
+- Citation: the dataset card names none.
+- Fetch: `uv run python benchmarks/unify/bench.py fetch --set paperaudit`.
+- Used by: `benchmarks/unify`, the reviewer measure without sources.
+
+## benchmarks/paperwritingbench
+
+- What: 27 projects of PaperWritingBench, each with the sparse idea, the experimental
+  log, the figure captions and the published PDF (CVPR 2025 or ICLR 2025). The members
+  are read from `datasets.zip` (1.1 GB) by byte range. `reference.md` beside a PDF is
+  derived (`fetch --convert TIER`).
+- Source: https://huggingface.co/datasets/yiwen-song/PaperWritingBench, pinned revision
+  `fbcfcafd042184ca954954b08dfcb92bd7942b51`.
+- Licence status: the dataset card declares apache-2.0; the PDFs keep their own rights.
+  Treated as: local evaluation only, do not redistribute.
+- Citation: Song, Song, Pfister, Yoon. PaperOrchestra: A Multi-Agent Framework for
+  Automated AI Research Paper Writing. arXiv:2604.05018.
+- Fetch: `uv run python benchmarks/unify/bench.py fetch --set paperwritingbench`.
+- Used by: `benchmarks/unify`, the writer measure.

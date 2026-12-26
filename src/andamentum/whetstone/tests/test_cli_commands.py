@@ -15,7 +15,6 @@ from andamentum.whetstone import (
     checklist_document,
     review_document,
     run_checklist,
-    run_review,
     stamp_provenance,
 )
 
@@ -109,11 +108,10 @@ def test_each_command_has_only_its_own_flags() -> None:
 
 def test_review_defaults_are_the_library_defaults() -> None:
     parser = _subparser("review")
-    for function in (review_document, run_review):
-        sig = inspect.signature(function).parameters
-        assert sig["editor"].default is _default(parser, "editor") is True
-        assert sig["document_type"].default == _default(parser, "document_type")
-        assert sig["check_novelty"].default == _default(parser, "check_novelty")
+    sig = inspect.signature(review_document).parameters
+    assert sig["editor"].default is _default(parser, "editor") is True
+    assert sig["document_type"].default == _default(parser, "document_type")
+    assert sig["check_novelty"].default == _default(parser, "check_novelty")
 
 
 def test_revise_defaults_are_the_library_defaults() -> None:
@@ -124,7 +122,7 @@ def test_revise_defaults_are_the_library_defaults() -> None:
     assert sig["document_type"].default == _default(parser, "document_type")
     # The round cap is a preset, not a flag: 4, named in the help.
     assert RevisionSpec.model_fields["max_rounds"].default == 4
-    assert "4 rounds are done" in parser.description
+    assert "4 revisions are made" in parser.description
 
 
 def test_checklist_defaults_are_the_library_defaults() -> None:
@@ -132,6 +130,11 @@ def test_checklist_defaults_are_the_library_defaults() -> None:
     for function in (checklist_document, run_checklist):
         sig = inspect.signature(function).parameters
         assert sig["document_type"].default == _default(parser, "document_type")
+        assert "sources" in sig and "depth" not in sig
+    # One call per probe is the cost the mode promises: no --depth.
+    assert "--depth" not in {
+        o for a in parser._actions for o in a.option_strings
+    } and "--source" in {o for a in parser._actions for o in a.option_strings}
 
 
 # ── verify-provenance ──────────────────────────────────────────────────────
@@ -241,14 +244,16 @@ def test_review_offers_exactly_these_flags() -> None:
         "--references", "--no-references",
         "--offline",
         "--check-novelty",
-        "--decision-record",
+        "--depth",
+        "--thinking",
+        "--source",
     }
 
 
 def test_revise_offers_exactly_these_flags() -> None:
     assert _flags("revise") == _COMMON | {
         "--until", "--until-clean", "--figure", "--figure-model",
-        "--brief",
+        "--brief", "--depth", "--thinking", "--source",
         "--references", "--no-references",
         "--offline",
     }
@@ -268,6 +273,7 @@ def test_revise_offers_exactly_these_flags() -> None:
         ["--goal", "x"],
         ["--goal-check", "structure"],
         ["--goal-figure", "Figure 1=f.png"],
+        ["--decision-record", "r.jsonl"],
     ],
 )
 def test_the_removed_review_flags_are_usage_errors(
@@ -275,3 +281,13 @@ def test_the_removed_review_flags_are_usage_errors(
 ) -> None:
     assert cli_mod.main(["review", "d.md", "--model", "m", "-o", "r.md", *flag]) == 2
     assert "unrecognized arguments" in capsys.readouterr().err
+
+
+def test_thinking_is_a_flag_of_review_and_revise_with_no_default() -> None:
+    for name in ("review", "revise"):
+        parser = _subparser(name)
+        assert _default(parser, "thinking") is None
+        (action,) = [a for a in parser._actions if a.dest == "thinking"]
+        assert tuple(action.choices) == ("none", "low", "medium", "high")
+    for name in ("panel", "checklist"):
+        assert not [a for a in _subparser(name)._actions if a.dest == "thinking"]

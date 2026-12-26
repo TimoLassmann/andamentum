@@ -50,10 +50,12 @@ def _build_doc_agent(model: str):  # type: ignore[no-untyped-def]
     """Build a PydanticAI agent for document metadata extraction."""
     from pydantic_ai import Agent, ModelRetry, RunContext
 
+    from andamentum.core.agents import structured_output
+
     agent = Agent(
         model,
         system_prompt=_DOC_SYSTEM_PROMPT,
-        output_type=DocumentLLMFields,
+        output_type=structured_output(model, DocumentLLMFields),
         retries={"tools": _RETRIES, "output": _OUTPUT_RETRIES},
     )
 

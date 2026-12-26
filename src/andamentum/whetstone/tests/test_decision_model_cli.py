@@ -149,10 +149,12 @@ async def test_the_citations_check_of_revise_gets_the_decision_model() -> None:
     assert check.call_args.kwargs["decision_model"] is handle
 
 
-async def test_the_revise_loop_hands_the_decision_model_to_the_citations_check() -> (
-    None
-):
-    from andamentum.whetstone.revise import RevisionSpec, loop
+async def test_the_revise_loop_hands_the_decision_model_to_the_citations_check(
+    tmp_path,
+) -> None:
+    from docx import Document
+
+    from andamentum.whetstone.revise import RevisionSpec, conditions, loop
     from andamentum.whetstone.revise.references import ReferenceCheckReport
 
     handle = mock.Mock()
@@ -161,35 +163,17 @@ async def test_the_revise_loop_hands_the_decision_model_to_the_citations_check()
             satisfied=False, reason="", unresolvable="no list"
         )
     )
-    document = mock.Mock(text="t")
-    with mock.patch.object(loop, "check_references_clean", check):
+    path = tmp_path / "d.docx"
+    document = Document()
+    document.add_paragraph("A short draft.")
+    document.save(str(path))
+    with mock.patch.object(conditions, "check_references_clean", check):
         result = await loop.revise_document(
-            document,
+            str(path),
             spec=RevisionSpec(check="citations"),
             model="stub:none",
             confirm_own_draft=True,
             decision_model=handle,
         )
-    assert result.stopped_reason == "unresolvable"
+    assert result.stop == "unresolvable"
     assert check.call_args.kwargs["decision_model"] is handle
-
-
-async def test_a_measured_decision_model_is_not_given_to_the_reference_check() -> None:
-    args = _args([*BASE, "--document-type", "essay", "--decision-model", "n:9b",
-                  "--decision-record", "rec.jsonl"])
-    check = mock.AsyncMock(return_value="report")
-    with mock.patch("andamentum.whetstone.references_check.check_open_document", check):
-        await cli_mod._check_references(
-            args, mock.Mock(), mock.Mock(), decision_model=mock.Mock()
-        )
-    assert check.call_args.kwargs["decision_model"] is None
-
-
-def test_the_refusal_names_decision_record_only_for_review(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with pytest.raises(SystemExit):
-        _validate(["revise", "draft.md", "--model", "m", "--out", "r.md",
-                   "--until-clean", "structure", "--document-type", "essay",
-                   "--decision-model", "n:9b"])
-    assert "--decision-record" not in capsys.readouterr().err

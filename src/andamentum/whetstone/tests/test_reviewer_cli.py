@@ -219,7 +219,7 @@ async def test_the_cli_hands_the_review_the_named_profile(
         return ReviewResult(summary="Stubbed.")
 
     monkeypatch.setattr(
-        "andamentum.whetstone.pipeline.review_document", fake_review, raising=True
+        "andamentum.whetstone.review.review_document", fake_review, raising=True
     )
     await cli_mod._run(
         _args(
@@ -271,6 +271,43 @@ async def test_the_cli_hands_the_checklist_the_named_profile(
         Console(stderr=True),
     )
     assert seen["reviewer"] is PROFILES["reader"]
+
+
+async def test_the_cli_hands_the_checklist_its_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "draft.docx"
+    _draft(source)
+    table = tmp_path / "results.csv"
+    table.write_text("metric,value\naccuracy,0.91\n", encoding="utf-8")
+    seen: dict[str, Any] = {}
+
+    async def fake_checklist(_source: Any, **kwargs: Any) -> ReviewResult:
+        seen.update(kwargs)
+        return ReviewResult(summary="Stubbed.")
+
+    monkeypatch.setattr(
+        "andamentum.whetstone.pipeline.checklist.checklist_document",
+        fake_checklist,
+        raising=True,
+    )
+    await cli_mod._run(
+        _args(
+            [
+                "checklist",
+                str(source),
+                "--model",
+                "stub:none",
+                "--out",
+                str(tmp_path / "review.md"),
+                "--source",
+                str(table),
+            ]
+        ),
+        Console(stderr=True),
+    )
+    (read,) = seen["sources"]
+    assert read.name == str(table) and "accuracy,0.91" in read.text
 
 
 # ── the report header ───────────────────────────────────────────────────────
@@ -429,9 +466,8 @@ def test_review_refuses_the_line_editor_without_the_editor(
 ) -> None:
     """The mirror of the checklist refusal, for the mode that has no rows.
 
-    With ``--no-editor`` the line editor makes no criterion call, runs no gap
-    round and proposes no rewrite, but still pays for claim extraction,
-    synthesis and self-critique — a full-price run whose report says nothing.
+    With ``--no-editor`` the line editor makes no criterion call and proposes
+    no rewrite: a run whose report says nothing.
     """
     with pytest.raises(SystemExit) as exc:
         _validate([*BASE, "--reviewer", "editor", "--no-editor"])

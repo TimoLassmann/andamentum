@@ -1,56 +1,38 @@
 """Unified criteria-input surface for v3.
 
 Tests Phase C's collapsed custom + guidelines path:
-``run_review(criteria=..., guidelines_text=...)``. Both are mutually
-exclusive routes to the same ReviewDeps.criteria slot; the explicit list
+``review_document(criteria=..., guidelines_text=...)``. Both are mutually
+exclusive routes to the same active criterion set; the explicit list
 wins over the extracted prose wins over the document-type default.
 """
 
 from __future__ import annotations
 
+from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from andamentum.whetstone.pipeline import (
-    Criterion,
-    criterion_set_for,
-    run_review,
-)
+from andamentum.core.tests._text_stub import TextStub
+from andamentum.whetstone import review_document
+from andamentum.whetstone.pipeline import Criterion, criterion_set_for
 from andamentum.whetstone.pipeline.criteria import GENERAL
 
 
 CLEAN_MD = "# Methods\n\nWe trained a small transformer on synthetic data.\n"
 
 
-async def _captured_run(captured: dict):
-    """Mock helper: capture the deps passed to the graph for assertion."""
-
-    async def _run(*, state, deps, inputs):
-        captured["criteria"] = list(deps.criteria)
-        return type("Stub", (), {})()
-
-    return _run
-
-
 async def test_explicit_criteria_kwarg_replaces_document_type_default() -> None:
     """When the caller passes `criteria=[...]`, the active criterion set
-    is exactly that list — not the document-type default."""
+    is exactly that list: one call per criterion, not the type default."""
     custom = [Criterion(name="Originality", questions=["Is this novel?"])]
-    captured: dict = {}
-    with patch(
-        "andamentum.whetstone.pipeline.graph.review_graph.run",
-        new=AsyncMock(side_effect=await _captured_run(captured)),
-    ):
-        await run_review(
-            CLEAN_MD,
-            model="stub",
-            document_type="academic",
-            criteria=custom,
-        )
-    assert captured["criteria"] == custom
-    # Document-type default would have been SPECS (5 academic criteria).
-    assert len(captured["criteria"]) == 1
+    stub = TextStub(lambda i, p: "NONE")
+    await review_document(
+        CLEAN_MD, model=cast(Any, stub.model), document_type="academic",
+        criteria=custom, editor=False,
+    )  # fmt: skip
+    assert len(stub.calls) == 1
+    assert "Is this novel?" in stub.calls[0][1]
 
 
 async def test_guidelines_text_invokes_extractor() -> None:
@@ -61,90 +43,60 @@ async def test_guidelines_text_invokes_extractor() -> None:
         Criterion(name="Reproducibility", questions=["Is the code available?"]),
         Criterion(name="Statistics", questions=["Are p-values reported?"]),
     ]
-    captured: dict = {}
-    with (
-        patch(
-            "andamentum.whetstone.pipeline.graph.review_graph.run",
-            new=AsyncMock(side_effect=await _captured_run(captured)),
-        ),
-        patch(
-            "andamentum.whetstone.pipeline.extract_criteria.extract_criteria_from_guidelines",
-            new=AsyncMock(return_value=extracted),
-        ) as mock_extract,
-    ):
-        await run_review(
-            CLEAN_MD,
-            model="stub",
-            document_type="academic",
+    stub = TextStub(lambda i, p: "NONE")
+    with patch(
+        "andamentum.whetstone.pipeline.extract_criteria.extract_criteria_from_guidelines",
+        new=AsyncMock(return_value=extracted),
+    ) as mock_extract:
+        await review_document(
+            CLEAN_MD, model=cast(Any, stub.model), document_type="academic",
             guidelines_text="Authors must release code.\nReport all p-values.",
-        )
+            editor=False,
+        )  # fmt: skip
     mock_extract.assert_awaited_once()
-    assert captured["criteria"] == extracted
+    assert len(stub.calls) == 2
 
 
 async def test_both_criteria_and_guidelines_raises_value_error() -> None:
     """Passing both kwargs is ambiguous; raise ValueError before doing
-    any work (no LLM call, no graph run)."""
-    with (
-        patch(
-            "andamentum.whetstone.pipeline.graph.review_graph.run",
-            new=AsyncMock(),
-        ) as mock_run,
-        patch(
-            "andamentum.whetstone.pipeline.extract_criteria.extract_criteria_from_guidelines",
-            new=AsyncMock(),
-        ) as mock_extract,
-        patch(
-            "andamentum.whetstone._document_type.classify", new=AsyncMock()
-        ) as mock_classify,
-    ):
+    any work (no LLM call)."""
+    stub = TextStub(lambda i, p: "NONE")
+    with patch(
+        "andamentum.whetstone._document_type.classify", new=AsyncMock()
+    ) as mock_classify:
         with pytest.raises(ValueError, match="criteria.*guidelines_text"):
-            await run_review(
-                CLEAN_MD,
-                model="stub",
-                document_type="academic",
+            await review_document(
+                CLEAN_MD, model=cast(Any, stub.model), document_type="academic",
                 criteria=[Criterion(name="X", questions=["?"])],
                 guidelines_text="prose",
-            )
-    mock_run.assert_not_awaited()
-    mock_extract.assert_not_awaited()
+            )  # fmt: skip
     mock_classify.assert_not_awaited()
+    assert stub.calls == []
 
 
 async def test_neither_falls_back_to_document_type_default() -> None:
-    """Without either kwarg, the existing document-type → criterion-set
-    routing applies (criterion_set_for)."""
-    captured: dict = {}
-    with patch(
-        "andamentum.whetstone.pipeline.graph.review_graph.run",
-        new=AsyncMock(side_effect=await _captured_run(captured)),
-    ):
-        await run_review(CLEAN_MD, model="stub", document_type="general")
-    assert captured["criteria"] == criterion_set_for("general")
-    assert captured["criteria"] == GENERAL
+    """Without either kwarg, the document-type routing applies
+    (criterion_set_for): one call per criterion of the set."""
+    stub = TextStub(lambda i, p: "NONE")
+    await review_document(
+        CLEAN_MD, model=cast(Any, stub.model), document_type="general", editor=False
+    )
+    assert len(stub.calls) == len(criterion_set_for("general")) == len(GENERAL)
 
 
 async def test_classifier_skipped_when_caller_supplies_criteria() -> None:
     """The classifier is only consumed when we fall back to the
-    document-type default. When the caller passes `criteria=...` or
-    `guidelines_text=...`, we never need a document_type, so the
+    document-type default. When the caller passes `criteria=...`, the
     classifier MUST NOT fire (it's an LLM call)."""
     custom = [Criterion(name="X", questions=["?"])]
-    with (
-        patch(
-            "andamentum.whetstone.pipeline.graph.review_graph.run",
-            new=AsyncMock(side_effect=await _captured_run({})),
-        ),
-        patch(
-            "andamentum.whetstone._document_type.classify", new=AsyncMock()
-        ) as mock_classify,
-    ):
-        await run_review(
-            CLEAN_MD,
-            model="stub",
-            document_type="auto",  # would normally trigger classify
-            criteria=custom,
-        )
+    stub = TextStub(lambda i, p: "NONE")
+    with patch(
+        "andamentum.whetstone._document_type.classify", new=AsyncMock()
+    ) as mock_classify:
+        await review_document(
+            CLEAN_MD, model=cast(Any, stub.model), document_type="auto",
+            criteria=custom, editor=False,
+        )  # fmt: skip
     mock_classify.assert_not_awaited()
 
 

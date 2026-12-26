@@ -46,7 +46,7 @@ from pydantic import BaseModel, Field
 from andamentum.core.agents import AgentDefinition, build_pydantic_ai_agent
 from andamentum.core.models import resolve_model
 
-from ..schemas import Finding, ReviewResult
+from ..schemas import Finding, ReviewResult, document_quotes, source_quotes
 
 logger = logging.getLogger("andamentum.whetstone.pipeline")
 
@@ -144,12 +144,15 @@ def _brief_findings(result: ReviewResult, *, reviewer: int) -> str:
         lines.append(
             f"  [{ref}] ({finding.severity}) {finding.title}: {finding.rationale}"
         )
-        if finding.quotes:
-            quote = finding.quotes[0]
+        document = document_quotes(finding)
+        if document:
+            quote = document[0]
             lines.append(
                 f"    concerning ({quote.section_id}, characters "
                 f'{quote.char_start}-{quote.char_end}): "{quote.text[:160]}"'
             )
+        for source in source_quotes(finding)[:1]:
+            lines.append(f'    concerning source {source.source}: "{source.text[:160]}"')
     return "\n".join(lines) or "  (no findings)"
 
 
@@ -246,11 +249,12 @@ def _merge(members: list[tuple[int, str, Finding]]) -> Finding:
         if reviewer != primary_reviewer and reviewer not in others:
             others.append(reviewer)
     quotes = list(primary.quotes)
-    seen = {(q.char_start, q.char_end) for q in quotes}
+    seen = {(q.source, q.char_start, q.char_end) for q in quotes}
     for _, _, finding in sorted(members, key=lambda m: m[0]):
         for quote in finding.quotes:
-            if (quote.char_start, quote.char_end) not in seen:
-                seen.add((quote.char_start, quote.char_end))
+            key = (quote.source, quote.char_start, quote.char_end)
+            if key not in seen:
+                seen.add(key)
                 quotes.append(quote)
     sections = list(
         dict.fromkeys(s for _, _, f in members for s in f.sections_involved)
@@ -342,11 +346,18 @@ def merge_agreed(
 # ── the combined result ─────────────────────────────────────────────────────
 
 
-def _synopsis(summary: str) -> str:
-    """The synopsis paragraph of one reviewer's own summary, or ``""``."""
-    from .synth import synopsis_of
+def synopsis_of(summary: str) -> str:
+    """The first paragraph of a summary, without a leading ``## Summary`` heading.
 
-    return synopsis_of(summary)
+    A multi-reviewer summary quotes each reviewer's synopsis; a summary that
+    carries more parts (strengths, weaknesses under their own ``##`` headings)
+    contributes only the first, because the rest restates findings that the
+    combined report already lists.
+    """
+    text = summary.strip()
+    if text.startswith("## Summary"):
+        text = text[len("## Summary") :].lstrip()
+    return text.split("\n## ", 1)[0].strip()
 
 
 def reconciliation_markdown(
@@ -399,7 +410,7 @@ def reconciliation_markdown(
             for position in clash.positions:
                 out.append(f"  - {position}")
         out.append("")
-    readings = [(identity, _synopsis(result.summary)) for identity, result in reviews]
+    readings = [(identity, synopsis_of(result.summary)) for identity, result in reviews]
     if any(text for _, text in readings):
         out.append("**How each reviewer read the draft**")
         out.append("")
