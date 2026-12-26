@@ -1,28 +1,21 @@
-"""Web search through a real Chrome, over the Chrome DevTools Protocol (CDP).
+"""Web search: DuckDuckGo, then Bing, in the Chrome.
 
-The alternative to SearxNG when its upstream engines suspend it: the isolated
-Chrome (``deep_research.browser``, an Apple container started for the run) opens
-the search page of an engine, and one JavaScript expression reads the result list.
-No language model is involved and nothing is clicked: a search page has a
-fixed structure, so reading it is code.
+:func:`browser_query` is the one place that asks a search engine. No language
+model is involved and nothing is clicked: a search page has a fixed structure, so
+one JavaScript expression reads its result list over the Chrome DevTools Protocol.
 
-Every browser search of the package goes through :func:`browser_query`, which
-returns the same :class:`SearxPage` as ``searxng_query``, so the web source
-reads the results of either unchanged:
-
-- DuckDuckGo's HTML page is asked first; when it shows a bot check instead of
-  results, Bing is asked, and the page names DuckDuckGo as unresponsive (its
-  ``warning`` says so);
+- DuckDuckGo's HTML page is asked first, in the Chrome of the run
+  (``deep_research.browser``);
+- without a usable answer, Bing is asked the same way;
 - a page with neither a result list nor the engine's own "no results" note is
-  a bot check, never an empty result; when every engine shows one,
-  :class:`SearchEnginesBlocked` is raised (``retryable``), as for SearxNG;
-- a page whose results do not match the query is refused like a bot check
-  (:func:`matches_query`): Bing answers a Chrome it takes for a robot with
-  a normal-looking page about something else;
-- queries are spaced by the shared client's limiter under the same key as
-  SearxNG (``SEARXNG_SOURCE``), and an answer is cached for
-  ``SEARXNG_CACHE_TTL_S`` in the client's store (keyed by the engine's URL);
-- an offline client answers from the cache only;
+  a bot check, never an empty result, and a page whose results do not match the
+  query is refused the same way (:func:`matches_query`): Bing answers a Chrome it
+  takes for a robot with a normal-looking page about something else;
+- the engines that gave no usable answer are named in the page's ``warning``; when
+  none did, :class:`SearchEnginesBlocked` is raised, never ``[]``;
+- queries are spaced by the shared client's limiter (``DEFAULT_INTERVAL_S``), and an
+  answer is cached for ``SEARCH_CACHE_TTL_S`` in the client's store; an offline
+  client answers from the cache only;
 - one page of results (about ten) per query: the engines' further pages need
   a form or a session, and one page is what a person reads.
 
@@ -35,7 +28,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import parse_qs, quote_plus, urlparse
 
@@ -43,17 +36,12 @@ from pydantic import JsonValue
 
 from .browser.cdp import CdpError, isolated_page
 from .lexical import lexical_terms
-from .searxng_search import (
-    SEARXNG_CACHE_TTL_S,
-    SEARXNG_SOURCE,
-    SearchEnginesBlocked,
-    SearxPage,
-    UnresponsiveEngine,
-)
 
 if TYPE_CHECKING:
     from .sources.base import SourceClient
 
+WEB_SOURCE = "web"  # the spacing key and cache source name of a search in the Chrome
+SEARCH_CACHE_TTL_S = 7 * 86_400  # a search answer is kept a week
 PAGE_LOAD_TIMEOUT_S = 30.0  # a search page that has not loaded by then is a failure
 BOT_CHECK = "captcha or bot check: no result list on the page"
 MISMATCH = "captcha or bot check: the results do not match the query"
@@ -65,6 +53,45 @@ MATCH_MIN_MEAN = 1.5
 MATCH_MIN_TERMS = 3
 
 PageState = Literal["results", "empty", "blocked"]
+
+
+@dataclass(frozen=True)
+class UnresponsiveEngine:
+    """An engine that gave no usable answer, and why."""
+
+    engine: str
+    reason: str
+
+    def __str__(self) -> str:
+        return f"{self.engine} ({self.reason})"
+
+
+class SearchEnginesBlocked(RuntimeError):
+    """No engine gave a usable answer; ``engines`` lists each one and why.
+
+    This says nothing about the web, so it is an error and never an empty result."""
+
+    def __init__(self, engines: tuple[UnresponsiveEngine, ...]) -> None:
+        self.engines = engines
+        super().__init__(
+            "no search engine gave a usable answer: " + ", ".join(map(str, engines))
+        )
+
+
+@dataclass
+class SearchPage:
+    """One answer: its results, and the engines asked before without success."""
+
+    results: list[dict[str, JsonValue]] = field(default_factory=list)
+    unresponsive: tuple[UnresponsiveEngine, ...] = ()
+    from_cache: bool = False
+
+    @property
+    def warning(self) -> str:
+        """Set when an engine asked earlier gave no usable answer."""
+        if not self.unresponsive:
+            return ""
+        return "no usable answer from " + ", ".join(map(str, self.unresponsive))
 
 
 @dataclass(frozen=True)
@@ -116,7 +143,6 @@ BING = Engine(
         rows="li.b_algo", link="h2 a", snippet=".b_caption p, p", empty=".b_no"
     ),
 )
-ENGINES: tuple[Engine, ...] = (DUCKDUCKGO, BING)
 
 
 def unwrap(href: str) -> str:
@@ -181,7 +207,7 @@ def matches_query(query: str, results: list[dict[str, JsonValue]]) -> bool:
 
 
 async def _evaluate_in_new_tab(
-    cdp_url: str, *, url: str, script: str, source: str = SEARXNG_SOURCE
+    cdp_url: str, *, url: str, script: str, source: str = WEB_SOURCE
 ) -> str:
     """Open *url* in a new tab of a new browser context of the Chrome at
     *cdp_url* (cookies and storage die with it, downloads are denied), run
@@ -227,60 +253,65 @@ async def browser_query(
     query: str,
     *,
     cache: bool = True,
-) -> SearxPage:
-    """Search *query* in the Chrome at *cdp_url* (its address; the isolated
-    Chrome's session provides it) and return the page.
+) -> SearchPage:
+    """Search *query* and return the first usable answer: DuckDuckGo in the Chrome at
+    *cdp_url*, then Bing.
 
-    Raises :class:`SearchEnginesBlocked` when every engine showed a bot check or
-    results that do not match the query,
-    and ``SourceError`` when Chrome does not answer, a page fails to load or
-    its reading is not usable (``kind='offline'`` for an offline client's miss).
+    Raises :class:`SearchEnginesBlocked` when no engine gave a usable answer, and
+    ``SourceError`` when Chrome does not answer, a page fails to load or its
+    reading is not usable (``kind='offline'`` for an offline client's miss).
     """
+    use_cache = cache or client.offline
+    unresponsive: list[UnresponsiveEngine] = []
+    for engine in (DUCKDUCKGO, BING):
+        answer = await _ask_in_chrome(
+            client, cdp_url, engine, query, use_cache=use_cache
+        )
+        if isinstance(answer, SearchPage):
+            answer.unresponsive = tuple(unresponsive)
+            return answer
+        unresponsive.append(answer)
+    raise SearchEnginesBlocked(tuple(unresponsive))
+
+
+async def _ask_in_chrome(
+    client: SourceClient, cdp_url: str, engine: Engine, query: str, *, use_cache: bool
+) -> SearchPage | UnresponsiveEngine:
     from .sources.base import SourceError
     from .store import cache_key
 
-    unresponsive: list[UnresponsiveEngine] = []
-    use_cache = cache or client.offline
-    for engine in ENGINES:
-        url = engine.url(query)
-        key = cache_key(SEARXNG_SOURCE, url, {})
-        cached = (
-            client.store.cache_get(key, any_age=client.offline) if use_cache else None
+    url = engine.url(query)
+    key = cache_key(WEB_SOURCE, url, {})
+    cached = client.store.cache_get(key, any_age=client.offline) if use_cache else None
+    if cached is not None:
+        _state, results = read_page(cached.body.decode("utf-8"))
+        return SearchPage(results=results, from_cache=True)
+    if client.offline:
+        raise SourceError(
+            WEB_SOURCE, "not in the cache (offline)", kind="offline", url=url
         )
-        if cached is not None:
-            _state, results = read_page(cached.body.decode("utf-8"))
-            return SearxPage(
-                results=results, unresponsive=tuple(unresponsive), from_cache=True
-            )
-        if client.offline:
-            raise SourceError(
-                SEARXNG_SOURCE, "not in the cache (offline)", kind="offline", url=url
-            )
-        async with client.paced(SEARXNG_SOURCE):
-            raw = await _evaluate_in_new_tab(cdp_url, url=url, script=engine.script)
-        try:
-            state, results = read_page(raw)
-        except ValueError as exc:
-            raise SourceError(
-                SEARXNG_SOURCE,
-                f"the {engine.name} page for {query!r} gave no reading ({exc})",
-                kind="parse",
-                url=url,
-            ) from exc
-        if state == "blocked":
-            unresponsive.append(UnresponsiveEngine(engine.name, BOT_CHECK))
-            continue
-        if not matches_query(query, results):
-            unresponsive.append(UnresponsiveEngine(engine.name, MISMATCH))
-            continue
-        if use_cache:
-            client.store.cache_put(
-                key,
-                source=SEARXNG_SOURCE,
-                url=url,
-                status=200,
-                body=raw.encode("utf-8"),
-                ttl_s=SEARXNG_CACHE_TTL_S,
-            )
-        return SearxPage(results=results, unresponsive=tuple(unresponsive))
-    raise SearchEnginesBlocked(tuple(unresponsive))
+    async with client.paced(WEB_SOURCE):
+        raw = await _evaluate_in_new_tab(cdp_url, url=url, script=engine.script)
+    try:
+        state, results = read_page(raw)
+    except ValueError as exc:
+        raise SourceError(
+            WEB_SOURCE,
+            f"the {engine.name} page for {query!r} gave no reading ({exc})",
+            kind="parse",
+            url=url,
+        ) from exc
+    if state == "blocked":
+        return UnresponsiveEngine(engine.name, BOT_CHECK)
+    if not matches_query(query, results):
+        return UnresponsiveEngine(engine.name, MISMATCH)
+    if use_cache:
+        client.store.cache_put(
+            key,
+            source=WEB_SOURCE,
+            url=url,
+            status=200,
+            body=raw.encode("utf-8"),
+            ttl_s=SEARCH_CACHE_TTL_S,
+        )
+    return SearchPage(results=results)

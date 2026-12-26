@@ -94,7 +94,9 @@ def _outputs(
         yield plan
 
 
-def _copy_names(out: str | Path, file: Path, suffix: str, *, report: bool = True) -> Names:
+def _copy_names(
+    out: str | Path, file: Path, suffix: str, *, report: bool = True
+) -> Names:
     """``<out>/<stem>.<suffix>.docx`` and its report, version n with ``-n``."""
     return copy_names(Path(out), f"{file.stem}.{suffix}", report=report)
 
@@ -265,7 +267,6 @@ async def draft_document(
     mailto: str | None = None,
     research: bool = False,
     research_mode: Literal["web", "scholarly", "both"] | None = None,
-    searxng_url: str | None = None,
     browser: bool = False,
     progress: Callable[[str], None] | None = None,
 ) -> DraftResult:
@@ -309,7 +310,6 @@ async def draft_document(
             mailto=mailto,
             research=research,
             research_mode=research_mode,
-            searxng_url=searxng_url,
             browser=browser,
         )
         return await run_draft(params, progress=progress)

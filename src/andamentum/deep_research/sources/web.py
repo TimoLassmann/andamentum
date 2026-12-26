@@ -1,9 +1,8 @@
-"""The open web: SearxNG search and a safe fetch.
+"""The open web: search and a safe fetch.
 
-Search asks a SearxNG instance (its JSON API; the address is an explicit
-argument, there is no default) through the store's cache. A SearxNG that
-answers with no results while engines were unresponsive is an error, not an
-empty result: the answer says nothing about the web, and it is not cached.
+Search is ``deep_research.browser_search`` (DuckDuckGo, then Bing, in the
+isolated Chrome) through the store's cache. Engines that gave no usable answer
+are an error, not an empty result: that says nothing about the web.
 
 Fetching a page goes through ``SourceClient.fetch_document``: the SSRF check
 on every hop, robots.txt and the paywalled-publisher list
@@ -22,12 +21,7 @@ from urllib.parse import urlparse
 from pydantic import JsonValue
 
 from andamentum.deep_research.browser import BrowserSession
-from andamentum.deep_research.browser_search import browser_query
-from andamentum.deep_research.searxng_search import (
-    SearchEnginesBlocked,
-    SearxPage,
-    searxng_query,
-)
+from andamentum.deep_research.browser_search import SearchEnginesBlocked, browser_query
 from andamentum.references import Work
 from andamentum.references.works import canonical_url
 
@@ -45,7 +39,6 @@ from .base import (
 )
 
 NAME = "web"
-MAX_PAGES = 3  # SearxNG pages of ~10-20 results; three cover any sensible limit
 SNIPPET_CHARS = 1000
 # Tabs of the Chrome the page fallback may have open at once.
 BROWSER_TABS = 3
@@ -57,30 +50,27 @@ PLAIN_FETCH_TIMEOUT_S = 15.0
 
 
 class WebSource:
-    """Web search (SearxNG, or the isolated Chrome when a ``browser`` session is
-    given: ``deep_research.browser_search``, one page of results) and page fetch."""
+    """Web search through a running Chrome (``browser``; one page of results,
+    ``deep_research.browser_search``) and page fetch."""
 
     name = NAME
 
     def __init__(
         self,
         *,
-        searxng_url: str | None = None,
-        browser: BrowserSession | None = None,
+        browser: BrowserSession | None,
         store: ResearchStore | None = None,
         client: SourceClient | None = None,
         tdm_allowed_hosts: frozenset[str] = frozenset(),
     ) -> None:
-        if not searxng_url and browser is None:
+        if browser is None:
             raise SourceError(
                 NAME,
-                "web search needs a SearxNG instance (searxng_url) or the isolated "
-                "browser (SourceConfig.browser)",
+                "web search needs the isolated browser (SourceConfig.browser)",
                 kind="config",
             )
         self._client = resolve_client(NAME, store=store, client=client)
-        self._browser = browser.cdp_url if browser is not None else None
-        self._endpoint = f"{(searxng_url or '').rstrip('/')}/search"
+        self._browser = browser.cdp_url
         self._tdm = tdm_allowed_hosts
         self._warnings: list[str] = []
         self._tabs = asyncio.Semaphore(BROWSER_TABS)
@@ -100,56 +90,43 @@ class WebSource:
         limit: int = DEFAULT_RESULTS_PER_QUERY,
         filters: SearchFilters | None = None,
     ) -> list[Candidate]:
-        """Pages SearxNG returns for *query*, in its rank order, at most *limit*.
+        """Pages the search engine returns for *query*, in its rank order, at most
+        *limit*.
 
         ``filters`` do not apply to the open web and are ignored.
         """
+        try:
+            answer = await browser_query(
+                self._client,
+                self._browser,
+                query,
+            )
+        except SearchEnginesBlocked as blocked:
+            raise SourceError(NAME, str(blocked), kind="rate_limited") from blocked
+        if answer.warning:
+            note = f"web search for {query!r}: {answer.warning}"
+            if note not in self._warnings:
+                self._warnings.append(note)
         found: list[Candidate] = []
         seen: set[str] = set()
-        for page in range(1, MAX_PAGES + 1):
-            try:
-                answer = await self._ask(query, page=page)
-            except SearchEnginesBlocked as blocked:
-                raise SourceError(
-                    NAME,
-                    str(blocked),
-                    kind="rate_limited" if blocked.retryable else "http",
-                ) from blocked
-            if answer.warning:
-                note = f"web search for {query!r}: {answer.warning}"
-                if note not in self._warnings:
-                    self._warnings.append(note)
-            if not answer.results:
-                break
-            for item in answer.results:
-                candidate = _candidate(as_mapping(item), query, rank=len(found))
-                if candidate is None:
-                    continue
-                key = canonical_url(candidate.work.url) or candidate.work.url or ""
-                if key not in seen:
-                    seen.add(key)
-                    found.append(candidate)
-            if len(found) >= limit or self._browser:
-                break
+        for item in answer.results:
+            candidate = _candidate(as_mapping(item), query, rank=len(found))
+            if candidate is None:
+                continue
+            key = canonical_url(candidate.work.url) or candidate.work.url or ""
+            if key not in seen:
+                seen.add(key)
+                found.append(candidate)
         return found[:limit]
-
-    async def _ask(self, query: str, *, page: int) -> SearxPage:
-        if self._browser:
-            return await browser_query(self._client, self._browser, query)
-        return await searxng_query(
-            self._client,
-            self._endpoint,
-            {"q": query, "format": "json", "pageno": page},
-        )
 
     async def fetch_text(self, work: Work) -> FetchedText | None:
         """The text of the page at the work's URL, or None when it has no URL.
 
         The plain fetch comes first (SSRF check, robots and paywall gate, size
         cap, extractor, cache). When it fails with ``http``, ``parse`` or
-        ``transport``, a Chrome is configured and the URL is not a PDF, the
-        page is read through the Chrome (``browser_fetch``) and the text is
-        cached like any fetched text, so a replay reads it from the cache.
+        ``transport`` and the URL is not a PDF, the page is read through the
+        Chrome (``browser_fetch``) and the text is cached like any fetched text,
+        so a replay reads it from the cache.
         """
         if not work.url:
             return None
@@ -168,11 +145,7 @@ class WebSource:
                     url=work.url,
                 ) from slow
         except SourceError as plain:
-            if (
-                not self._browser
-                or not _browser_may_retry(plain, work.url)
-                or host in self._bot_checked
-            ):
+            if not _browser_may_retry(plain, work.url) or host in self._bot_checked:
                 raise
             try:
                 return await self._fetch_in_browser(self._browser, work.url)

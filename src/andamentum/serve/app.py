@@ -76,7 +76,11 @@ class _Window(_Body):
 
     @model_validator(mode="after")
     def _ordered(self) -> _Window:
-        if self.since is not None and self.until is not None and self.since >= self.until:
+        if (
+            self.since is not None
+            and self.until is not None
+            and self.since >= self.until
+        ):
             raise ValueError("since must be before until")
         return self
 
@@ -127,7 +131,6 @@ def create_app(
     index: Literal["hybrid", "keyword"] = "hybrid",
     embedding_model: str | None = None,
     reranker_model: str | None = None,
-    searxng_url: str | None = None,
     browser: bool = False,
 ) -> FastAPI:
     """The andamentum HTTP server as an ASGI app; ``andamentum-serve`` runs it.
@@ -139,8 +142,8 @@ def create_app(
     *index* chooses its search: ``"hybrid"`` (keywords and embeddings,
     reranked) needs *embedding_model* and *reranker_model*, the models its
     index was built with (no defaults); ``"keyword"`` searches words only, in
-    keyword-score order, and calls no model, so it takes neither. *searxng_url*
-    or *browser* lets research search the web. Raises :class:`ServeError` for a
+    keyword-score order, and calls no model, so it takes neither. *browser*
+    lets research search the web. Raises :class:`ServeError` for a
     secret shorter than :data:`MIN_SECRET_LENGTH` characters, a hybrid store
     without both models, or a keyword store given a model.
     """
@@ -148,7 +151,11 @@ def create_app(
         raise ServeError(f"the secret must be at least {MIN_SECRET_LENGTH} characters")
     if index not in ("hybrid", "keyword"):
         raise ServeError(f"index must be 'hybrid' or 'keyword', not {index!r}")
-    if store is not None and index == "hybrid" and not (embedding_model and reranker_model):
+    if (
+        store is not None
+        and index == "hybrid"
+        and not (embedding_model and reranker_model)
+    ):
         raise ServeError("a store needs both --embedding-model and --reranker-model")
     if index == "keyword" and (embedding_model or reranker_model):
         raise ServeError("--index keyword calls no model: leave out both models")
@@ -183,7 +190,9 @@ def create_app(
         given = request.headers.get("authorization", "").encode()
         if not hmac.compare_digest(given, expected):
             return JSONResponse(
-                {"error": "missing or wrong secret: send Authorization: Bearer <secret>"},
+                {
+                    "error": "missing or wrong secret: send Authorization: Bearer <secret>"
+                },
                 status_code=401,
                 headers={"WWW-Authenticate": "Bearer"},
             )
@@ -204,7 +213,9 @@ def create_app(
 
     def _library() -> Store:
         if state["store"] is None:
-            raise Refused(503, "library is not configured: start the server with --store")
+            raise Refused(
+                503, "library is not configured: start the server with --store"
+            )
         return state["store"]
 
     @app.get("/health")
@@ -301,7 +312,8 @@ def create_app(
         end = len(doc.text) if body.end is None else body.end
         if not start <= end <= len(doc.text):
             raise Refused(
-                422, f"the span {start}-{end} is outside a text of {len(doc.text)} characters"
+                422,
+                f"the span {start}-{end} is outside a text of {len(doc.text)} characters",
             )
         return {
             "doc_id": doc.doc_id,
@@ -318,7 +330,11 @@ def create_app(
         request: Request, name: str, body: BaseModel, run: Callable[[], Awaitable[Any]]
     ) -> Any:
         """Run one procedure call and keep its request and its result under *out*."""
-        call_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
+        call_id = (
+            datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            + "-"
+            + uuid.uuid4().hex[:6]
+        )
         folder = out_dir / call_id
         folder.mkdir()
         _write(
@@ -326,7 +342,11 @@ def create_app(
             {
                 "procedure": name,
                 "body": body.model_dump(mode="json"),
-                "caller": {h: request.headers[h] for h in CALLER_HEADERS if h in request.headers},
+                "caller": {
+                    h: request.headers[h]
+                    for h in CALLER_HEADERS
+                    if h in request.headers
+                },
             },
         )
         try:
@@ -344,16 +364,16 @@ def create_app(
 
     @app.post("/procedure/research")
     async def procedure_research(request: Request, body: ResearchBody) -> Any:
-        if body.mode in ("web", "both") and not (searxng_url or browser):
+        if body.mode in ("web", "both") and not browser:
             raise Refused(
                 422,
-                f"mode {body.mode} needs web search: start the server with --searxng-url or "
+                f"mode {body.mode} needs web search: start the server with "
                 "--browser, or ask with mode scholarly",
             )
 
         async def run() -> Any:
             async with queue.hold_for([body.model]):
-                return await _research(body, searxng_url=searxng_url, browser=browser)
+                return await _research(body, browser=browser)
 
         return await _record(request, "research", body, run)
 
@@ -401,14 +421,13 @@ async def _names(store: Store, doc_id: str) -> dict[str, Any]:
     return {"key": doc.key, "title": doc.metadata.get("title")}
 
 
-async def _research(body: ResearchBody, *, searxng_url: str | None, browser: bool) -> Any:
+async def _research(body: ResearchBody, *, browser: bool) -> Any:
     from andamentum.deep_research import Budget, SourceConfig, research
 
     sources = SourceConfig(
         mailto=os.environ.get("OPENALEX_EMAIL") or None,
         openalex_api_key=os.environ.get("OPENALEX_API_KEY") or None,
         semantic_scholar_api_key=os.environ.get("SEMANTIC_SCHOLAR_API_KEY") or None,
-        searxng_url=searxng_url,
         browser=browser,
     )
     result = await research(
@@ -465,9 +484,15 @@ def _describe(errors: Any) -> str:
     parts = []
     for error in errors:
         where = ".".join(str(p) for p in error.get("loc", ()) if p != "body")
-        parts.append(f"{where}: {error.get('msg', 'invalid')}" if where else error.get("msg", "invalid"))
+        parts.append(
+            f"{where}: {error.get('msg', 'invalid')}"
+            if where
+            else error.get("msg", "invalid")
+        )
     return "; ".join(parts) or "the request body is not valid"
 
 
 def _write(path: Path, data: Any) -> None:
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )

@@ -162,33 +162,25 @@ class TestWebSearchGathererFindings:
             await gatherer.gather("web_search", "q")
 
     @pytest.mark.asyncio
-    async def test_searxng_url_reaches_the_sources_and_nothing_is_started(
-        self, monkeypatch
-    ):
-        # the environment names another instance: it must be ignored
-        monkeypatch.setenv("SEARXNG_URL", "http://env.invalid:1")
+    async def test_the_browser_choice_reaches_the_sources(self):
         result = _result(works=[], passages=[], findings=[])
-        with (
-            _run_with(result) as run,
-            patch("subprocess.run") as started,
-        ):
-            await WebSearchGatherer(
-                model="test", searxng_url="http://searx.test"
-            ).gather("web_search", "q")
-        assert run.call_args.kwargs["sources"].searxng_url == "http://searx.test"
-        started.assert_not_called()
+        with _run_with(result) as run:
+            await WebSearchGatherer(model="test", browser=True).gather(
+                "web_search", "q"
+            )
+        assert run.call_args.kwargs["sources"].browser is True
 
     def test_without_an_address_construction_is_a_clear_error(self):
-        with pytest.raises(ValueError, match="searxng_url"):
+        with pytest.raises(ValueError, match="browser=True"):
             WebSearchGatherer(model="test")
 
     def test_the_default_gatherer_needs_an_address_for_web_search(self):
         from ..evidence_gathering import get_default_gatherer
 
-        with pytest.raises(ValueError, match="searxng_url"):
+        with pytest.raises(ValueError, match="browser=True"):
             get_default_gatherer(model="test")
-        gatherer = get_default_gatherer(model="test", searxng_url="http://searx.test")
-        assert gatherer.searxng_url == "http://searx.test"  # type: ignore[attr-defined]
+        gatherer = get_default_gatherer(model="test", browser=True)
+        assert gatherer.browser is True  # type: ignore[attr-defined]
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -302,7 +294,7 @@ class TestCompositeGathererNoSilentFallback:
             async def gather(
                 self, source_type: str, query: str
             ) -> list[GatheredEvidence]:
-                raise ConnectionError("SearXNG down")
+                raise ConnectionError("web search down")
 
         gatherer = CompositeGatherer(
             web_search=_FailingWebSearch(),
@@ -317,7 +309,7 @@ class TestWebSearchAddressIsRequiredAtTheStart:
     async def test_the_graph_refuses_to_start_without_an_address(self, tmp_path):
         from ..graph import run_epistemic_graph
 
-        with pytest.raises(ValueError, match="searxng_url"):
+        with pytest.raises(ValueError, match="browser=True"):
             await run_epistemic_graph(
                 question="Is exercise good for cardiovascular health?",
                 database=tmp_path / "no_address.db",
@@ -338,15 +330,19 @@ class TestWebSearchAddressIsRequiredAtTheStart:
         from ..cli import build_parser
 
         parser = build_parser()
-        for command in (["ask", "q"], ["verify", "c"], ["preflight"], ["stage", "preplanning", "-o", "d"]):
+        for command in (
+            ["ask", "q"],
+            ["verify", "c"],
+            ["preflight"],
+            ["stage", "preplanning", "-o", "d"],
+        ):
             args = parser.parse_args(
                 [
                     *command,
                     "--model",
                     "m",
                     *(["--embedding-model", "e"] if command[0] != "preflight" else []),
-                    "--searxng-url",
-                    "http://searx.test",
+                    "--browser",
                 ]
             )
-            assert args.searxng_url == "http://searx.test"
+            assert args.browser is True

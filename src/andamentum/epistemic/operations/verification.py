@@ -154,7 +154,7 @@ class AdversarialSearchOperation(BaseOperation):
         # query (e.g. older test doubles) are treated as capable via
         # "web_search", matching this operation's behaviour before the
         # capability check existed.
-        # Bounded concurrency avoids overwhelming SearXNG / upstream providers
+        # Bounded concurrency avoids overwhelming the search engines / upstream providers
         # while still eliminating serial roundtrip latency.
         search_hits: list[
             tuple[str, str, str]

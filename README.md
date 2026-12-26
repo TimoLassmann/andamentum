@@ -70,7 +70,7 @@ Two commitments shape the whole package:
   API; hybrid search (BM25 + vectors, cross-encoder rerank) and an opt-in
   search agent
 - `andamentum.deep_research` — evidence-first research loop over the web (a
-  Chrome or SearxNG) and scholarly sources; a report that cites verified findings
+  isolated Chrome) and scholarly sources; a report that cites verified findings
 
 **Building agentic systems**
 - `andamentum.agentic_dialect` — the house style for pydantic-graph + pydantic-ai
@@ -244,9 +244,6 @@ publicly-funded data infrastructure.
 
 ### Software
 
-- **[SearXNG](https://github.com/searxng/searxng)** — privacy-preserving
-  metasearch; an instance you run, one of the two web-search options of
-  `deep_research`. AGPL-3.0.
 - **[trafilatura](https://trafilatura.readthedocs.io/)** — HTML article
   extraction.
   Barbaresi, A. (2021). "Trafilatura: A Web Scraping Library and

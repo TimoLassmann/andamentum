@@ -13,7 +13,7 @@ Usage::
         database="results/epistemic.db",
         model="openai:gpt-5.4-nano",
         embedding_model="embeddinggemma-2:latest",
-        searxng_url="http://127.0.0.1:4070",
+        browser=True,
     )
 """
 
@@ -208,7 +208,6 @@ async def run_epistemic_graph(
     output_dir: Optional[Path] = None,
     ibe_agreement_k: Optional[int] = None,
     use_web_search: bool = True,
-    searxng_url: Optional[str] = None,
     browser: bool = False,
 ) -> "PipelineResult":
     """Run a research question through the epistemic graph pipeline.
@@ -231,9 +230,8 @@ async def run_epistemic_graph(
             sub-objective spawned by the decomposed runner). When None,
             falls back to resume-first-objective-or-create behaviour
             from ``question``.
-        searxng_url, browser: Where web search goes: a SearXNG
-            instance, or the isolated Chrome (an Apple container; it wins when
-            both are given). One is required whenever web search is in play
+        browser: Search the web through the isolated Chrome (an Apple
+            container). Required whenever web search is in play
             (``use_web_search``, or the ``web_search`` provider loaded by
             ``provider``); the run refuses to start without it.
 
@@ -245,10 +243,9 @@ async def run_epistemic_graph(
     web_in_play = use_web_search or (
         providers is None and provider in ("all", "web_search")
     )
-    if web_in_play and not (searxng_url or browser):
+    if web_in_play and not browser:
         raise ValueError(
-            "web search needs an address: pass searxng_url (a SearXNG "
-            "instance) or browser=True (the isolated Chrome), or "
+            "web search needs browser=True (the isolated Chrome), or "
             "turn web search off (use_web_search=False with providers that "
             "need none)"
         )
@@ -339,16 +336,13 @@ async def run_epistemic_graph(
                 providers = {"web_search": get_provider("web_search")}
             # The addresses given for web search serve the web provider too.
             if providers and "web_search" in providers:
-                providers["web_search"] = get_provider(
-                    "web_search", searxng_url=searxng_url, browser=browser
-                )
+                providers["web_search"] = get_provider("web_search", browser=browser)
 
         evidence_gatherer = (
             get_default_gatherer(
                 model=model,
                 providers=providers,
                 use_web_search=use_web_search,
-                searxng_url=searxng_url,
                 browser=browser,
             )
             if model

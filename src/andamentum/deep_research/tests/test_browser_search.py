@@ -15,15 +15,15 @@ import pytest
 from andamentum.deep_research import browser_search
 from andamentum.deep_research.browser import BrowserSession
 from andamentum.deep_research.browser_search import (
-    ENGINES,
     BING,
     DUCKDUCKGO,
+    SearchEnginesBlocked,
+    WEB_SOURCE,
     browser_query,
     matches_query,
     read_page,
     unwrap,
 )
-from andamentum.deep_research.searxng_search import SearchEnginesBlocked
 
 from ..sources.base import SourceClient, SourceError
 from ..sources.web import WebSource
@@ -133,7 +133,6 @@ async def test_a_bot_check_everywhere_raises_and_is_not_an_empty_result(
     monkeypatch.setattr(browser_search, "_evaluate_in_new_tab", chrome)
     with pytest.raises(SearchEnginesBlocked) as caught:
         await browser_query(client(), "http://127.0.0.1:9222", "apollo ferry")
-    assert caught.value.retryable
     assert [e.engine for e in caught.value.engines] == [DUCKDUCKGO.name, BING.name]
 
 
@@ -176,9 +175,8 @@ async def test_unrelated_pages_everywhere_raise_and_are_not_cached(
     monkeypatch.setattr(browser_search, "_evaluate_in_new_tab", chrome)
     shared = client()
     for _ in range(2):
-        with pytest.raises(SearchEnginesBlocked, match="do not match") as caught:
+        with pytest.raises(SearchEnginesBlocked, match="do not match"):
             await browser_query(shared, "http://127.0.0.1:9222", FERRY_QUERY)
-        assert caught.value.retryable
     assert chrome.opened == ["duckduckgo", "bing"] * 2
 
 
@@ -214,12 +212,10 @@ async def test_no_chrome_is_a_transport_error_that_names_the_fix() -> None:
 
 
 async def test_a_tab_failure_names_the_source_it_was_asked_for() -> None:
-    from andamentum.deep_research.searxng_search import SEARXNG_SOURCE
-
     tab = browser_search._evaluate_in_new_tab
     with pytest.raises(SourceError) as default:
         await tab("http://127.0.0.1:9", url="https://example.org/", script="1")
-    assert default.value.source == SEARXNG_SOURCE
+    assert default.value.source == WEB_SOURCE
     with pytest.raises(SourceError) as named:
         await tab(
             "http://127.0.0.1:9", url="https://example.org/", script="1", source="web"
@@ -241,11 +237,11 @@ async def test_the_web_source_searches_through_the_browser_one_page(
     assert chrome.opened == ["duckduckgo"]
 
 
-def test_the_web_source_needs_searxng_or_a_browser() -> None:
+def test_the_web_source_needs_a_browser() -> None:
     with pytest.raises(SourceError, match="SourceConfig.browser"):
-        WebSource(client=client())
+        WebSource(browser=None, client=client())
 
 
 def test_the_readers_fall_back_to_text_content_for_a_row_not_laid_out() -> None:
-    for engine in ENGINES:
+    for engine in (DUCKDUCKGO, BING):
         assert "a.innerText || a.textContent" in engine.script

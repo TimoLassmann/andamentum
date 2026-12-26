@@ -46,7 +46,7 @@ from .arms import (
 )
 from .concurrency import resolve_concurrency, run_bounded
 from .experiment import ArmSpec, Experiment, SetSpec
-from .health import SearxDown, SearxHealth
+from .health import WebSearchDown
 from .litsearch_local import (
     DEFAULT_SUBSET,
     LitSearchItem,
@@ -203,7 +203,7 @@ class Services:
     # no API key is read or used (the experiment file says so); recorded in the registry
     keyless: bool = False
     # probes the web search before each cell that uses it (the CLI sets it; None: no probe)
-    check_searxng: Callable[[str | None], Awaitable[SearxHealth]] | None = None
+    check_web: Callable[[], Awaitable[object]] | None = None
     # tests replace this to run stub arms; the default builds the real ones
     answer_arm: Callable[[ArmSpec, Mode], AnswerArm] | None = None
 
@@ -469,8 +469,8 @@ async def _run_cell(
         model=info.model,
     )
     try:
-        if searches_web and services.check_searxng is not None:
-            await services.check_searxng(services.source_config.searxng_url)
+        if searches_web and services.check_web is not None:
+            await services.check_web()
         metrics, output = await _answer_cell(arm, item, services=services)
         if output.log is not None:
             write_cell_log(output.log, out_dir=out_dir, cell=record)
@@ -482,7 +482,7 @@ async def _run_cell(
             )
         record.output = output
         record.metrics = metrics
-    except (InfrastructureDown, SearxDown) as outage:
+    except (InfrastructureDown, WebSearchDown) as outage:
         if spec.outage != "record":
             raise
         # recorded as failed with no metric values: not a zero, not a partner

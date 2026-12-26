@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 import time
-import urllib.request
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
@@ -30,15 +29,6 @@ GATHER_MAX_ROUNDS = 2
 GATHER_READS_PER_ROUND = 3
 # Characters of the page kept on each side of a finding's quote as its context.
 CONTEXT_CHARS = 800
-
-
-def _searxng_is_healthy(url: str, timeout: float = 3.0) -> bool:
-    """Check if SearXNG is responding."""
-    try:
-        urllib.request.urlopen(f"{url}/search?q=test&format=json", timeout=timeout)
-        return True
-    except Exception:
-        return False
 
 
 def _browser_is_available() -> bool:
@@ -67,39 +57,28 @@ class WebSearchGatherer:
     ``None``: the engine gives no per-finding relevance score, and a number made up here
     would be a hidden judgement, so the downstream scorer decides.
 
-    Search goes through the isolated Chrome (``browser``: an Apple container
-    each ``gather`` starts and removes) when it is set, else through the SearXNG
-    at ``searxng_url``. One of the two is required.
+    Search goes through the isolated Chrome (an Apple container each
+    ``gather`` starts and removes); ``browser`` must be set.
     """
 
     def __init__(
         self,
         *,
         model: str,
-        searxng_url: str | None = None,
         browser: bool = False,
     ):
-        if not searxng_url and not browser:
-            raise ValueError(
-                "web search needs a SearXNG instance (searxng_url) or the "
-                "isolated browser (browser=True)"
-            )
+        if not browser:
+            raise ValueError("web search needs the isolated browser (browser=True)")
         self.model = model
-        self.searxng_url = searxng_url
         self.browser = browser
 
     async def check_health(self) -> "CheckResult":
-        """Test that the search can start (the container tool for the browser, else SearXNG)."""
+        """Test that the search can start (the container tool runs)."""
         from .preflight import CheckResult
 
         t0 = time.monotonic()
-        if self.browser:
-            healthy = _browser_is_available()
-            where = "the container tool for the isolated Chrome"
-        else:
-            assert self.searxng_url is not None  # __init__ requires one address
-            healthy = _searxng_is_healthy(self.searxng_url, timeout=5.0)
-            where = f"SearXNG at {self.searxng_url}"
+        healthy = _browser_is_available()
+        where = "the container tool for the isolated Chrome"
         elapsed = (time.monotonic() - t0) * 1000
         if healthy:
             return CheckResult(
@@ -138,7 +117,7 @@ class WebSearchGatherer:
             budget=Budget(
                 max_rounds=GATHER_MAX_ROUNDS, reads_per_round=GATHER_READS_PER_ROUND
             ),
-            sources=SourceConfig(searxng_url=self.searxng_url, browser=self.browser),
+            sources=SourceConfig(browser=self.browser),
         )
         for reason in result.degraded:
             logger.warning(
@@ -351,7 +330,6 @@ def get_default_gatherer(
     model: str,
     providers: Optional[ProviderRegistry] = None,
     use_web_search: bool = True,
-    searxng_url: Optional[str] = None,
     browser: bool = False,
 ) -> EvidenceGatherer:
     """Create the default evidence gatherer.
@@ -363,10 +341,9 @@ def get_default_gatherer(
             When provided, returns a CompositeGatherer that routes
             by source_type and falls back to web search.
         use_web_search: False for providers only (requires ``providers``).
-        searxng_url: The address of a SearXNG instance for web search.
         browser: Search the web through the isolated Chrome (an Apple
-            container) instead of SearXNG. With ``use_web_search`` one of the
-            two is required (``ValueError`` otherwise).
+            container). Required with ``use_web_search`` (``ValueError``
+            otherwise).
 
     Returns a ``CompositeGatherer`` when ``providers`` are given, else a
     ``WebSearchGatherer``.
@@ -392,7 +369,7 @@ def get_default_gatherer(
             )
         return CompositeGatherer(None, providers)  # type: ignore[return-value]
 
-    web = WebSearchGatherer(model=model, searxng_url=searxng_url, browser=browser)
+    web = WebSearchGatherer(model=model, browser=browser)
     if providers:
         return CompositeGatherer(web, providers)  # type: ignore[return-value]
     return web

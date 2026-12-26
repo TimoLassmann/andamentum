@@ -28,11 +28,11 @@ def _flags(command: str) -> set[str]:
 EXPECTED_FLAGS = {
     "write": {
         "--help", "--out", "--genre", "--source", "--confirm-own-sources",
-        "--research", "--searxng-url", "--browser", "--mailto", "--model",
+        "--research", "--browser", "--mailto", "--model",
         "--format", "--no-provenance", "--json",
     },
     "continue": {
-        "--help", "--confirm-own-sources", "--searxng-url", "--browser",
+        "--help", "--confirm-own-sources", "--browser",
         "--mailto", "--model", "--json",
     },
     "check": {"--help", "--model", "--json"},
@@ -146,10 +146,7 @@ async def test_write_validates_arguments_before_creating_anything(tmp_path):
 
 def test_research_flags_need_research(tmp_path, capsys):
     base = ["write", "t", "-o", str(tmp_path / "d"), "--model", "m"]
-    for flag, value in (
-        ("--browser", []),
-        ("--searxng-url", ["http://searx.test"]),
-    ):
+    for flag, value in (("--browser", []),):
         assert run([*base, flag, *value]) == 2
         err = capsys.readouterr().err
         assert flag in err and "only works with --research" in err

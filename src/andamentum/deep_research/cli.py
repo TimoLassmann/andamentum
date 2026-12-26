@@ -3,16 +3,16 @@
     andamentum-research [ask] "QUESTION" --mode {web,scholarly,both} --model M
         [-o DIR] [--json] [--store PATH] [--cache PATH]
         [--depth {quick,standard,deep}]
-        [--searxng-url URL | --browser | --cdp-url URL]
+        [--browser | --cdp-url URL]
         [--mailto EMAIL] [--local-corpus PATH] [--tdm-host HOST ...] [--quiet]
-    andamentum-research mcp [--store PATH] [--model M] [--searxng-url URL | --browser]
+    andamentum-research mcp [--store PATH] [--model M] [--browser]
         [--mailto EMAIL]
     andamentum-research cache info --cache PATH
     andamentum-research cache prune --cache PATH [--max-bytes N]
 
 ``ask`` is the default: when the first argument is not a command or a flag it
-is taken to be the question. ``--mode web`` and ``--mode both`` need a search
-address: ``--searxng-url URL``, ``--browser`` (an isolated Chrome in an Apple
+is taken to be the question. ``--mode web`` and ``--mode both`` need a
+Chrome: ``--browser`` (an isolated Chrome in an Apple
 container the run starts) or ``--cdp-url URL`` (a Chrome that is already
 running, for example inside the same container as the run). ``--depth`` picks one of three
 named budgets (``Budget.for_depth``); ``standard``, the default, is ``Budget()``.
@@ -72,9 +72,9 @@ _DEFAULT_SOURCES: tuple[ScholarlyName, ...] = ("openalex", "europepmc", "arxiv")
 _COMMANDS = ("ask", "mcp", "cache")
 
 _EPILOG = """\
-web search needs an address:
-  --mode web and --mode both need --searxng-url URL or --browser.
-  --cdp-url URL uses a Chrome that is already running instead of --browser.
+web search needs a Chrome:
+  --mode web and --mode both need --browser (the run starts one) or
+  --cdp-url URL (one that is already running).
 
 exit status:
   0  the run finished clean
@@ -115,7 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Research a question over the web and scholarly sources; "
         "the report cites verified findings by id. `ask` is the default command: "
         "andamentum-research QUESTION --mode M --model M. Modes web and both "
-        "need --searxng-url URL or --browser.",
+        "need --browser or --cdp-url URL.",
         epilog=_epilog(*_ASK_EXAMPLES),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -143,9 +143,9 @@ def _add_ask(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
         "--mode",
         required=True,
         choices=get_args(Mode),
-        help="where to search: web (needs --searxng-url or --browser), scholarly "
-        "(OpenAlex, Europe PMC, arXiv) or both (also needs --searxng-url or "
-        "--browser)",
+        help="where to search: web (needs --browser or --cdp-url), scholarly "
+        "(OpenAlex, Europe PMC, arXiv) or both (also needs --browser or "
+        "--cdp-url)",
     )
     ask.add_argument(
         "--model",
@@ -193,18 +193,12 @@ def _add_ask(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
         "every source reads first and writes into, kept apart from --store",
     )
     ask.add_argument(
-        "--searxng-url",
-        default=None,
-        help="address of the SearxNG instance used for web search; --mode web "
-        "and --mode both need this or --browser",
-    )
-    ask.add_argument(
         "--browser",
         action="store_true",
         help="search the web and read pages through an isolated Chrome in an "
-        "Apple container the run starts and removes, instead of SearxNG (needs Apple's container tool; "
+        "Apple container the run starts and removes (needs Apple's container tool; "
         "the image is built on first use); --mode web and --mode both need "
-        "this or --searxng-url",
+        "this or --cdp-url",
     )
     ask.add_argument(
         "--cdp-url",
@@ -264,16 +258,11 @@ def _add_mcp(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
         help="the language model for reading and for the research tool",
     )
     mcp.add_argument(
-        "--searxng-url",
-        default=None,
-        help="address of the SearxNG instance used by the web search tool",
-    )
-    mcp.add_argument(
         "--browser",
         action="store_true",
         help="search the web (and read pages a plain fetch cannot) through an "
-        "isolated Chrome in an Apple container the server starts and removes, "
-        "instead of SearxNG",
+        "isolated Chrome in an Apple container the server starts and removes; "
+        "the web search tool needs it",
     )
     mcp.add_argument(
         "--mailto",
@@ -337,7 +326,6 @@ def _source_config(args: argparse.Namespace) -> SourceConfig:
         mailto=args.mailto or os.environ.get("OPENALEX_EMAIL") or None,
         openalex_api_key=os.environ.get("OPENALEX_API_KEY") or None,
         semantic_scholar_api_key=os.environ.get("SEMANTIC_SCHOLAR_API_KEY") or None,
-        searxng_url=args.searxng_url,
         browser=args.browser or args.cdp_url is not None,
         tdm_allowed_hosts=frozenset(args.tdm_host),
         scholarly=scholarly,
@@ -426,10 +414,8 @@ def _ask(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         "https",
     ):
         parser.error(f"--cdp-url must be an http:// address, not {args.cdp_url!r}")
-    if args.mode in ("web", "both") and not (
-        args.searxng_url or args.browser or args.cdp_url
-    ):
-        parser.error(f"--mode {args.mode} needs --searxng-url, --browser or --cdp-url")
+    if args.mode in ("web", "both") and not (args.browser or args.cdp_url):
+        parser.error(f"--mode {args.mode} needs --browser or --cdp-url")
     if args.local_corpus is not None and args.mode == "web":
         parser.error(
             "--local-corpus is searched with the scholarly sources; use --mode scholarly or both"

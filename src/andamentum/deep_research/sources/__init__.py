@@ -87,8 +87,7 @@ def build_sources(
 ) -> SourceSet:
     """The adapters *config* sets up for *mode* (``web``, ``scholarly`` or ``both``).
 
-    Web mode needs ``searxng_url`` or ``config.browser`` and raises a ``config``
-    error without one. ``config.browser`` needs the running isolated Chrome as
+    Web mode needs ``config.browser`` and raises a ``config`` error without it. ``config.browser`` needs the running isolated Chrome as
     ``browser`` (``research()`` starts one; ``deep_research.browser.browser_session``
     starts one for a caller that builds sources itself).
     The scholarly sources that read text come first (Europe PMC's open-access
@@ -146,7 +145,6 @@ def build_sources(
     web: list[Source] = (
         [
             WebSource(
-                searxng_url=config.searxng_url,
                 browser=browser if config.browser else None,
                 tdm_allowed_hosts=config.tdm_allowed_hosts,
                 client=shared,

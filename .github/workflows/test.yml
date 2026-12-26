@@ -94,7 +94,7 @@ jobs:
         # The files under examples/ are advertised in the README as runnable.
         # Execute each one so a renamed/removed public API (the kind of drift
         # that silently breaks the documented onboarding path) fails the build.
-        # Every committed example must run offline — no LLM, no SearXNG, no
+        # Every committed example must run offline — no LLM, no search, no
         # network. If an example needs a live service, gate it behind an env
         # check rather than letting it break this job.
         run: |

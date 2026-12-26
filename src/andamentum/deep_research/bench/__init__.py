@@ -2,7 +2,7 @@
 
 Run it with ``uv run python -m andamentum.deep_research.bench --help``. The
 datasets are downloaded into a directory the caller names and never committed;
-the live runs need models and a web search (a Chrome over CDP, or SearxNG), so
+the live runs need models and a web search (the isolated Chrome), so
 the tests of this package use tiny synthetic fixtures and stub arms.
 
 - ``experiment``, ``experiment_run``, ``registry``, ``verdicts``: the

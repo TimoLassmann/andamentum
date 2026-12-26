@@ -54,7 +54,7 @@ async def test_stop_after_prepare_objective_writes_question_type(
         database=tmp_path / "stage_stop_after.db",
         model="fake:test-model",
         embedding_model="fake-embeddings",
-        searxng_url="http://searx.invalid",
+        browser=True,
         stop_after=PrepareObjective,
     )
 
@@ -103,7 +103,7 @@ async def test_start_at_skips_to_named_node(tmp_path: Path, monkeypatch) -> None
         database=tmp_path / "stage_resume.db",
         model="fake:test-model",
         embedding_model="fake-embeddings",
-        searxng_url="http://searx.invalid",
+        browser=True,
         stop_after=PrepareObjective,
     )
     assert r1.status == "stopped_after:PrepareObjective"
@@ -115,7 +115,7 @@ async def test_start_at_skips_to_named_node(tmp_path: Path, monkeypatch) -> None
         database=tmp_path / "stage_resume.db",
         model="fake:test-model",
         embedding_model="fake-embeddings",
-        searxng_url="http://searx.invalid",
+        browser=True,
         start_at=Decompose,
         stop_after=Decompose,
     )
@@ -157,7 +157,7 @@ async def test_output_dir_emits_three_artifacts(tmp_path: Path, monkeypatch) -> 
         database=tmp_path / "stage_artifacts.db",
         model="fake:test-model",
         embedding_model="fake-embeddings",
-        searxng_url="http://searx.invalid",
+        browser=True,
         stop_after=PrepareObjective,
         output_dir=artifacts,
     )
@@ -202,7 +202,7 @@ async def test_stage_invariant_satisfied_no_crash(tmp_path: Path, monkeypatch) -
         database=tmp_path / "stage_invariant_ok.db",
         model="fake:test-model",
         embedding_model="fake-embeddings",
-        searxng_url="http://searx.invalid",
+        browser=True,
         stop_after=Decompose,
     )
     assert result.status == "stopped_after:Decompose"
@@ -244,7 +244,7 @@ async def test_stage_invariant_violation_crashes_loudly(
             database=tmp_path / "stage_invariant_fail.db",
             model="fake:test-model",
             embedding_model="fake-embeddings",
-            searxng_url="http://searx.invalid",
+            browser=True,
             stop_after=Decompose,
         )
     assert "preplanning" in str(excinfo.value)
@@ -275,7 +275,7 @@ async def test_stop_after_unknown_node_skips_invariant_check(
         database=tmp_path / "stage_unknown_stop.db",
         model="fake:test-model",
         embedding_model="fake-embeddings",
-        searxng_url="http://searx.invalid",
+        browser=True,
         stop_after=PlanEvidence,
     )
     assert result.status == "stopped_after:PlanEvidence"
@@ -313,7 +313,7 @@ async def test_chain_preplanning_then_resume_from_decompose(
         database=tmp_path / "chain.db",
         model="fake:test-model",
         embedding_model="fake-embeddings",
-        searxng_url="http://searx.invalid",
+        browser=True,
         start_at=pp.entry,
         stop_after=pp.exit_after,
         output_dir=artifacts,
@@ -332,7 +332,7 @@ async def test_chain_preplanning_then_resume_from_decompose(
         database=tmp_path / "chain.db",
         model="fake:test-model",
         embedding_model="fake-embeddings",
-        searxng_url="http://searx.invalid",
+        browser=True,
         start_at=pp.entry,
         stop_after=pp.exit_after,
     )

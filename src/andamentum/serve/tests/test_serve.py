@@ -28,7 +28,9 @@ AUTH = {"Authorization": f"Bearer {SECRET}"}
 
 
 def _client(tmp_path: Path, **kwargs: Any) -> TestClient:
-    return TestClient(create_app(out=tmp_path / "records", secret=SECRET, **kwargs), headers=AUTH)
+    return TestClient(
+        create_app(out=tmp_path / "records", secret=SECRET, **kwargs), headers=AUTH
+    )
 
 
 def _records(tmp_path: Path) -> list[Path]:
@@ -40,7 +42,8 @@ def _records(tmp_path: Path) -> list[Path]:
 
 def test_an_unknown_body_field_is_a_422_with_one_error_sentence(tmp_path: Path) -> None:
     reply = _client(tmp_path).post(
-        "/procedure/review_document", json={"note": NOTE, "model": "m", "path": "/etc/hosts"}
+        "/procedure/review_document",
+        json={"note": NOTE, "model": "m", "path": "/etc/hosts"},
     )
     assert reply.status_code == 422
     assert set(reply.json()) == {"error"}
@@ -48,7 +51,9 @@ def test_an_unknown_body_field_is_a_422_with_one_error_sentence(tmp_path: Path) 
 
 
 def test_a_procedure_without_a_model_is_a_422(tmp_path: Path) -> None:
-    reply = _client(tmp_path).post("/procedure/research", json={"question": "q", "mode": "scholarly"})
+    reply = _client(tmp_path).post(
+        "/procedure/research", json={"question": "q", "mode": "scholarly"}
+    )
     assert reply.status_code == 422
     assert "model" in reply.json()["error"]
 
@@ -64,12 +69,14 @@ def test_web_research_without_a_web_source_is_refused(tmp_path: Path) -> None:
         "/procedure/research", json={"question": "q", "mode": "web", "model": "m"}
     )
     assert reply.status_code == 422
-    assert "--searxng-url" in reply.json()["error"]
+    assert "--browser" in reply.json()["error"]
 
 
 def test_a_store_without_its_models_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ServeError):
-        create_app(out=tmp_path, secret=SECRET, store=tmp_path / "s.db", embedding_model="e")
+        create_app(
+            out=tmp_path, secret=SECRET, store=tmp_path / "s.db", embedding_model="e"
+        )
 
 
 # --- the shared secret ---------------------------------------------------------------
@@ -77,12 +84,17 @@ def test_a_store_without_its_models_is_refused(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "headers",
-    [{}, {"Authorization": "Bearer " + "x" * 32}, {"Authorization": SECRET},
-     {"Authorization": f"Bearer {SECRET}x"}],
+    [
+        {},
+        {"Authorization": "Bearer " + "x" * 32},
+        {"Authorization": SECRET},
+        {"Authorization": f"Bearer {SECRET}x"},
+    ],
     ids=["none", "wrong", "no-scheme", "longer"],
 )
 @pytest.mark.parametrize(
-    "method,route", [("get", "/health"), ("post", "/procedure/accept_edits"), ("post", "/nowhere")]
+    "method,route",
+    [("get", "/health"), ("post", "/procedure/accept_edits"), ("post", "/nowhere")],
 )
 def test_a_request_without_the_secret_is_a_401_and_runs_nothing(
     tmp_path: Path, headers: dict[str, str], method: str, route: str
@@ -138,7 +150,8 @@ def test_a_note_that_names_a_file_is_reviewed_as_that_text(
 
     monkeypatch.setattr(whetstone, "review_document", fake_review)
     reply = _client(tmp_path).post(
-        "/procedure/review_document", json={"note": str(secret), "model": "ollama:x-cloud"}
+        "/procedure/review_document",
+        json={"note": str(secret), "model": "ollama:x-cloud"},
     )
     assert reply.status_code == 200, reply.json()
     assert str(secret) in seen["text"]
@@ -152,7 +165,9 @@ def test_the_depth_of_a_review_is_passed_on(
 ) -> None:
     seen: dict[str, Any] = {}
 
-    async def fake_review(document: Any, *, model: str, reviewer: Any, depth: str) -> _Result:
+    async def fake_review(
+        document: Any, *, model: str, reviewer: Any, depth: str
+    ) -> _Result:
         seen["depth"] = depth
         return _Result({"edits": []})
 
@@ -171,7 +186,8 @@ def test_the_depth_of_a_review_is_passed_on(
 
 def test_an_unknown_reviewer_is_a_422(tmp_path: Path) -> None:
     reply = _client(tmp_path).post(
-        "/procedure/review_document", json={"note": NOTE, "model": "m", "reviewer": "nobody"}
+        "/procedure/review_document",
+        json={"note": NOTE, "model": "m", "reviewer": "nobody"},
     )
     assert reply.status_code == 422
 
@@ -181,16 +197,26 @@ def test_an_unknown_reviewer_is_a_422(tmp_path: Path) -> None:
 
 def _edit(original: str, new: str, at: int) -> dict[str, Any]:
     edit = Edit(
-        title="t", rationale="r", section_id="s1", char_start=at,
-        char_end=at + len(original), original_text=original, new_text=new,
+        title="t",
+        rationale="r",
+        section_id="s1",
+        char_start=at,
+        char_end=at + len(original),
+        original_text=original,
+        new_text=new,
     )
     return edit.model_dump(mode="json")
 
 
 def test_accept_edits_names_every_edit_once_and_needs_no_model(tmp_path: Path) -> None:
-    edits = [_edit("moved slow", "moved slowly", 20), _edit("nowhere", "x", 0),
-             _edit("the the", "the", 40)]
-    reply = _client(tmp_path).post("/procedure/accept_edits", json={"note": NOTE, "edits": edits})
+    edits = [
+        _edit("moved slow", "moved slowly", 20),
+        _edit("nowhere", "x", 0),
+        _edit("the the", "the", 40),
+    ]
+    reply = _client(tmp_path).post(
+        "/procedure/accept_edits", json={"note": NOTE, "edits": edits}
+    )
     assert reply.status_code == 200
     result = reply.json()
     named = result["applied"] + [n["id"] for n in result["not_applied"]]
@@ -219,8 +245,14 @@ def test_each_procedure_call_is_recorded_with_its_caller(tmp_path: Path) -> None
     (folder,) = _records(tmp_path)
     request = json.loads((folder / "request.json").read_text())
     assert request["procedure"] == "accept_edits"
-    assert request["caller"] == {"x-agent": "agent:m", "x-run-session": "s1", "x-scope": "home"}
-    assert json.loads((folder / "result.json").read_text())["applied"] == [edits[0]["id"]]
+    assert request["caller"] == {
+        "x-agent": "agent:m",
+        "x-run-session": "s1",
+        "x-scope": "home",
+    }
+    assert json.loads((folder / "result.json").read_text())["applied"] == [
+        edits[0]["id"]
+    ]
 
 
 def test_a_failed_run_is_a_500_and_leaves_error_json(
@@ -237,7 +269,10 @@ def test_a_failed_run_is_a_500_and_leaves_error_json(
     assert "the model went away" in reply.json()["error"]
     (folder,) = _records(tmp_path)
     assert not (folder / "result.json").exists()
-    assert "the model went away" in json.loads((folder / "error.json").read_text())["error"]
+    assert (
+        "the model went away"
+        in json.loads((folder / "error.json").read_text())["error"]
+    )
 
 
 # --- the model queue ---------------------------------------------------------------
@@ -249,7 +284,9 @@ def test_which_models_are_local() -> None:
     assert not is_local("openai:gpt-5.4-nano")
 
 
-async def _two_calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str) -> list[tuple[float, float]]:
+async def _two_calls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str
+) -> list[tuple[float, float]]:
     spans: list[tuple[float, float]] = []
 
     async def slow_review(document: Any, **kwargs: Any) -> _Result:
@@ -261,11 +298,17 @@ async def _two_calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str
     monkeypatch.setattr(whetstone, "review_document", slow_review)
     app = create_app(out=tmp_path / "records", secret=SECRET)
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test", headers=AUTH) as client:
-        replies = await asyncio.gather(*[
-            client.post("/procedure/review_document", json={"note": NOTE, "model": model})
-            for _ in range(2)
-        ])
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test", headers=AUTH
+    ) as client:
+        replies = await asyncio.gather(
+            *[
+                client.post(
+                    "/procedure/review_document", json={"note": NOTE, "model": model}
+                )
+                for _ in range(2)
+            ]
+        )
     assert [r.status_code for r in replies] == [200, 200]
     return sorted(spans)
 
@@ -292,10 +335,19 @@ class _Searcher:
         return []
 
     async def search(
-        self, store: Store, query: str, *, limit: int, where: Any, since: Any = None, until: Any = None
+        self,
+        store: Store,
+        query: str,
+        *,
+        limit: int,
+        where: Any,
+        since: Any = None,
+        until: Any = None,
     ) -> list[Hit]:
         doc = (await store.list(limit=1))[0]
-        return [Hit(doc_id=doc.doc_id, rev=1, start=0, end=8, text="# Apollo", score=0.9)][:limit]
+        return [
+            Hit(doc_id=doc.doc_id, rev=1, start=0, end=8, text="# Apollo", score=0.9)
+        ][:limit]
 
 
 def test_the_library_answers_503_without_a_store(tmp_path: Path) -> None:
@@ -304,7 +356,9 @@ def test_the_library_answers_503_without_a_store(tmp_path: Path) -> None:
     assert "--store" in reply.json()["error"]
 
 
-def test_library_search_and_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_library_search_and_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     db = tmp_path / "library.db"
 
     async def fake_open(path: Path, **kwargs: Any) -> Store:
@@ -315,14 +369,28 @@ def test_library_search_and_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(app_mod, "_open_store", fake_open)
     with _client(tmp_path, store=db, embedding_model="e", reranker_model="r") as client:
-        hits = client.post("/library/search", json={"query": "rover", "limit": 5}).json()["hits"]
-        assert [(h["key"], h["title"], h["text"]) for h in hits] == [("apollo.md", "Apollo", "# Apollo")]
+        hits = client.post(
+            "/library/search", json={"query": "rover", "limit": 5}
+        ).json()["hits"]
+        assert [(h["key"], h["title"], h["text"]) for h in hits] == [
+            ("apollo.md", "Apollo", "# Apollo")
+        ]
         doc_id = hits[0]["doc_id"]
-        part = client.post("/library/read", json={"doc_id": doc_id, "start": 2, "end": 8}).json()
+        part = client.post(
+            "/library/read", json={"doc_id": doc_id, "start": 2, "end": 8}
+        ).json()
         assert part["text"] == "Apollo" and part["length"] == len(NOTE)
         assert client.post("/library/read", json={"doc_id": "nope"}).status_code == 404
-        assert client.post("/library/read", json={"doc_id": doc_id, "end": 10_000}).status_code == 422
-        assert client.post("/library/search", json={"query": "x", "limit": 51}).status_code == 422
+        assert (
+            client.post(
+                "/library/read", json={"doc_id": doc_id, "end": 10_000}
+            ).status_code
+            == 422
+        )
+        assert (
+            client.post("/library/search", json={"query": "x", "limit": 51}).status_code
+            == 422
+        )
         assert client.get("/health").json()["library"] is True
 
 
@@ -333,7 +401,14 @@ class _WhereSearcher:
         return []
 
     async def search(
-        self, store: Store, query: str, *, limit: int, where: Any, since: Any = None, until: Any = None
+        self,
+        store: Store,
+        query: str,
+        *,
+        limit: int,
+        where: Any,
+        since: Any = None,
+        until: Any = None,
     ) -> list[Hit]:
         refs = await store.list(where=where, since=since, until=until, limit=None)
         return [
@@ -350,7 +425,9 @@ def test_a_where_limits_the_library_search_and_read(
     async def fake_open(path: Path, **kwargs: Any) -> Store:
         store = await Store.open(path, searcher=_WhereSearcher())
         if not await store.list(limit=1):
-            await store.put(NOTE, key="open.md", metadata={"title": "Open", "public": True})
+            await store.put(
+                NOTE, key="open.md", metadata={"title": "Open", "public": True}
+            )
             await store.put(NOTE, key="closed.md", metadata={"title": "Closed"})
         return store
 
@@ -360,17 +437,40 @@ def test_a_where_limits_the_library_search_and_read(
         every = client.post("/library/search", json={"query": "rover"}).json()["hits"]
         assert sorted(h["key"] for h in every) == ["closed.md", "open.md"]
         ids = {h["key"]: h["doc_id"] for h in every}
-        hits = client.post("/library/search", json={"query": "rover", "where": public}).json()["hits"]
+        hits = client.post(
+            "/library/search", json={"query": "rover", "where": public}
+        ).json()["hits"]
         assert [h["key"] for h in hits] == ["open.md"]
-        assert client.post("/library/read", json={"doc_id": ids["open.md"], "where": public}).status_code == 200
-        refused = client.post("/library/read", json={"doc_id": ids["closed.md"], "where": public, "end": 10_000})
+        assert (
+            client.post(
+                "/library/read", json={"doc_id": ids["open.md"], "where": public}
+            ).status_code
+            == 200
+        )
+        refused = client.post(
+            "/library/read",
+            json={"doc_id": ids["closed.md"], "where": public, "end": 10_000},
+        )
         assert refused.status_code == 403
         assert refused.json() == {
             "error": f"document {ids['closed.md']} is private, and this run may read public documents only"
         }
-        assert client.post("/library/read", json={"doc_id": ids["closed.md"]}).status_code == 200
-        assert client.post("/library/read", json={"doc_id": "nope", "where": public}).status_code == 404
-        assert client.post("/library/search", json={"query": "rover", "where": "public"}).status_code == 422
+        assert (
+            client.post("/library/read", json={"doc_id": ids["closed.md"]}).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/library/read", json={"doc_id": "nope", "where": public}
+            ).status_code
+            == 404
+        )
+        assert (
+            client.post(
+                "/library/search", json={"query": "rover", "where": "public"}
+            ).status_code
+            == 422
+        )
 
 
 def _dated_open(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -384,7 +484,9 @@ def _dated_open(monkeypatch: pytest.MonkeyPatch) -> None:
         if not await store.list(limit=1):
             for hour in (7, 9, 11):
                 doc_id = await store.put(
-                    NOTE, key=f"n{hour}.md", metadata={"title": f"N{hour}", "type": "note"}
+                    NOTE,
+                    key=f"n{hour}.md",
+                    metadata={"title": f"N{hour}", "type": "note"},
                 )
                 at = datetime(2026, 11, 19, hour, tzinfo=perth).astimezone(timezone.utc)
                 store.db.execute(
@@ -400,21 +502,36 @@ def test_library_list_filters_by_window_and_where_and_pages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _dated_open(monkeypatch)
-    with _client(tmp_path, store=tmp_path / "library.db", embedding_model="e", reranker_model="r") as client:
-        reply = client.post("/library/list", json={"since": "2026-11-19T09:00:00+08:00"}).json()
+    with _client(
+        tmp_path, store=tmp_path / "library.db", embedding_model="e", reranker_model="r"
+    ) as client:
+        reply = client.post(
+            "/library/list", json={"since": "2026-11-19T09:00:00+08:00"}
+        ).json()
         assert [d["key"] for d in reply["documents"]] == ["n11.md", "n9.md"]
         assert reply["cursor"] is None  # fewer than limit: the last page
         first = reply["documents"][0]
         assert first["title"] == "N11" and first["metadata"]["type"] == "note"
         assert first["created_at"].startswith("2026-11-19T03:00:00")
-        window = {"since": "2026-11-19T07:00:00+08:00", "until": "2026-11-19T11:00:00+08:00"}
-        assert [d["key"] for d in client.post("/library/list", json=window).json()["documents"]] == [
-            "n9.md", "n7.md"
-        ]
-        assert client.post("/library/list", json={"where": {"type": "other"}}).json()["documents"] == []
+        window = {
+            "since": "2026-11-19T07:00:00+08:00",
+            "until": "2026-11-19T11:00:00+08:00",
+        }
+        assert [
+            d["key"]
+            for d in client.post("/library/list", json=window).json()["documents"]
+        ] == ["n9.md", "n7.md"]
+        assert (
+            client.post("/library/list", json={"where": {"type": "other"}}).json()[
+                "documents"
+            ]
+            == []
+        )
         page1 = client.post("/library/list", json={"limit": 2}).json()
         assert len(page1["documents"]) == 2 and page1["cursor"] is not None
-        page2 = client.post("/library/list", json={"limit": 2, "cursor": page1["cursor"]}).json()
+        page2 = client.post(
+            "/library/list", json={"limit": 2, "cursor": page1["cursor"]}
+        ).json()
         assert [d["key"] for d in page2["documents"]] == ["n7.md"]
         assert client.post("/library/list", json={"cursor": "x"}).status_code == 422
         assert client.post("/library/list", json={"limit": 201}).status_code == 422
@@ -425,23 +542,38 @@ def test_library_list_filters_by_window_and_where_and_pages(
     [
         {"since": "2026-11-19"},  # a bare date
         {"since": "2026-11-19T09:00:00"},  # no zone
-        {"since": "2026-11-19T09:00:00+08:00", "until": "2026-11-19T01:00:00Z"},  # the same moment
+        {
+            "since": "2026-11-19T09:00:00+08:00",
+            "until": "2026-11-19T01:00:00Z",
+        },  # the same moment
     ],
 )
 def test_library_list_and_search_refuse_a_time_without_a_zone_or_an_empty_window(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, window: dict[str, str]
 ) -> None:
     _dated_open(monkeypatch)
-    with _client(tmp_path, store=tmp_path / "library.db", embedding_model="e", reranker_model="r") as client:
+    with _client(
+        tmp_path, store=tmp_path / "library.db", embedding_model="e", reranker_model="r"
+    ) as client:
         assert client.post("/library/list", json=window).status_code == 422
-        assert client.post("/library/search", json={"query": "rover", **window}).status_code == 422
+        assert (
+            client.post(
+                "/library/search", json={"query": "rover", **window}
+            ).status_code
+            == 422
+        )
 
 
-def test_library_search_keeps_to_the_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_library_search_keeps_to_the_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _dated_open(monkeypatch)
-    with _client(tmp_path, store=tmp_path / "library.db", embedding_model="e", reranker_model="r") as client:
+    with _client(
+        tmp_path, store=tmp_path / "library.db", embedding_model="e", reranker_model="r"
+    ) as client:
         hits = client.post(
-            "/library/search", json={"query": "rover", "until": "2026-11-19T09:00:00+08:00"}
+            "/library/search",
+            json={"query": "rover", "until": "2026-11-19T09:00:00+08:00"},
         ).json()["hits"]
         assert [h["key"] for h in hits] == ["n7.md"]
 
@@ -449,7 +581,9 @@ def test_library_search_keeps_to_the_window(tmp_path: Path, monkeypatch: pytest.
 # --- the command and the layering -----------------------------------------------------
 
 
-def test_the_command_refuses_a_store_without_models(capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_command_refuses_a_store_without_models(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--out", "records", "--store", "library.db"])
     assert exc.value.code == 2
@@ -475,19 +609,32 @@ def test_the_command_reports_a_missing_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(SECRET_ENV, SECRET)
-    code = main(["--out", str(tmp_path / "r"), "--store", str(tmp_path / "none.db"),
-                 "--embedding-model", "e", "--reranker-model", "r"])
+    code = main(
+        [
+            "--out",
+            str(tmp_path / "r"),
+            "--store",
+            str(tmp_path / "none.db"),
+            "--embedding-model",
+            "e",
+            "--reranker-model",
+            "r",
+        ]
+    )
     assert code == 3
     assert "no store" in capsys.readouterr().err
 
 
 def test_nothing_imports_serve() -> None:
     """Mutation: import andamentum.serve from any other module and this fails."""
-    imports = re.compile(r"^\s*(?:from|import)\s+(?:andamentum\.serve\b|\.+serve\b)", re.M)
+    imports = re.compile(
+        r"^\s*(?:from|import)\s+(?:andamentum\.serve\b|\.+serve\b)", re.M
+    )
     importers = [
         str(path.relative_to(SRC))
         for path in SRC.rglob("*.py")
-        if path.relative_to(SRC).parts[0] != "serve" and imports.search(path.read_text())
+        if path.relative_to(SRC).parts[0] != "serve"
+        and imports.search(path.read_text())
     ]
     assert importers == []
 
@@ -515,15 +662,24 @@ def test_a_keyword_store_opens_and_searches_with_no_model(
 
     asyncio.run(make())
     with _client(tmp_path, store=db, index="keyword") as client:
-        hits = client.post("/library/search", json={"query": "rover crater"}).json()["hits"]
+        hits = client.post("/library/search", json={"query": "rover crater"}).json()[
+            "hits"
+        ]
         assert [(h["key"], h["title"]) for h in hits] == [("apollo.md", "Apollo")]
         assert client.get("/health").json()["library"] is True
 
 
-def test_a_keyword_store_refuses_a_model_and_a_hybrid_store_needs_both(tmp_path: Path) -> None:
+def test_a_keyword_store_refuses_a_model_and_a_hybrid_store_needs_both(
+    tmp_path: Path,
+) -> None:
     with pytest.raises(ServeError, match="calls no model"):
-        create_app(out=tmp_path / "r", secret=SECRET, store=tmp_path / "x.db",
-                   index="keyword", embedding_model="e")
+        create_app(
+            out=tmp_path / "r",
+            secret=SECRET,
+            store=tmp_path / "x.db",
+            index="keyword",
+            embedding_model="e",
+        )
     with pytest.raises(ServeError, match="needs both"):
         create_app(out=tmp_path / "r", secret=SECRET, store=tmp_path / "x.db")
 
@@ -531,7 +687,16 @@ def test_a_keyword_store_refuses_a_model_and_a_hybrid_store_needs_both(tmp_path:
 @pytest.mark.parametrize(
     "argv",
     [
-        ["--out", "records", "--store", "x.db", "--index", "keyword", "--embedding-model", "e"],
+        [
+            "--out",
+            "records",
+            "--store",
+            "x.db",
+            "--index",
+            "keyword",
+            "--embedding-model",
+            "e",
+        ],
         ["--out", "records", "--store", "x.db"],
     ],
 )

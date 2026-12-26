@@ -12,7 +12,7 @@ from andamentum.epistemic.result_models import AskResult
 
 
 def _search() -> list[str]:
-    return ["--searxng-url", "http://searx.test"]
+    return ["--browser"]
 
 
 @pytest.mark.parametrize("command", ["ask", "verify"])
@@ -63,7 +63,14 @@ def test_no_flag_names_a_hidden_location():
         for action in cli.build_parser()._actions
         for option in action.option_strings
     }
-    assert not flags & {"--db-dir", "--db", "--keep", "--name", "--output", "--output-dir"}
+    assert not flags & {
+        "--db-dir",
+        "--db",
+        "--keep",
+        "--name",
+        "--output",
+        "--output-dir",
+    }
 
 
 async def _fake_run(**kwargs):
@@ -104,7 +111,9 @@ def test_the_command_writes_only_into_out_and_prints_json(
     assert seen["database"] == out / "epistemic.db"
     assert seen["report"] == out / "report.html"
     printed = capsys.readouterr().out
-    assert AskResult.model_validate_json(printed).question == "Does X cause Y in adults?"
+    assert (
+        AskResult.model_validate_json(printed).question == "Does X cause Y in adults?"
+    )
 
 
 def test_without_out_the_command_names_no_database(monkeypatch, capsys):
@@ -143,7 +152,7 @@ async def test_ask_without_a_database_leaves_no_file_behind(monkeypatch):
             "Does X cause Y in adults?",
             model="m",
             embedding_model="e",
-            searxng_url="http://searx.test",
+            browser=True,
         )
     assert kept and not kept[0].exists()
     assert not kept[0].parent.exists()
@@ -160,15 +169,17 @@ def test_ask_and_verify_offer_exactly_these_flags(command):
     )
     flags = {f for a in sub.choices[command]._actions for f in a.option_strings}
     assert flags == {
-        "-h", "--help", "--model", "--embedding-model", "--searxng-url",
-        "--browser", "-o", "--out", "--json", "--provider", "--verbose",
+        "-h", "--help", "--model", "--embedding-model", "--browser",
+        "-o", "--out", "--json", "--provider", "--verbose",
     }  # fmt: skip
 
 
 @pytest.mark.parametrize("flag", [["--quick"], ["--trace", "flow"]])
 def test_the_removed_quick_and_trace_flags_are_usage_errors(flag, capsys):
     with pytest.raises(SystemExit) as stopped:
-        cli.main(["ask", "q", "--model", "m", "--embedding-model", "e", *_search(), *flag])
+        cli.main(
+            ["ask", "q", "--model", "m", "--embedding-model", "e", *_search(), *flag]
+        )
     assert stopped.value.code == 2
 
 
@@ -189,6 +200,9 @@ def test_the_command_runs_the_full_run_with_the_timeline_trace(monkeypatch, caps
     assert defaults["trace"].default == "timeline"
     assert defaults["force_quick"].default is False
     monkeypatch.setattr("andamentum.epistemic.cli_handlers.handle_ask", fake_handle_ask)
-    assert cli.main(["ask", "q", "--model", "m", "--embedding-model", "e", *_search()]) == 0
+    assert (
+        cli.main(["ask", "q", "--model", "m", "--embedding-model", "e", *_search()])
+        == 0
+    )
     assert "trace" not in seen and "force_quick" not in seen
     capsys.readouterr()

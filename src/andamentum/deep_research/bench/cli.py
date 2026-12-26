@@ -54,11 +54,10 @@ from .experiment_run import (
     run_experiment,
     set_mode,
 )
-from .health import SearxDown, SearxHealth, require_browser, require_searxng
+from .health import WebSearchDown, require_browser
 from .registry import RegistryMismatch
 from .simpleqa import AnswerGrader
 
-DEFAULT_SEARXNG_URL = "http://127.0.0.1:4070"
 # the API sources a run may ask on the patient retry schedule
 PATIENT_CHOICES = ("semantic_scholar", "openalex", "europepmc", "arxiv")
 EXIT_ITEM_FAILED = 2
@@ -112,12 +111,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="the folder that holds simple_qa_test_set.csv (the simpleqa set)",
     )
-    run.add_argument("--searxng-url", default=DEFAULT_SEARXNG_URL)
     run.add_argument(
         "--browser",
         action="store_true",
         help="search the web through the isolated Chrome (an Apple container each "
-        "run starts and removes) instead of SearxNG, for every arm",
+        "run starts and removes), for every arm; an arm that searches the web needs it",
     )
     run.add_argument(
         "--only-sets",
@@ -242,16 +240,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _source_config(
-    searxng_url: str | None,
     pdf_extraction: PdfExtraction = BENCH_PDF_EXTRACTION,
     *,
     keyless: bool = False,
     browser: bool = False,
 ) -> SourceConfig:
-    """The sources' configuration. Keyless: neither API key is looked up at all
+    """The sources' configuration. Keyless: no API key is looked up at all
     (not read, not checked for), whatever the environment holds."""
     return SourceConfig(
-        searxng_url=searxng_url,
         browser=browser,
         pdf_extraction=pdf_extraction,
         mailto=os.environ.get("OPENALEX_EMAIL"),
@@ -305,11 +301,6 @@ def _live_web(exp: Experiment, only_sets: Sequence[str] | None = None) -> bool:
     return False
 
 
-async def _browser_probe(_searxng_url: str | None) -> SearxHealth:
-    """The per-cell web check when the arms search through the browser."""
-    return await require_browser()
-
-
 async def _cmd_experiment_run(args: argparse.Namespace) -> int:
     cache = _open_cache(args.cache)
     try:
@@ -324,20 +315,17 @@ async def _experiment_run(args: argparse.Namespace, cache: ResearchStore | None)
     if not exp.keyless:
         print(key_status(API_KEY_NAMES), file=sys.stderr)
     if _live_web(exp, args.only_sets):
-        if args.browser:
-            health = await require_browser()
-            print(f"web search through the {health.detail}", file=sys.stderr)
-        else:
-            health = await require_searxng(args.searxng_url)
-            print(health.explain(), file=sys.stderr)
+        if not args.browser:
+            raise WebSearchDown("web work needs --browser")
+        image = await require_browser()
+        print(f"web search through the isolated Chrome image {image}", file=sys.stderr)
     services = Services(
         source_config=_source_config(
-            args.searxng_url,
             args.pdf_extraction,
             keyless=exp.keyless,
             browser=args.browser,
         ),
-        check_searxng=_browser_probe if args.browser else require_searxng,
+        check_web=require_browser,
         http_cache=cache,
         keyless=exp.keyless,
         grader=(AnswerGrader(model=exp.grader) if exp.grader is not None else None),
@@ -441,7 +429,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (
         DatasetMissing,
         InfrastructureDown,
-        SearxDown,
+        WebSearchDown,
         RegistryMismatch,
         FileNotFoundError,
         ValueError,

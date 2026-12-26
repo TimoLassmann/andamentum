@@ -249,7 +249,7 @@ async def test_a_failed_start_says_why_and_removes_the_name(tool: FakeTool) -> N
 def test_the_browser_option_without_a_running_browser_is_a_config_error() -> None:
     with pytest.raises(SourceError) as caught:
         build_sources(
-            SourceConfig(browser=True, searxng_url="http://searx.test"),
+            SourceConfig(browser=True),
             store=ResearchStore.in_memory(),
             mode="web",
         )
@@ -295,7 +295,7 @@ async def test_research_starts_and_stops_the_browser_only_for_web_work(
             "q",
             mode=mode,  # type: ignore[arg-type]
             model="test",
-            sources=SourceConfig(browser=browser, searxng_url="http://s.test"),
+            sources=SourceConfig(browser=browser),
         )
     if starts:
         assert probe.events == ["started", "built", "stopped"]

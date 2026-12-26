@@ -43,7 +43,7 @@ class RunSettings(BaseModel):
     ``settings``), so that ``andamentum-compose continue FOLDER --model M``
     repeats the run as it was started. The task, genre and sources are recorded
     beside it (metadata ``task``, ``genre``, ``sources``); the machine-specific
-    research settings (SearxNG address, browser, contact email) are not."""
+    research settings (browser, contact email) are not."""
 
     model_config = ConfigDict(extra="forbid")
 
