@@ -246,14 +246,14 @@ async def test_a_failed_start_says_why_and_removes_the_name(tool: FakeTool) -> N
 # -- the engine and the source set ------------------------------------------------
 
 
-def test_the_browser_option_without_a_running_browser_is_a_config_error() -> None:
+def test_a_web_source_set_without_a_running_browser_is_a_config_error() -> None:
     with pytest.raises(SourceError) as caught:
         build_sources(
-            SourceConfig(browser=True),
+            SourceConfig(),
             store=ResearchStore.in_memory(),
             mode="web",
         )
-    assert caught.value.kind == "config" and "browser" in caught.value.reason
+    assert caught.value.kind == "config" and "running Chrome" in caught.value.reason
 
 
 class EngineProbe:
@@ -276,16 +276,11 @@ class EngineProbe:
 
 
 @pytest.mark.parametrize(
-    ("mode", "browser", "starts"),
-    [
-        ("web", True, True),
-        ("both", True, True),
-        ("scholarly", True, False),
-        ("web", False, False),
-    ],
+    ("mode", "starts"),
+    [("web", True), ("both", True), ("scholarly", False)],
 )
 async def test_research_starts_and_stops_the_browser_only_for_web_work(
-    monkeypatch: pytest.MonkeyPatch, mode: str, browser: bool, starts: bool
+    monkeypatch: pytest.MonkeyPatch, mode: str, starts: bool
 ) -> None:
     probe = EngineProbe()
     monkeypatch.setattr(engine, "browser_session", probe.session)
@@ -295,7 +290,6 @@ async def test_research_starts_and_stops_the_browser_only_for_web_work(
             "q",
             mode=mode,  # type: ignore[arg-type]
             model="test",
-            sources=SourceConfig(browser=browser),
         )
     if starts:
         assert probe.events == ["started", "built", "stopped"]
@@ -316,7 +310,6 @@ async def test_a_session_passed_in_is_used_and_left_running(
             "q",
             mode="web",
             model="test",
-            sources=SourceConfig(browser=True),
             browser=mine,
         )
     assert probe.events == ["built"] and probe.browsers == [mine]

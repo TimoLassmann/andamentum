@@ -108,7 +108,7 @@ class WebSearchGatherer:
         the caller treats that as "no source found", not as evidence.
         """
         del source_type
-        from andamentum.deep_research import Budget, SourceConfig, research
+        from andamentum.deep_research import Budget, research
 
         result = await research(
             query,
@@ -117,7 +117,6 @@ class WebSearchGatherer:
             budget=Budget(
                 max_rounds=GATHER_MAX_ROUNDS, reads_per_round=GATHER_READS_PER_ROUND
             ),
-            sources=SourceConfig(browser=self.browser),
         )
         for reason in result.degraded:
             logger.warning(

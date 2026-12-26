@@ -109,13 +109,13 @@ Also: `get`, `list`, `delete`, `update` (set one metadata key of a document, kee
 
 ### research: research a question
 
-Plans the question, searches, reads, takes notes and writes a report. Every finding in the report is a quote that the code found in the page. `--mode` chooses where to search: `scholarly` (OpenAlex, Europe PMC, arXiv), `web` or `both`. Web search needs `--browser` (an isolated Chrome in an Apple container) or `--cdp-url URL`, the DevTools address of a Chrome that is already running (for example inside the same container as the run, where a second one cannot be started, or on a machine that is not a Mac with Apple silicon). `--depth quick|standard|deep` sets how much it reads; `standard` is the default.
+Plans the question, searches, reads, takes notes and writes a report. Every finding in the report is a quote that the code found in the page. `--mode` chooses where to search: `scholarly` (OpenAlex, Europe PMC, arXiv), `web` or `both`. Web search goes through an isolated Chrome in an Apple container, which the run starts and removes. `--cdp-url URL` uses a Chrome that is already running instead (for example inside the same container as the run, where a second one cannot be started, or on a machine that is not a Mac with Apple silicon). `--depth quick|standard|deep` sets how much it reads; `standard` is the default.
 
 A search asks DuckDuckGo first, and Bing when DuckDuckGo gives no usable answer.
 
 ```bash
 andamentum-research "How much carbon do salt marshes store?" --mode scholarly --model anthropic:claude-haiku-4-5
-andamentum-research "How much carbon do salt marshes store?" --mode both --browser --model anthropic:claude-haiku-4-5 \
+andamentum-research "How much carbon do salt marshes store?" --mode both --model anthropic:claude-haiku-4-5 \
     --depth deep -o marsh
 andamentum-research "How much carbon do salt marshes store?" --mode both --cdp-url http://127.0.0.1:9222 \
     --model anthropic:claude-haiku-4-5 --page-model ollama:molmoweb2
@@ -336,7 +336,7 @@ Design: [forge-architecture.html](./forge-architecture.html).
 - `/library/search` (`{"query", "limit", "where", "since", "until"}`), `/library/list` (`{"where", "since", "until", "limit", "cursor"}`) and `/library/read` (`{"doc_id", "start", "end", "where"}`) search, list and read the document store given with `--store` (never write to it). Without `--store` they answer 503. `since` and `until` keep to the documents first stored in that window, as `andamentum-docstore list --since` does: ISO 8601 times with their zone (`"2026-11-19T00:00:00+08:00"`); a bare date or a time without a zone is a 422. `/library/list` returns `{"documents": [...], "cursor": ...}`, newest first, each with `doc_id`, `key`, `title`, `rev`, `created_at`, `updated_at` and `metadata`; `limit` is 50 unless given (at most 200), and `cursor` is `null` on the last page, otherwise the value to send for the next one. `where` is optional: a metadata filter in the same form as `andamentum-docstore search --where`. The search then returns only matching documents, and a read of a document that does not match is answered 403. For example, `{"where": {"public": true}}` gives only documents whose metadata holds `"public": true`; set that key with `andamentum-docstore update store.db DOC --set public=true`.
 - `/procedure/review_document` reviews a markdown note sent as text (`{"note", "model"}`); each suggested edit has an `id`.
 - `/procedure/accept_edits` applies the edits you accepted to the note (`{"note", "edits"}`) and says which ones it could not apply. No model.
-- `/procedure/research` researches a question (`{"question", "mode", "depth", "model"}`); web research needs `--browser`.
+- `/procedure/research` researches a question (`{"question", "mode", "depth", "model"}`); web research goes through an isolated Chrome that each call starts and removes.
 
 Each procedure request names its model. Requests on a local Ollama model run one at a time; cloud models run side by side, at most four. Every procedure call is written to the `--out` folder (`request.json`, then `result.json` or `error.json`).
 

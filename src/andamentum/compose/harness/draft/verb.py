@@ -109,12 +109,6 @@ class DraftParams(BaseModel):
         description="with --research: search the web, scholarly databases or "
         "both, instead of the genre's choice",
     )
-    browser: bool = Field(
-        default=False,
-        description="with --research: search the web and read pages through an "
-        "isolated Chrome in an Apple container (started for the research, "
-        "removed after); web search needs this",
-    )
 
 
 def _progress(line: str) -> None:
@@ -147,7 +141,6 @@ def _research_setup(params: DraftParams) -> ResearchSetup | None:
         return None
     return research_setup(
         mailto=params.mailto,
-        browser=params.browser,
         mode=params.research_mode,
     )
 
@@ -190,17 +183,8 @@ CITE_CACHE = "cite-http.db"  # the HTTP cache the cite loop's finder and reader 
 
 
 def _refuse_idle_flags(params: DraftParams) -> None:
-    if not params.research:
-        idle = [
-            flag
-            for flag, on in (
-                ("research_mode", params.research_mode is not None),
-                ("--browser", params.browser),
-            )
-            if on
-        ]
-        if idle:
-            raise DraftUsageError(f"{', '.join(idle)} only works with --research")
+    if params.research_mode is not None and not params.research:
+        raise DraftUsageError("research_mode only works with --research")
     if params.research and params.offline:
         raise DraftUsageError("--research searches the network; drop --offline")
     if params.store is not None and params.offline:

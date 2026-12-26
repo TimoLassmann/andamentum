@@ -289,7 +289,7 @@ async def run(
         page_model=page_model,
         store=store,
         budget=Budget(max_rounds=rounds),
-        sources=SourceConfig(browser=True, scholarly=("openalex",)),
+        sources=SourceConfig(scholarly=("openalex",)),
         source_client=(world or World()).client(store),
     )
 

@@ -237,11 +237,6 @@ async def test_the_web_source_searches_through_the_browser_one_page(
     assert chrome.opened == ["duckduckgo"]
 
 
-def test_the_web_source_needs_a_browser() -> None:
-    with pytest.raises(SourceError, match="SourceConfig.browser"):
-        WebSource(browser=None, client=client())
-
-
 def test_the_readers_fall_back_to_text_content_for_a_row_not_laid_out() -> None:
     for engine in (DUCKDUCKGO, BING):
         assert "a.innerText || a.textContent" in engine.script

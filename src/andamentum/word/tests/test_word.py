@@ -68,7 +68,7 @@ def test_draft_offers_exactly_these_flags():
         "--help", "--out", "--model", "--into", "--genre", "--source",
         "--results", "--library", "--zotero", "--store", "--template", "--offline",
         "--confirm-own-sources", "--mailto", "--research",
-        "--browser", "--json",
+        "--json",
     }  # fmt: skip
 
 

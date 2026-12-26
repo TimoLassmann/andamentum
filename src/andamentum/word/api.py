@@ -267,7 +267,6 @@ async def draft_document(
     mailto: str | None = None,
     research: bool = False,
     research_mode: Literal["web", "scholarly", "both"] | None = None,
-    browser: bool = False,
     progress: Callable[[str], None] | None = None,
 ) -> DraftResult:
     """Draft a document from a task into Word.
@@ -310,7 +309,6 @@ async def draft_document(
             mailto=mailto,
             research=research,
             research_mode=research_mode,
-            browser=browser,
         )
         return await run_draft(params, progress=progress)
 

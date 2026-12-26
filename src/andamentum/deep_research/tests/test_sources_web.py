@@ -183,10 +183,10 @@ def test_scholarly_mode_searches_the_scholarly_sources_only() -> None:
 
 def test_web_mode_needs_the_browser_and_searches_the_web_alone() -> None:
     kit = SourceKit(nothing)
-    with pytest.raises(SourceError, match="SourceConfig.browser"):
+    with pytest.raises(SourceError, match="running Chrome"):
         build_sources(SourceConfig(), store=kit.store, mode="web", client=kit.client)
     built = build_sources(
-        SourceConfig(browser=True),
+        SourceConfig(),
         store=kit.store,
         mode="web",
         client=kit.client,
@@ -198,7 +198,7 @@ def test_web_mode_needs_the_browser_and_searches_the_web_alone() -> None:
 
 def test_both_mode_searches_everything_with_the_web_last() -> None:
     kit = SourceKit(nothing)
-    config = SourceConfig(browser=True, scholarly=("openalex", "semantic_scholar"))
+    config = SourceConfig(scholarly=("openalex", "semantic_scholar"))
     built = build_sources(
         config, store=kit.store, mode="both", client=kit.client, browser=CHROME
     )

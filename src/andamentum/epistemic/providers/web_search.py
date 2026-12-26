@@ -134,17 +134,15 @@ class WebSearchProvider:
             raise ValueError("web search needs the isolated browser (browser=True)")
 
     async def _open(self, stack: AsyncExitStack) -> Any:
-        """A web source over an in-memory store (and the isolated Chrome when
-        ``browser`` is set); the stack closes what was opened."""
+        """A web source over an in-memory store and the isolated Chrome; the
+        stack closes what was opened."""
         from andamentum.deep_research import ResearchStore
         from andamentum.deep_research.browser import browser_session
         from andamentum.deep_research.sources import SourceClient, WebSource
 
         client = SourceClient(ResearchStore.in_memory())
         stack.push_async_callback(client.aclose)
-        session = (
-            await stack.enter_async_context(browser_session()) if self.browser else None
-        )
+        session = await stack.enter_async_context(browser_session())
         return WebSource(browser=session, client=client)
 
     async def check_health(self) -> "CheckResult":

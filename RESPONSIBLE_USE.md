@@ -137,7 +137,7 @@ yourself.
   Wiley, IEEE, ACM, NEJM, JAMA, Cell Press, Nature, Science / AAAS)
   are gated by hostname suffix. Fetches to these hosts are refused
   unless the caller passes the host into the surface API's
-  `tdm_allowed_hosts` argument or the CLI's `--tdm-host` flag —
+  `tdm_allowed_hosts` argument or to `andamentum-harvest --tdm-host` —
   the caller's explicit attestation that they hold a TDM licence
   for that publisher. Bulk extraction without a TDM licence is
   contractually prohibited by these publishers.

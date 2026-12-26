@@ -64,14 +64,6 @@ def test_an_unknown_route_is_a_404_in_the_error_shape(tmp_path: Path) -> None:
     assert reply.json() == {"error": "no such route"}
 
 
-def test_web_research_without_a_web_source_is_refused(tmp_path: Path) -> None:
-    reply = _client(tmp_path).post(
-        "/procedure/research", json={"question": "q", "mode": "web", "model": "m"}
-    )
-    assert reply.status_code == 422
-    assert "--browser" in reply.json()["error"]
-
-
 def test_a_store_without_its_models_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ServeError):
         create_app(

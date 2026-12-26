@@ -157,9 +157,7 @@ class SourceConfig(BaseModel):
     """How the sources are set up. Every secret and address is an explicit field.
 
     ``scholarly`` names the sources a scholarly run searches; Crossref is not
-    among them because it verifies rather than discovers. ``browser`` makes web
-    search and page reads go through the isolated Chrome (an Apple container the
-    run starts and removes, ``deep_research.browser``); web mode needs it.
+    among them because it verifies rather than discovers.
     ``openalex_search`` picks the OpenAlex endpoint: both cost credits (about ten per call), so ``keyword`` is the default and
     ``semantic`` or ``both`` is a choice. ``arxiv_query`` joins the words of an
     arXiv query by AND (``all_terms``) or OR (``any_term``). ``expand_with``
@@ -180,7 +178,6 @@ class SourceConfig(BaseModel):
     mailto: str | None = None
     openalex_api_key: str | None = None
     semantic_scholar_api_key: str | None = None
-    browser: bool = False
     tdm_allowed_hosts: frozenset[str] = frozenset()
     scholarly: tuple[
         Literal["openalex", "europepmc", "arxiv", "semantic_scholar", "local_corpus"],

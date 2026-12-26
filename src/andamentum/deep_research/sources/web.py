@@ -61,17 +61,11 @@ class WebSource:
     def __init__(
         self,
         *,
-        browser: BrowserSession | None,
+        browser: BrowserSession,
         store: ResearchStore | None = None,
         client: SourceClient | None = None,
         tdm_allowed_hosts: frozenset[str] = frozenset(),
     ) -> None:
-        if browser is None:
-            raise SourceError(
-                NAME,
-                "web search needs the isolated browser (SourceConfig.browser)",
-                kind="config",
-            )
         self._client = resolve_client(NAME, store=store, client=client)
         self._browser = browser.cdp_url
         self._tdm = tdm_allowed_hosts

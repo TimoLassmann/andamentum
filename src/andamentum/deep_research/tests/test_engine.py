@@ -123,7 +123,7 @@ async def run(
         model=model.model,
         store=store,
         budget=budget or Budget(),
-        sources=SourceConfig(browser=True, scholarly=SCHOLARLY_ONLY),
+        sources=SourceConfig(scholarly=SCHOLARLY_ONLY),
         source_client=world.client(store),
         **kwargs,  # type: ignore[arg-type]
     )
@@ -706,7 +706,7 @@ async def _parallel_run(concurrency: int) -> tuple[ResearchResult, dict[str, int
         model=_slow_model(gauge),
         store=store,
         budget=Budget(concurrency=concurrency),
-        sources=SourceConfig(browser=True, scholarly=SCHOLARLY_ONLY),
+        sources=SourceConfig(scholarly=SCHOLARLY_ONLY),
         source_client=World().client(store),
     )
     return result, gauge
@@ -763,7 +763,7 @@ async def test_finding_ids_do_not_depend_on_which_subquestion_finishes_first() -
             mode="both",
             model=FunctionModel(answer),
             store=store,
-            sources=SourceConfig(browser=True, scholarly=SCHOLARLY_ONLY),
+            sources=SourceConfig(scholarly=SCHOLARLY_ONLY),
             source_client=World().client(store),
         )
 

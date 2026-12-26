@@ -83,7 +83,7 @@ class PaywallBlocked(FetchGateError):
             f"contractually prohibited by major publishers. If your "
             f"institution holds a TDM agreement for this host, pass it "
             f"explicitly via the surface API's `tdm_allowed_hosts` argument "
-            f"(or the CLI's `--tdm-host` flag)."
+            f"(or `andamentum-harvest --tdm-host`)."
         )
 
 

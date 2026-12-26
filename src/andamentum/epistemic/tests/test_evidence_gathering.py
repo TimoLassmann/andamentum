@@ -103,7 +103,6 @@ class TestWebSearchGathererFindings:
         assert kwargs["mode"] == "web"
         assert kwargs["model"] == "test"
         assert kwargs["budget"].max_rounds == GATHER_MAX_ROUNDS
-        assert kwargs["sources"].browser is True
 
     @pytest.mark.asyncio
     async def test_unverified_finding_is_not_evidence_and_is_logged(self, caplog):
@@ -160,15 +159,6 @@ class TestWebSearchGathererFindings:
         gatherer = WebSearchGatherer(model="test", browser=True)
         with _run_with(result), pytest.raises(RuntimeError, match="not among"):
             await gatherer.gather("web_search", "q")
-
-    @pytest.mark.asyncio
-    async def test_the_browser_choice_reaches_the_sources(self):
-        result = _result(works=[], passages=[], findings=[])
-        with _run_with(result) as run:
-            await WebSearchGatherer(model="test", browser=True).gather(
-                "web_search", "q"
-            )
-        assert run.call_args.kwargs["sources"].browser is True
 
     def test_without_an_address_construction_is_a_clear_error(self):
         with pytest.raises(ValueError, match="browser=True"):

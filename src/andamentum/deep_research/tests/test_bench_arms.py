@@ -118,7 +118,7 @@ async def test_the_research_arm_calls_research_with_the_new_signature(
         return research_result(REPORT)
 
     monkeypatch.setattr(arms, "research", research)
-    sources = SourceConfig(browser=True)
+    sources = SourceConfig()
     arm = ResearchArm(
         mode="both",
         model="ollama:stub",

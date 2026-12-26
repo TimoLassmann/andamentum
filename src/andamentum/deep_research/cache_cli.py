@@ -1,9 +1,10 @@
-"""``andamentum-research cache info`` and ``cache prune``: look at, and trim, an HTTP cache.
+"""``andamentum-research cache info`` and ``cache prune``: look at, and trim,
+the HTTP cache of a research store.
 
-    andamentum-research cache info --cache PATH
-    andamentum-research cache prune --cache PATH [--max-bytes N]
+    andamentum-research cache info STORE
+    andamentum-research cache prune STORE [--max-bytes N]
 
-``PATH`` is a research store file (the ``--cache`` of ``andamentum-research``). The cache is capped on every write (``store.HTTP_CACHE_MAX_BYTES``);
+``STORE`` is a research store file (the ``--store`` of ``andamentum-research``). The cache is capped on every write (``store.HTTP_CACHE_MAX_BYTES``);
 ``cache prune`` applies a cap by hand, for example a smaller one. A missing file is an error
 (exit 3) and is never created. The parser lives in ``cli.py``.
 """
@@ -31,7 +32,7 @@ def _mb(n: int) -> str:
 def _open(path: str, *, max_bytes: int | None = None) -> ResearchStore | None:
     target = Path(path)
     if not target.is_file():
-        print(f"error: no cache at {target}", file=sys.stderr)
+        print(f"error: no store at {target}", file=sys.stderr)
         return None
     return ResearchStore(target, max_cache_bytes=max_bytes)
 
@@ -40,12 +41,12 @@ def run(args: argparse.Namespace) -> int:
     """Run ``cache info`` or ``cache prune`` from parsed arguments; return the
     exit status (3 when the cache file does not exist)."""
     if args.cache_command == "info":
-        opened = _open(args.cache)
+        opened = _open(args.store)
         if opened is None:
             return 3
         with opened as store:
             stats = store.cache_stats()
-        print(f"cache: {args.cache}")
+        print(f"cache: {args.store}")
         print(
             f"size:  {_mb(stats.bytes)} of {_mb(stats.max_bytes)} ({stats.bytes} bytes)"
         )
@@ -55,7 +56,7 @@ def run(args: argparse.Namespace) -> int:
         print(f"oldest fetched: {_when(stats.oldest)}")
         print(f"newest fetched: {_when(stats.newest)}")
         return 0
-    opened = _open(args.cache)
+    opened = _open(args.store)
     if opened is None:
         return 3
     with opened as store:

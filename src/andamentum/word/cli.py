@@ -278,12 +278,6 @@ def build_parser() -> argparse.ArgumentParser:
         "web, scholarly or both, or auto to let the genre choose (scholarly for "
         "article, grant, report; web for memo, email, howto; both for proposal)",
     )
-    draft.add_argument(
-        "--browser",
-        action="store_true",
-        help="with --research: search the web through an isolated Chrome in an "
-        "Apple container (web search needs this)",
-    )
     _json(draft)
 
     find = add(
@@ -489,7 +483,6 @@ async def _dispatch(args: argparse.Namespace) -> int:
             mailto=args.mailto,
             research=args.research is not None,
             research_mode=None if args.research == "auto" else args.research,
-            browser=args.browser,
             progress=lambda line: print(line, file=sys.stderr, flush=True),
         )
         text = [

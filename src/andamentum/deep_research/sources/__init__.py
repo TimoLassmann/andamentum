@@ -87,21 +87,15 @@ def build_sources(
 ) -> SourceSet:
     """The adapters *config* sets up for *mode* (``web``, ``scholarly`` or ``both``).
 
-    Web mode needs ``config.browser`` and raises a ``config`` error without it. ``config.browser`` needs the running isolated Chrome as
-    ``browser`` (``research()`` starts one; ``deep_research.browser.browser_session``
-    starts one for a caller that builds sources itself).
+    ``web`` and ``both`` need a running Chrome as ``browser`` and raise a
+    ``config`` error without it (``research()`` starts one;
+    ``deep_research.browser.browser_session`` starts one for a caller that builds
+    sources itself).
     The scholarly sources that read text come first (Europe PMC's open-access
     XML, then arXiv, then OpenAlex's open-access links), the web source last.
     ``config.expand_with`` limits which sources follow citation links (``None``:
     all that can); it does not limit which are searched or read.
     """
-    if config.browser and browser is None and mode in ("web", "both"):
-        raise SourceError(
-            "web",
-            "SourceConfig.browser is set but no isolated browser is running: pass "
-            "the session of deep_research.browser.browser_session() as browser",
-            kind="config",
-        )
     shared = client or SourceClient.for_store(store)
     scholarly: list[Source] = []
     for name in config.scholarly:
@@ -142,17 +136,22 @@ def build_sources(
                     tdm_allowed_hosts=config.tdm_allowed_hosts,
                 )
             )
-    web: list[Source] = (
-        [
+    web: list[Source] = []
+    if mode in ("web", "both"):
+        if browser is None:
+            raise SourceError(
+                "web",
+                "web search needs a running Chrome: pass the session of "
+                "deep_research.browser.browser_session() as browser",
+                kind="config",
+            )
+        web.append(
             WebSource(
-                browser=browser if config.browser else None,
+                browser=browser,
                 tdm_allowed_hosts=config.tdm_allowed_hosts,
                 client=shared,
             )
-        ]
-        if mode in ("web", "both")
-        else []
-    )
+        )
     searched = (scholarly if mode in ("scholarly", "both") else []) + web
     pool = scholarly + web
     reading = {

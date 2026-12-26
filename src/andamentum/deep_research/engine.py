@@ -665,8 +665,7 @@ async def research(
 ) -> ResearchResult:
     """Research *question* and return the evidence table with a verified report.
 
-    ``mode`` picks the sources: ``web`` (through the isolated Chrome;
-    ``sources.browser`` is required), ``scholarly``
+    ``mode`` picks the sources: ``web`` (through the isolated Chrome), ``scholarly``
     (``sources.scholarly``) or ``both``. ``model`` is the language model (a
     pydantic-ai model id or object); it does every step of the loop.
 
@@ -688,11 +687,10 @@ async def research(
     (open that one with ``shared_cache=``). ``progress`` receives one line per
     step; ``clock`` is the clock ``budget.max_wall_s`` is measured on.
 
-    ``sources.browser`` makes the run start the isolated Chrome (an Apple
-    container, removed when the run ends, also when it is cancelled) for a
-    ``web`` or ``both`` run. A caller that runs many researches may start one with
-    ``browser.browser_session()`` and pass it as ``browser`` (it is then left
-    running for the caller to stop); without ``sources.browser`` it is ignored.
+    A ``web`` or ``both`` run starts the isolated Chrome (an Apple container,
+    removed when the run ends, also when it is cancelled). A caller that runs many
+    researches may start one with ``browser.browser_session()`` and pass it as
+    ``browser``: the run uses it and leaves it running for the caller to stop.
 
     Every run fills ``result.log`` (``RunLog``: what happened at each step); with
     a store it is also saved as the run item ``log/run``. A spent budget ends the
@@ -727,7 +725,7 @@ async def research(
     )
     try:
         async with AsyncExitStack() as stack:
-            if sources.browser and mode in ("web", "both") and browser is None:
+            if mode in ("web", "both") and browser is None:
                 progress_line = progress or (lambda _line: None)
                 progress_line("starting the isolated browser")
                 browser = await stack.enter_async_context(

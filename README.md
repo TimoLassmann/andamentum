@@ -210,7 +210,7 @@ The short version:
   external fetch and refuse paywalled academic publishers (Elsevier,
   Springer Nature, Wiley, IEEE, ACM, NEJM, JAMA, Cell Press, Nature,
   Science) unless the caller passes `tdm_allowed_hosts` (API) or
-  `--tdm-host` (CLI). Bulk extraction without a TDM licence is
+  `andamentum-harvest --tdm-host`. Bulk extraction without a TDM licence is
   contractually prohibited by these publishers.
 - **`figures` plots data, it does not generate it.** Deterministic
   matplotlib wrapper. Auto-applied visual decisions are reported

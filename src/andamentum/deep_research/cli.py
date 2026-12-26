@@ -1,20 +1,19 @@
 """``andamentum-research``: research a question over the web and scholarly sources.
 
     andamentum-research [ask] "QUESTION" --mode {web,scholarly,both} --model M
-        [-o DIR] [--json] [--store PATH] [--cache PATH]
+        [-o DIR] [--json] [--store PATH]
         [--depth {quick,standard,deep}]
-        [--browser | --cdp-url URL] [--page-model M]
-        [--mailto EMAIL] [--local-corpus PATH] [--tdm-host HOST ...] [--quiet]
-    andamentum-research mcp [--store PATH] [--model M] [--browser]
-        [--mailto EMAIL]
-    andamentum-research cache info --cache PATH
-    andamentum-research cache prune --cache PATH [--max-bytes N]
+        [--cdp-url URL] [--page-model M]
+        [--mailto EMAIL] [--local-corpus PATH] [--quiet]
+    andamentum-research mcp [--store PATH] [--model M] [--mailto EMAIL]
+    andamentum-research cache info STORE
+    andamentum-research cache prune STORE [--max-bytes N]
 
 ``ask`` is the default: when the first argument is not a command or a flag it
-is taken to be the question. ``--mode web`` and ``--mode both`` need a
-Chrome: ``--browser`` (an isolated Chrome in an Apple
-container the run starts) or ``--cdp-url URL`` (a Chrome that is already
-running, for example inside the same container as the run). ``--page-model`` names
+is taken to be the question. ``--mode web`` and ``--mode both``
+search through an isolated Chrome in an Apple container that the run starts and
+removes, or through a Chrome that is already running (``--cdp-url URL``, for example
+inside the same container as the run). ``--page-model`` names
 a local MolmoWeb 2 model that clicks and types on a web page when a question is
 still open and the page shows its answer only after that. ``--depth`` picks one of three
 named budgets (``Budget.for_depth``); ``standard``, the default, is ``Budget()``.
@@ -59,7 +58,6 @@ from .browser import BrowserSession
 from .engine import research
 from .runlog import write_log
 from .sources import API_KEY_NAMES, SourceConfig
-from .store import ResearchStore
 from .types import Budget, Depth, Mode, ResearchResult, RunLog
 
 EXIT_OK = 0
@@ -75,8 +73,9 @@ _COMMANDS = ("ask", "mcp", "cache")
 
 _EPILOG = """\
 web search needs a Chrome:
-  --mode web and --mode both need --browser (the run starts one) or
-  --cdp-url URL (one that is already running).
+  --mode web and --mode both start an isolated one (a Mac with Apple silicon and
+  Apple's container tool). On another machine, start a Chrome yourself and give
+  its address with --cdp-url URL.
 
 exit status:
   0  the run finished clean
@@ -98,7 +97,7 @@ _Q = '"How much carbon do salt marshes store?"'
 _M = "anthropic:claude-haiku-4-5"
 _ASK_EXAMPLES = (
     f"andamentum-research {_Q} --mode scholarly --model {_M}",
-    f"andamentum-research {_Q} --mode both --browser --model {_M} \\\n"
+    f"andamentum-research {_Q} --mode both --model {_M} \\\n"
     "      --depth deep -o marsh",
     f"andamentum-research {_Q} --mode both --cdp-url http://127.0.0.1:9222 \\\n"
     f"      --model {_M} --page-model ollama:molmoweb2",
@@ -117,7 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Research a question over the web and scholarly sources; "
         "the report cites verified findings by id. `ask` is the default command: "
         "andamentum-research QUESTION --mode M --model M. Modes web and both "
-        "need --browser or --cdp-url URL.",
+        "search through an isolated Chrome that the run starts and removes.",
         epilog=_epilog(*_ASK_EXAMPLES),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -145,9 +144,9 @@ def _add_ask(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
         "--mode",
         required=True,
         choices=get_args(Mode),
-        help="where to search: web (needs --browser or --cdp-url), scholarly "
-        "(OpenAlex, Europe PMC, arXiv) or both (also needs --browser or "
-        "--cdp-url)",
+        help="where to search: web (through an isolated Chrome in an Apple container "
+        "that the run starts and removes; the image is built on first use), "
+        "scholarly (OpenAlex, Europe PMC, arXiv) or both",
     )
     ask.add_argument(
         "--model",
@@ -188,21 +187,6 @@ def _add_ask(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
         "beside it); without it nothing persists",
     )
     ask.add_argument(
-        "--cache",
-        default=None,
-        metavar="PATH",
-        help="a shared HTTP cache (a SQLite file; page copies go beside it) that "
-        "every source reads first and writes into, kept apart from --store",
-    )
-    ask.add_argument(
-        "--browser",
-        action="store_true",
-        help="search the web and read pages through an isolated Chrome in an "
-        "Apple container the run starts and removes (needs Apple's container tool; "
-        "the image is built on first use); --mode web and --mode both need "
-        "this or --cdp-url",
-    )
-    ask.add_argument(
         "--cdp-url",
         default=None,
         metavar="URL",
@@ -235,13 +219,6 @@ def _add_ask(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
         help="a folder of your own documents (corpus.jsonl and its index), "
         "searched together with the scholarly sources",
     )
-    ask.add_argument(
-        "--tdm-host",
-        action="append",
-        default=[],
-        metavar="HOST",
-        help="a publisher host whose full text you are licensed to mine; may be repeated",
-    )
     ask.add_argument("--quiet", action="store_true", help="no progress lines on stderr")
 
 
@@ -269,13 +246,6 @@ def _add_mcp(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
         help="the language model for reading and for the research tool",
     )
     mcp.add_argument(
-        "--browser",
-        action="store_true",
-        help="search the web (and read pages a plain fetch cannot) through an "
-        "isolated Chrome in an Apple container the server starts and removes; "
-        "the web search tool needs it",
-    )
-    mcp.add_argument(
         "--mailto",
         default=None,
         metavar="EMAIL",
@@ -287,11 +257,12 @@ def _add_mcp(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
 def _add_cache(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
     cache = sub.add_parser(
         "cache",
-        help="look at, or trim, an HTTP cache file",
-        description="Look at, or trim, an HTTP cache (the --cache file of ask).",
+        help="look at, or trim, the page cache of a store",
+        description="Look at, or trim, the cache of web answers in a research "
+        "store (the --store file of ask).",
         epilog=_epilog(
-            "andamentum-research cache info --cache cache.db",
-            "andamentum-research cache prune --cache cache.db --max-bytes 50000000",
+            "andamentum-research cache info research.db",
+            "andamentum-research cache prune research.db --max-bytes 50000000",
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -299,27 +270,23 @@ def _add_cache(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-ar
     info = jobs.add_parser(
         "info",
         help="size, rows per source, oldest and newest entry",
-        description="Show the size of an HTTP cache, its rows per source, and "
+        description="Show the size of a store's cache, its rows per source, and "
         "its oldest and newest entry.",
-        epilog="example: andamentum-research cache info --cache cache.db",
+        epilog="example: andamentum-research cache info research.db",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    info.add_argument(
-        "--cache", required=True, metavar="PATH", help="the HTTP cache file"
-    )
+    info.add_argument("store", metavar="STORE", help="the research store file")
     prune = jobs.add_parser(
         "prune",
         help="evict expired entries, then the least recently used",
-        description="Evict expired entries from an HTTP cache, then the least "
+        description="Evict expired entries from a store's cache, then the least "
         "recently used, until it is under the size cap.",
         epilog="examples:\n"
-        "  andamentum-research cache prune --cache cache.db\n"
-        "  andamentum-research cache prune --cache cache.db --max-bytes 50000000",
+        "  andamentum-research cache prune research.db\n"
+        "  andamentum-research cache prune research.db --max-bytes 50000000",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    prune.add_argument(
-        "--cache", required=True, metavar="PATH", help="the HTTP cache file"
-    )
+    prune.add_argument("store", metavar="STORE", help="the research store file")
     prune.add_argument(
         "--max-bytes",
         type=int,
@@ -337,8 +304,6 @@ def _source_config(args: argparse.Namespace) -> SourceConfig:
         mailto=args.mailto or os.environ.get("OPENALEX_EMAIL") or None,
         openalex_api_key=os.environ.get("OPENALEX_API_KEY") or None,
         semantic_scholar_api_key=os.environ.get("SEMANTIC_SCHOLAR_API_KEY") or None,
-        browser=args.browser or args.cdp_url is not None,
-        tdm_allowed_hosts=frozenset(args.tdm_host),
         scholarly=scholarly,
         local_corpus=args.local_corpus,
     )
@@ -361,23 +326,17 @@ async def _run(args: argparse.Namespace) -> ResearchResult:
     if args.cdp_url is not None:
         await _check_chrome(args.cdp_url)
         browser = BrowserSession(cdp_url=args.cdp_url)
-    cache = ResearchStore(Path(args.cache)) if args.cache else None
-    try:
-        return await research(
-            args.question,
-            mode=args.mode,
-            model=args.model,
-            page_model=args.page_model,
-            store=Path(args.store) if args.store else None,
-            budget=budget,
-            sources=_source_config(args),
-            http_cache=cache,
-            browser=browser,
-            progress=progress,
-        )
-    finally:
-        if cache is not None:
-            cache.close()
+    return await research(
+        args.question,
+        mode=args.mode,
+        model=args.model,
+        page_model=args.page_model,
+        store=Path(args.store) if args.store else None,
+        budget=budget,
+        sources=_source_config(args),
+        browser=browser,
+        progress=progress,
+    )
 
 
 class ChromeUnreachable(RuntimeError):
@@ -417,17 +376,11 @@ def _ask(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         args.question = sys.stdin.read().strip()
     if not args.question:
         parser.error("the question is empty")
-    if args.browser and args.cdp_url is not None:
-        parser.error(
-            "--browser starts a Chrome and --cdp-url uses a running one; give one"
-        )
     if args.cdp_url is not None and urllib.parse.urlsplit(args.cdp_url).scheme not in (
         "http",
         "https",
     ):
         parser.error(f"--cdp-url must be an http:// address, not {args.cdp_url!r}")
-    if args.mode in ("web", "both") and not (args.browser or args.cdp_url):
-        parser.error(f"--mode {args.mode} needs --browser or --cdp-url")
     if args.page_model is not None:
         if args.mode == "scholarly":
             parser.error("--page-model operates web pages; use --mode web or both")

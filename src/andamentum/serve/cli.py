@@ -28,7 +28,7 @@ SECRET_ENV = "ANDAMENTUM_SERVE_SECRET"
 
 _EPILOG = """\
 examples:
-  andamentum-serve --out records/ --port 8800 --browser
+  andamentum-serve --out records/ --port 8800
   andamentum-serve --out records/ --store library.db \\
       --embedding-model nomic-embed-text --reranker-model BAAI/bge-reranker-v2-m3
   andamentum-serve --out records/ --store library.db --index keyword
@@ -103,14 +103,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="the Ollama embedding model the store's index was built with",
     )
     library.add_argument("--reranker-model", help="the reranker for library search")
-    web = parser.add_argument_group(
-        "web research (needed for research with mode web or both)"
-    )
-    web.add_argument(
-        "--browser",
-        action="store_true",
-        help="search the web with an isolated Chrome in an Apple container, started per research call",
-    )
     return parser
 
 
@@ -155,7 +147,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             index=args.index,
             embedding_model=args.embedding_model,
             reranker_model=args.reranker_model,
-            browser=args.browser,
         )
     except ServeError as exc:
         print(f"error: {exc}", file=sys.stderr)
