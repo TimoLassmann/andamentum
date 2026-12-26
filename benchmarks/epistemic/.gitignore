@@ -1,3 +1,0 @@
-# Eval results are ephemeral — tracked locally, not committed
-results/
-!results/.gitkeep

@@ -96,7 +96,7 @@ hits = await store.search("salt records", limit=10)
 
 It finds passages by their words only: a passage with more of the query's words usually ranks higher, and one that says the same thing in other words is not found. The plain BM25 arm scored below the default search on the benchmark above. `Hit.score` is the BM25 score, higher is better; on a store of a few documents it is very small, because a word that occurs in half of the documents or more gets almost no weight. The `keyword` index sits beside a `hybrid` index in the same file, and neither rebuilds the other.
 
-A store opened with no index and no searcher (as epistemic opens it) stores and reads documents and never calls a model.
+A store opened with no index and no searcher stores and reads documents and never calls a model.
 
 ## Indexing
 

@@ -4,12 +4,7 @@ canonicalisation, roll-up, and panel aggregation.
 No I/O, no pydantic-ai, no dependency on any other andamentum sub-module —
 this file is deliberately a leaf even within ``llm_judge``, so its
 correctness can be verified with fast, deterministic unit tests (see
-``tests/test_signals.py``). It mirrors
-``andamentum.epistemic.judgment_signal`` (verbalized-distribution ->
-argmax/confidence/entropy) and ``andamentum.epistemic.operations.integration``
-(K-agreement: min-on-agreement, conservative aggregation) — the same
-statistical shape, applied to a judge's verdict instead of an epistemic
-claim's belief distribution.
+``tests/test_signals.py``).
 
 DOUBT CAVEAT: every doubt/entropy value produced here is a SUSPICION-RAISER
 ONLY. High doubt is a reason to escalate; low doubt never proves a verdict
@@ -370,7 +365,7 @@ def panel_majority(
 def panel_confidence(masses_on_verdict: list[float]) -> float:
     """Panel confidence = MIN across judges of each judge's mass ON THE
     REPORTED VERDICT — conservative, never averaged up, on agreement OR
-    disagreement (mirrors epistemic K-agreement).
+    disagreement.
 
     The argument must be each judge's belief in the verdict the panel is
     ACTUALLY REPORTING — not each judge's confidence in its own verdict.

@@ -77,8 +77,7 @@ def _strip_p(markup: str) -> str:
 #     sidebar keys/values, …) — interpolated directly into the HTML shell.
 #
 # The second class MUST be escaped: a typeset document often carries LLM
-# output or fetched web content (whetstone reviews, the epistemic audit
-# report), so unescaped ``<script>`` or a ``" onmouseover=`` attribute
+# output or fetched web content (whetstone reviews), so unescaped ``<script>`` or a ``" onmouseover=`` attribute
 # breakout would be an injection vector in the file the user opens.
 
 

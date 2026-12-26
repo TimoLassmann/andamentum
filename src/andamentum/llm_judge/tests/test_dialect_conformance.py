@@ -14,7 +14,6 @@ MODULE_ROOT = Path(__file__).resolve().parents[1]
 
 FORBIDDEN_MODULES = {
     "pydantic_graph",
-    "andamentum.epistemic",
     "andamentum.whetstone",
     "andamentum.deep_research",
     "andamentum.document_store",

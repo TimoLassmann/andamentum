@@ -1,8 +1,7 @@
 """Tests for AgentRunner's global concurrency semaphore.
 
-Phase 2 of the epistemic efficiency plan parallelizes independent LLM
-call loops. The plan's open-decision #2 reserved a global per-runner
-``Semaphore`` to bound in-flight calls so we don't hammer Ollama (which
+Callers may run independent LLM calls in parallel. A global per-runner
+``Semaphore`` bounds in-flight calls so we don't hammer Ollama (which
 serialises inference) or hit cloud rate limits.
 
 These tests pin:

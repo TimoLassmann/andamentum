@@ -44,11 +44,9 @@ private/
 docs/plans/
 docs/results/
 docs/superpowers/
-docs/epistemic/*_PLAN.md
-docs/epistemic/FIDELITY_LEDGER.md
-docs/epistemic/system_issue_audit.md
-docs/epistemic/harness_backstops_design.md
-docs/epistemic/multiphrasing_confidence_spec.md
+docs/epistemic/
+benchmarks/epistemic/
+benchmarks/forge/
 experiments/dirichlet_confidence/FINDINGS.md
 experiments/dirichlet_confidence/MULTIMODEL_PLAN.md
 

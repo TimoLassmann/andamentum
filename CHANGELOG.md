@@ -102,14 +102,13 @@
   - **Web search starts its own Chrome; `--browser` is gone** (research and its
     MCP server, compose, word, serve; in Python `SourceConfig.browser` and the
     `browser=` argument of `draft_document` and `create_app`). The MCP server
-    starts it at the first web search. `andamentum-epistemic` keeps the flag.
+    starts it at the first web search.
   - **`andamentum-research cache info|prune STORE`** take the store file as
     their argument (it was `--cache PATH`).
   - **The isolated Chrome runs in an Apple container instead of podman.**
     It needs Apple's `container` tool (a Mac with Apple silicon); on any other
     machine start a Chrome and pass `--cdp-url`. Each Chrome has its own small
-    virtual machine and opens no network port. Podman is no longer used for it
-    (`andamentum-forge` still uses podman).
+    virtual machine and opens no network port. Podman is no longer used.
   - **A web search page that does not match its query is refused** and named in
     the run's notes, instead of being read as results: Bing answers an automated
     browser with unrelated pages. A page that Chrome could not load is reported
@@ -150,6 +149,10 @@
 
 ### Removed
 
+  - **`andamentum.epistemic` and `andamentum.forge`**, with their commands,
+    benchmarks, examples and docs. `andamentum-research` answers questions from
+    evidence; `andamentum.agentic_dialect` (the house style and its checks)
+    stays. scikit-learn is no longer a direct dependency.
   - **`andamentum-research --cache` and `--tdm-host`.** Both stay in Python
     (`research(http_cache=)`, `SourceConfig(tdm_allowed_hosts=)`).
   - **SearxNG.** `--searxng-url` (research, its MCP server, compose, word,

@@ -436,7 +436,7 @@ td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
     <div class="callout tone-info">
       <p class="eyebrow">Not to be confused with</p>
-      <p>This is a general-purpose judge, distinct from <code>epistemic.judgment_signal</code> (evidence-vs-claim verdicts) and <code>whetstone</code>'s per-criterion review head. Those overlap conceptually but are separate pipelines with their own concerns; <code>llm_judge</code> does not touch or depend on either.</p>
+      <p>This is a general-purpose judge, distinct from <code>whetstone</code>'s per-criterion review head. That overlaps conceptually but is a separate pipeline with its own concerns; <code>llm_judge</code> does not touch or depend on it.</p>
     </div>
   </section>
 
@@ -515,7 +515,7 @@ result = <span class="tok-kw">await</span> <span class="tok-fn">judge_compare</s
         </tbody>
       </table>
     </div>
-    <p>A bare <code>str</code> is always the fast path; <em>any</em> <code>Sequence[str]</code> — even a one-element list — is always the panel path. A panel may be heterogeneous models <strong>or the same model repeated</strong> (mirroring the epistemic system's K-agreement idea); the panel mechanics don't care which.</p>
+    <p>A bare <code>str</code> is always the fast path; <em>any</em> <code>Sequence[str]</code> — even a one-element list — is always the panel path. A panel may be heterogeneous models <strong>or the same model repeated</strong>; the panel mechanics don't care which.</p>
 
     <div class="callout tone-info">
       <p class="eyebrow">Why the panel temperature is not zero</p>
@@ -617,7 +617,7 @@ result = <span class="tok-kw">await</span> <span class="tok-fn">judge_compare</s
   <section>
     <h2><span class="n">6</span>Panel consensus is an agreement gate</h2>
     <p>The single most important finding from both experiments: <strong>pooling judges does not boost accuracy over the best single judge.</strong> A panel's only validated value is as an <strong>agreement gate</strong> — a filter that tells you when to trust a verdict more and when to route it for a second look. So this module never fabricates a &ldquo;smarter&rdquo; averaged answer.</p>
-    <p>The panel runs <strong>strictly sequentially</strong> — one judge at a time, a plain <code>for</code>/<code>await</code> loop, never <code>asyncio.gather</code> — because Ollama serialises inference per process anyway, and the andamentum-wide rule is to never run two local-model calls concurrently. Aggregation mirrors <code>epistemic.operations.integration</code> K-agreement:</p>
+    <p>The panel runs <strong>strictly sequentially</strong> — one judge at a time, a plain <code>for</code>/<code>await</code> loop, never <code>asyncio.gather</code> — because Ollama serialises inference per process anyway, and the andamentum-wide rule is to never run two local-model calls concurrently. Aggregation is conservative:</p>
     <div class="table-scroll">
       <table>
         <thead><tr><th>Panel signal</th><th>Rule</th><th>Why</th></tr></thead>
@@ -779,7 +779,7 @@ andamentum-llm-judge compare <span class="tok-str">"answer one"</span> <span cla
         </tbody>
       </table>
     </div>
-    <p><code>llm_judge</code> is a leaf module: it depends only on <code>core</code> (for <code>resolve_model</code>), pydantic / pydantic-ai, and stdlib — nothing from <code>epistemic</code>, <code>whetstone</code>, <code>deep_research</code>, or any other sub-module. It imports <code>pydantic_graph</code> nowhere, contains no <code>dict[str, Any]</code>, and passes <code>andamentum-agentic-dialect check src/andamentum/llm_judge</code>.</p>
+    <p><code>llm_judge</code> is a leaf module: it depends only on <code>core</code> (for <code>resolve_model</code>), pydantic / pydantic-ai, and stdlib — nothing from <code>whetstone</code>, <code>deep_research</code>, or any other sub-module. It imports <code>pydantic_graph</code> nowhere, contains no <code>dict[str, Any]</code>, and passes <code>andamentum-agentic-dialect check src/andamentum/llm_judge</code>.</p>
   </section>
 
   <footer class="footer">

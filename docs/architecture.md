@@ -121,7 +121,7 @@ machine-checkable via grep and are enforced by code review.
   `references` (enrichers) and `harvest` (ingest only). Other modules may
   depend on it.
 - **`deep_research`** depends on `core`, `references`, `harvest`. MUST NOT
-  depend on `epistemic`, `document_store`, `compose` or `whetstone`.
+  depend on `document_store`, `compose` or `whetstone`.
 - **`typeset`** is a leaf. Used by `whetstone`, `compose.bundle`,
   `deep_research` for HTML/PDF output.
 - **`whetstone`** depends on `core`, `typeset`, `chunker`, `harvest`,
@@ -139,7 +139,7 @@ machine-checkable via grep and are enforced by code review.
 - **`compose`** depends on `core`, `compose.bundle`, `whetstone` (public API
   only), `proofread`, `llm_judge`, `harvest` and `figures`;
   `deep_research` only behind `--research`. Nothing depends on
-  `compose` except `figures.bundle_glue` (the model-free `compose.bundle` only). MUST NOT depend on `epistemic` or `document_store`.
+  `compose` except `figures.bundle_glue` (the model-free `compose.bundle` only). MUST NOT depend on `document_store`.
 - **`figures`** depends on `matplotlib`, `numpy`, `pydantic`. The
   optional `figures.bundle_glue` is the ONLY place in `figures` that
   imports `compose.bundle`; the rest of `figures` MUST NOT touch it.

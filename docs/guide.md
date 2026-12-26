@@ -19,7 +19,6 @@ andamentum list
 | split markdown into pieces for a search index | [`andamentum-chunker`](#chunker-split-markdown) |
 | keep a collection of documents and search it | [`andamentum-docstore`](#docstore-store-and-search-documents) |
 | research a question on the web and in the literature | [`andamentum-research`](#research-research-a-question) |
-| check a claim or answer a question by weighing evidence | [`andamentum-epistemic`](#epistemic-weigh-evidence-for-a-claim) |
 | check the citations and reference list of my draft | [`andamentum-references`](#references-check-citations) |
 | get a review of my own draft, with tracked changes | [`andamentum-whetstone`](#whetstone-review-your-own-draft) |
 | revise my draft until a condition holds | [`andamentum-whetstone revise`](#revise-until-a-condition-holds) |
@@ -33,7 +32,7 @@ andamentum list
 | check a chart image for layout problems | [`andamentum-vision-critique`](#vision-critique-check-a-chart-image) |
 | turn markdown into a styled HTML page or PDF | [`andamentum-typeset`](#typeset-markdown-to-html-or-pdf) |
 | let another program on this machine search my library, review a note or run research | [`andamentum-serve`](#serve-a-local-http-server) |
-| build or check an agentic system in the house style | [`andamentum-agentic-dialect`](#agentic-dialect-the-house-style) and [`andamentum-forge`](#forge-a-small-package-from-a-brief) |
+| build or check an agentic system in the house style | [`andamentum-agentic-dialect`](#agentic-dialect-the-house-style) |
 
 `andamentum <tool> ...` is the same as `andamentum-<tool> ...`.
 
@@ -124,21 +123,6 @@ andamentum-research "How much carbon do salt marshes store?" --mode both --cdp-u
 Some pages show their answer only after a click, a form or a filter. `--page-model` names a local MolmoWeb 2 model (Ollama, about 16 GB of memory) that operates such a page when a question is still open. The report still cites only text that a page showed.
 
 Without `-o` the report goes to stdout. With `-o DIR` the folder gets the report and a log. `--store PATH` keeps what the run found for later runs. Design: [deep_research/overview.md](./deep_research/overview.md). Python: `andamentum.deep_research.research(question, mode=..., model=...)`.
-
-### epistemic: weigh evidence for a claim
-
-`ask` answers a question and `verify` checks one claim. Both collect evidence for and against, and keep the database and report in `-o DIR`. Web evidence needs `--browser`.
-
-```bash
-andamentum-epistemic verify "Restored salt marshes store more carbon than bare mudflats." \
-    --model anthropic:claude-haiku-4-5 --embedding-model embeddinggemma-2:latest \
-    --browser --json
-andamentum-epistemic ask "Does salt marsh restoration increase carbon storage?" \
-    --model anthropic:claude-haiku-4-5 --embedding-model embeddinggemma-2:latest --browser -o marsh
-andamentum-epistemic inspect marsh
-```
-
-Details: [epistemic/overview.md](./epistemic/overview.md).
 
 ## Your own drafts
 
@@ -313,19 +297,6 @@ andamentum-agentic-dialect check src/mypipeline
 andamentum-agentic-dialect role worker
 andamentum-agentic-dialect law L7
 ```
-
-### forge: a small package from a brief
-
-Turns a plain-language brief into a small, runnable function package in the house style and tests it in a sandbox (podman by default). It refuses apps, agents and services.
-
-```bash
-andamentum-forge build "Count the words in a text and return the ten most common." \
-    --model anthropic:claude-haiku-4-5 -o wordcount
-andamentum-forge design "Count the words in a text and return the ten most common." \
-    --model anthropic:claude-haiku-4-5 --json
-```
-
-Design: [forge-architecture.html](./forge-architecture.html).
 
 ## Serving other programs
 

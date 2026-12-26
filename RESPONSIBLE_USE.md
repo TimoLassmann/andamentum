@@ -18,7 +18,6 @@ the guidelines below is your responsibility.
 - Building **personal** knowledge bases of materials you have rights to
   access.
 - Searching and synthesising literature you have permission to read.
-- Reproducible epistemic analysis where each step's provenance matters.
 
 ## Out-of-scope uses
 
@@ -45,9 +44,8 @@ with the code — possibility is not endorsement.
   too. The prohibition is your responsibility regardless of what
   the gate detects.
 - **Clinical decision support, diagnostic, or therapeutic
-  recommendation.** `andamentum-epistemic` is research-stage software;
-  its verdicts reflect what a single LLM-driven pipeline concluded
-  from the evidence it retrieved within its cycle budget. They are
+  recommendation.** A research report reflects what a language model
+  concluded from the pages it read within its budget. Its answers are
   not statements of clinical truth.
 - **Content used as primary evidence in regulatory or legal
   submissions.** Same reasoning.
@@ -71,10 +69,10 @@ and institution. These tools send your text to a model:
 
 - **They write or rewrite text:** `compose`, `word` (`draft`,
   `respond`, `bind-numbers`), and `whetstone` (the editor, `revise`).
-- **They judge or extract:** `epistemic`, `deep_research`,
+- **They judge or extract:** `deep_research`,
   `references` (only with `--model` or `--decision-model`),
   `llm_judge`, `vision_critique`, `harvest --mode accurate`,
-  `document_store`'s `extract` and `classify` enrichers, and `forge`.
+  `document_store`'s `extract` and `classify` enrichers.
 - **The same review and research, called by another program through
   `andamentum-serve`** (see "Serving other programs" below).
 
@@ -182,8 +180,8 @@ policy restricts.
   draft's text), and `--offline` also refuses a web address as the
   input.
 - Tiered cloud-call gates (interactive prompt for `andamentum-whetstone`;
-  TTY-aware one-time stderr warning for `andamentum-research` and
-  `andamentum-epistemic`; silent for the pipeline CLIs) are planned
+  TTY-aware one-time stderr warning for `andamentum-research`;
+  silent for the pipeline CLIs) are planned
   for a future release.
 
 ## Audit log (opt-in, partial)

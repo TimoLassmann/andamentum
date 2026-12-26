@@ -152,7 +152,7 @@ def llm_concurrency(model: Any) -> int:
     """Maximum in-flight LLM calls for ``model``: 1 if local, else 8.
 
     The one place the rule lives. ``AgentRunner`` sizes its semaphore with it,
-    and code that fans out over LLM calls itself (``deep_research``, ``forge``)
+    and code that fans out over LLM calls itself (``deep_research``)
     bounds its fan-out with it via :func:`gather_llm`.
     """
     return (

@@ -3,8 +3,8 @@
 Covers the canonical contract (markdown stripping + smart-quote stripping +
 case folding + whitespace collapsing) plus each individual toggle, the
 fuzzy backends, and the within-window scoping. The remaining matchers
-across the codebase (whetstone/pipeline/locate.py, chunker/validation.py,
-epistemic/passage_extraction.py) all call this module — so its behaviour
+across the codebase (whetstone/pipeline/locate.py, chunker/validation.py)
+all call this module — so its behaviour
 is the ground truth.
 """
 
@@ -228,8 +228,8 @@ def test_find_span_fuzzy_respects_threshold() -> None:
     assert m is None
 
 
-def test_find_span_fuzzy_low_threshold_epistemic_style() -> None:
-    """The epistemic passage-extractor uses a 0.30 threshold for loose
+def test_find_span_fuzzy_low_threshold() -> None:
+    """A caller may use a 0.30 threshold for loose
     pointer-to-chunk attribution. The shared default 0.85 must not silently
     elevate this; the caller passes the threshold explicitly."""
     m = find_span(

@@ -225,7 +225,7 @@ def test_urls_collected_across_inputs() -> None:
 
 
 def test_has_any_ignores_new_fields() -> None:
-    """``has_any`` keeps epistemic's meaning: DOI / PMID / arXiv only."""
+    """``has_any`` is over DOI / PMID / arXiv only."""
     ids = extract_identifiers("PMC123 ISBN 978-0-306-40615-7 https://a.example/")
     assert ids.pmcid and ids.isbn and ids.urls
     assert ids.has_any is False
