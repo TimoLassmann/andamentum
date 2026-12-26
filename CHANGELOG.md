@@ -4,6 +4,13 @@
 
 ### Added
 
+  - **`--page-model`** on `andamentum-research` (Python:
+    `research(page_model=)`): a local MolmoWeb 2 model operates a web page
+    (clicks, a form, a filter) when a question is still open and a page read
+    so far shows its answer only after that. The notes and the quote check
+    then read the page it ends on; the model's own answer is not used. Every
+    address it reaches passes the same checks as a fetched page. Without the
+    flag nothing changes.
   - **`--thinking none|low|medium|high`** on `andamentum-whetstone review`,
     `andamentum-whetstone revise` and `andamentum-paper` (Python:
     `thinking=` on `review_document`, `revise_document`, `write_paper` and

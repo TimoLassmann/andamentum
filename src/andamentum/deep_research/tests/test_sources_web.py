@@ -387,6 +387,16 @@ async def test_a_browser_transport_failure_keeps_the_plain_error(
     assert caught.value.status == 403 and caught.value.kind == "http"
 
 
+async def test_a_page_with_no_text_in_the_browser_either_has_its_own_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    kit = SourceKit(page_handler(200, body=b"Menu"))
+    browser = FakeBrowser(text="Menu")
+    with pytest.raises(SourceError) as caught:
+        await chrome_web(kit, browser, monkeypatch).fetch_text(apollo_page())
+    assert caught.value.kind == "no_text" and browser.urls == [PAGE]
+
+
 async def test_a_pdf_never_goes_to_the_browser(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

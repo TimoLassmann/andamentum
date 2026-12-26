@@ -213,6 +213,9 @@ class PageReading(BaseModel):
     excluded: str = ""
     status: int | None = None
     error: str = ""
+    # Why the page must be operated (a form, a filter, a tab) before it shows
+    # more; "" when not. Set only in a run that has a page model.
+    needs_clicks: str = ""
     notes: list[str] = Field(default_factory=list)
     failed_notes: list[str] = Field(default_factory=list)
     degraded: list[str] = Field(default_factory=list)
@@ -360,6 +363,8 @@ class RunStats(BaseModel):
     # findings whose quote could not be found in the page.
     pages_read: int = Field(default=0, ge=0)
     pages_unreadable: int = Field(default=0, ge=0)
+    # Pages the page model clicked and typed on.
+    pages_operated: int = Field(default=0, ge=0)
     quotes_unverified: int = Field(default=0, ge=0)
 
 

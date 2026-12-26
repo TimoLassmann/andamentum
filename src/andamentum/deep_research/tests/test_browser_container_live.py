@@ -13,6 +13,7 @@ leaves no file.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 import subprocess
@@ -20,11 +21,13 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import httpx
 import pytest
 
 from ..browser import LABEL_KEY, LABEL_VALUE, browser_session, isolated_page
 from ..sources import SourceClient, WebSource
 from ..sources.browser_fetch import browser_page_text
+from ..sources.page_agent import PageModel, operate
 from ..store import ResearchStore
 
 pytestmark = pytest.mark.browser_container
@@ -240,3 +243,45 @@ async def test_a_download_leaves_no_file_and_the_control_proves_it_could() -> No
         assert any(
             f.endswith("dl-blob.bin") for f in downloaded_files(session.container)
         )
+
+
+TIDE_FORM = """data:text/html,<title>Tide finder</title>
+<body style="margin:0"><input id=h style="position:absolute;left:0;top:0;width:600px;height:80px">
+<button onclick="alert('wait');document.getElementById('out').innerText=
+'Tide at '+document.getElementById('h').value+': 4.2 m'"
+style="position:absolute;left:0;top:200px;width:600px;height:80px">Find</button>
+<p id=out style="position:absolute;top:400px">Choose a harbour.</p>"""
+
+
+async def test_a_form_is_filled_in_and_the_page_it_shows_is_read() -> None:
+    """The actions reach the real Chrome, and an open dialog does not stop them.
+    The model is a script."""
+    actions: list[dict[str, object]] = [
+        {"action": "left_click", "coordinate": [200, 50]},
+        {"action": "type", "text": "Southport"},
+        {"action": "key", "keys": ["ctrl", "a"]},
+        {"action": "type", "text": "Northport"},
+        {"action": "left_click", "coordinate": [200, 330]},
+        {"action": "terminate", "answer": ""},
+    ]
+    said = iter(actions)
+
+    def answer(_request: httpx.Request) -> httpx.Response:
+        call = {"function": {"arguments": next(said)}}
+        return httpx.Response(200, json={"message": {"tool_calls": [call]}})
+
+    async def allowed(_url: str) -> None:
+        return None
+
+    async with browser_session() as session:
+        ended = await operate(
+            session.cdp_url,
+            TIDE_FORM.replace("\n", " "),
+            goal="How high is the tide at Northport?",
+            model=PageModel("ollama:script", transport=httpx.MockTransport(answer)),
+            allowed=allowed,
+            slot=lambda: asyncio.Semaphore(1),
+            stop=lambda: False,
+        )
+    assert ended.page.text.strip().endswith("Tide at Northport: 4.2 m")
+    assert ended.stop == "done" and len(ended.steps) == len(actions)

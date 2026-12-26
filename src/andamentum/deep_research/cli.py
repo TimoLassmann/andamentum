@@ -3,7 +3,7 @@
     andamentum-research [ask] "QUESTION" --mode {web,scholarly,both} --model M
         [-o DIR] [--json] [--store PATH] [--cache PATH]
         [--depth {quick,standard,deep}]
-        [--browser | --cdp-url URL]
+        [--browser | --cdp-url URL] [--page-model M]
         [--mailto EMAIL] [--local-corpus PATH] [--tdm-host HOST ...] [--quiet]
     andamentum-research mcp [--store PATH] [--model M] [--browser]
         [--mailto EMAIL]
@@ -14,7 +14,9 @@
 is taken to be the question. ``--mode web`` and ``--mode both`` need a
 Chrome: ``--browser`` (an isolated Chrome in an Apple
 container the run starts) or ``--cdp-url URL`` (a Chrome that is already
-running, for example inside the same container as the run). ``--depth`` picks one of three
+running, for example inside the same container as the run). ``--page-model`` names
+a local MolmoWeb 2 model that clicks and types on a web page when a question is
+still open and the page shows its answer only after that. ``--depth`` picks one of three
 named budgets (``Budget.for_depth``); ``standard``, the default, is ``Budget()``.
 The scholarly sources are OpenAlex, Europe PMC and arXiv; ``--local-corpus PATH``
 adds your own documents to them. Every other setting is a keyword argument of
@@ -99,7 +101,7 @@ _ASK_EXAMPLES = (
     f"andamentum-research {_Q} --mode both --browser --model {_M} \\\n"
     "      --depth deep -o marsh",
     f"andamentum-research {_Q} --mode both --cdp-url http://127.0.0.1:9222 \\\n"
-    f"      --model {_M}",
+    f"      --model {_M} --page-model ollama:molmoweb2",
 )
 
 
@@ -208,6 +210,15 @@ def _add_ask(sub: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
         "running, at this DevTools address (e.g. http://127.0.0.1:9222), "
         "instead of starting the isolated Chrome; you start and stop that Chrome, "
         "and it has whatever network reach its machine has",
+    )
+    ask.add_argument(
+        "--page-model",
+        default=None,
+        metavar="M",
+        help="a local MolmoWeb 2 model (e.g. ollama:molmoweb2) that clicks and types "
+        "on a web page when a question is still open and the page shows its answer "
+        "only after a click, a form or a filter; needs --mode web or both. It "
+        "needs about 16 GB of memory",
     )
     ask.add_argument(
         "--mailto",
@@ -356,6 +367,7 @@ async def _run(args: argparse.Namespace) -> ResearchResult:
             args.question,
             mode=args.mode,
             model=args.model,
+            page_model=args.page_model,
             store=Path(args.store) if args.store else None,
             budget=budget,
             sources=_source_config(args),
@@ -416,6 +428,13 @@ def _ask(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         parser.error(f"--cdp-url must be an http:// address, not {args.cdp_url!r}")
     if args.mode in ("web", "both") and not (args.browser or args.cdp_url):
         parser.error(f"--mode {args.mode} needs --browser or --cdp-url")
+    if args.page_model is not None:
+        if args.mode == "scholarly":
+            parser.error("--page-model operates web pages; use --mode web or both")
+        if not args.page_model.startswith("ollama:"):
+            parser.error(
+                f"--page-model must be an Ollama model (ollama:NAME), not {args.page_model!r}"
+            )
     if args.local_corpus is not None and args.mode == "web":
         parser.error(
             "--local-corpus is searched with the scholarly sources; use --mode scholarly or both"

@@ -111,6 +111,30 @@ def test_cdp_url_passes_the_running_chrome_to_research(
     assert call["browser"].container is None
 
 
+def test_page_model_is_passed_to_research_and_none_is_the_default(
+    calls: list[dict[str, Any]],
+) -> None:
+    base = ["q", "--mode", "web", "--browser", "--model", "m", "--quiet"]
+    assert cli.main(base) == 0
+    assert cli.main([*base, "--page-model", "ollama:molmoweb2"]) == 0
+    assert [c["page_model"] for c in calls] == [None, "ollama:molmoweb2"]
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--mode", "scholarly", "--page-model", "ollama:molmoweb2"],
+        ["--mode", "web", "--browser", "--page-model", "openai:some-model"],
+    ],
+)
+def test_page_model_usage_errors_exit_2(
+    calls: list[dict[str, Any]], flags: list[str]
+) -> None:
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["q", "--model", "m", *flags])
+    assert stop.value.code == 2 and calls == []
+
+
 def test_without_cdp_url_research_starts_its_own_chrome(
     calls: list[dict[str, Any]],
 ) -> None:
@@ -311,7 +335,7 @@ def test_ask_offers_exactly_these_flags() -> None:
     flags = {f for a in _ask_parser()._actions for f in a.option_strings}
     assert flags == {
         "-h", "--help", "--mode", "--model", "-o", "--out", "--json", "--depth",
-        "--store", "--cache", "--browser", "--cdp-url", "--mailto",
+        "--store", "--cache", "--browser", "--cdp-url", "--page-model", "--mailto",
         "--local-corpus", "--tdm-host", "--quiet",
     }  # fmt: skip
 

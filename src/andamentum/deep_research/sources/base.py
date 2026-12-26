@@ -70,6 +70,7 @@ ErrorKind = Literal[
     "rate_limited",  # 429, or a budget the server says is spent
     "refused",  # our own gate refused the fetch: SSRF, robots.txt, paywall list
     "parse",  # an answer that is not the shape the API documents
+    "no_text",  # the page opened in the Chrome and showed almost no text
     "config",  # the source cannot run as configured
     "offline",  # an offline run: the answer is not in the store's cache
 ]

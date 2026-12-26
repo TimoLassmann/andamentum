@@ -42,7 +42,7 @@ andamentum list
 - **Input** is the first argument: a file, a web address, a text or a question. Where the input is text, `-` reads it from stdin.
 - **Output.** A tool with one result prints it, and `-o FILE` writes it to a file instead. A tool that makes several files writes all of them into the folder you name with `-o DIR`. No tool writes anywhere else, not into the current folder and not into your home folder.
 - **`--json`** prints the result as JSON, for scripts and agents.
-- **Models.** A tool that calls a language model needs `--model MODEL`. There is no default model and no environment variable for it. Any [pydantic-ai](https://ai.pydantic.dev/models/) model id works, for example `anthropic:claude-haiku-4-5` or a local Ollama model such as `ollama:inkling-2-mini`. A second model has a name that says its job: `--embedding-model`, `--reranker-model`, `--decision-model`, `--figure-model`.
+- **Models.** A tool that calls a language model needs `--model MODEL`. There is no default model and no environment variable for it. Any [pydantic-ai](https://ai.pydantic.dev/models/) model id works, for example `anthropic:claude-haiku-4-5` or a local Ollama model such as `ollama:inkling-2-mini`. A second model has a name that says its job: `--embedding-model`, `--reranker-model`, `--decision-model`, `--figure-model`, `--page-model`.
 - **API keys** come from the environment, as each provider documents (for example `ANTHROPIC_API_KEY`). They are never flags.
 - **`--offline`** means the same in every tool that has it: make no network call besides the model.
 - **Presets, not knobs.** The command line gives a few named presets (`--depth quick|standard|deep`, `--reviewer methods`, `--genre memo`, `--journal nature`). Every finer setting is a keyword argument of the tool's Python function.
@@ -118,8 +118,10 @@ andamentum-research "How much carbon do salt marshes store?" --mode scholarly --
 andamentum-research "How much carbon do salt marshes store?" --mode both --browser --model anthropic:claude-haiku-4-5 \
     --depth deep -o marsh
 andamentum-research "How much carbon do salt marshes store?" --mode both --cdp-url http://127.0.0.1:9222 \
-    --model anthropic:claude-haiku-4-5
+    --model anthropic:claude-haiku-4-5 --page-model ollama:molmoweb2
 ```
+
+Some pages show their answer only after a click, a form or a filter. `--page-model` names a local MolmoWeb 2 model (Ollama, about 16 GB of memory) that operates such a page when a question is still open. The report still cites only text that a page showed.
 
 Without `-o` the report goes to stdout. With `-o DIR` the folder gets the report and a log. `--store PATH` keeps what the run found for later runs. Design: [deep_research/overview.md](./deep_research/overview.md). Python: `andamentum.deep_research.research(question, mode=..., model=...)`.
 

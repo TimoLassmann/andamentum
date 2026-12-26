@@ -15,11 +15,14 @@ must raise and be cached, so every call goes through the shared client.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from contextlib import AbstractAsyncContextManager
 from urllib.parse import urlparse
 
 from pydantic import JsonValue
 
+from andamentum.core import url_safety
+from andamentum.core.fetch_gate import FetchGateError, check_fetch_allowed
 from andamentum.deep_research.browser import BrowserSession
 from andamentum.deep_research.browser_search import SearchEnginesBlocked, browser_query
 from andamentum.references import Work
@@ -27,7 +30,7 @@ from andamentum.references.works import canonical_url
 
 from ..store import ResearchStore
 from ..types import Candidate
-from . import browser_fetch
+from . import browser_fetch, page_agent
 from ._util import as_mapping, squash, year_of_date
 from .base import (
     DEFAULT_RESULTS_PER_QUERY,
@@ -154,7 +157,60 @@ class WebSource:
                     self._bot_checked.add(host)
                 if browser.kind == "refused" or browser.status == 403:
                     raise browser from plain
+                if browser.kind == "parse":
+                    raise SourceError(
+                        NAME,
+                        f"{plain.reason}; in the browser: {browser.reason}",
+                        kind="no_text",
+                        status=plain.status,
+                        url=work.url,
+                    ) from browser
                 raise plain from browser
+
+    async def operate_page(
+        self,
+        url: str,
+        *,
+        goal: str,
+        model: page_agent.PageModel,
+        slot: Callable[[], AbstractAsyncContextManager[object]],
+        stop: Callable[[], bool],
+    ) -> page_agent.OperatedPage:
+        """Let *model* click and type on the page at *url* until it shows what
+        *goal* asks (``page_agent.operate``). Every address it reaches must pass
+        the SSRF check, robots.txt and the paywalled-publisher list, as for a plain
+        fetch, and a bot check is an error. The text is not cached: what the page
+        shows after the clicks is not the text of its address."""
+
+        async def allowed(address: str) -> None:
+            safe, why = await asyncio.to_thread(url_safety.is_safe_url, address)
+            if not safe:
+                raise SourceError(
+                    NAME, f"{address}: {why}", kind="refused", url=address
+                )
+            try:
+                await check_fetch_allowed(
+                    address,
+                    user_agent=self._client.user_agent,
+                    tdm_allowed_hosts=self._tdm,
+                    client=self._client.http,
+                )
+            except FetchGateError as exc:
+                raise SourceError(NAME, str(exc), kind="refused", url=address) from exc
+
+        async with self._tabs:
+            shown = await page_agent.operate(
+                self._browser,
+                url,
+                goal=goal,
+                model=model,
+                allowed=allowed,
+                slot=slot,
+                stop=stop,
+            )
+        await browser_fetch.require_usable(shown.page, url=url)
+        self._client.fetched_bytes += len(shown.page.text.encode("utf-8"))
+        return shown
 
     async def _fetch_in_browser(self, cdp_url: str, url: str) -> FetchedText:
         async with self._tabs:

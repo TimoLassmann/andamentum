@@ -24,7 +24,7 @@ In Python, `andamentum.TOOLS` holds the same list: for each tool its name, summa
 3. **Machine-readable output.** `--json` prints the result as JSON. A tool whose only output is JSON (or a document such as a PDF) does not need the flag.
 4. **Models.**
    - A tool that calls a language model needs `--model MODEL` on the command line. There is no environment variable and no default.
-   - A second model has a name that says its job: `--embedding-model`, `--reranker-model`, `--decision-model`, `--figure-model`. None has a default.
+   - A second model has a name that says its job: `--embedding-model`, `--reranker-model`, `--decision-model`, `--figure-model`, `--page-model`. None has a default.
 5. **Exit codes**, the same in every tool:
 
    | Code | Meaning |

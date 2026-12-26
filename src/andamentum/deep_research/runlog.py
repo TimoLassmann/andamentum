@@ -19,6 +19,7 @@ import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, JsonValue
 
@@ -26,6 +27,9 @@ from andamentum.references import Work
 
 from .origin import registrable_domain
 from .types import Candidate, LogEvent, LogStep, RunLog, SubQuestion, VerifyFlag
+
+if TYPE_CHECKING:
+    from .sources.page_agent import OperatedPage
 
 # Characters of a model's output kept in an ``llm_call`` event.
 OUTPUT_CHARS = 500
@@ -329,6 +333,38 @@ def reflected(
         confidence=confidence,
         gaps=list(gaps),
         next_queries=list(next_queries),
+    )
+
+
+def page_operated(
+    logger: RunLogger,
+    *,
+    subquestion: str,
+    round_number: int,
+    url: str,
+    reason: str,
+    ended: OperatedPage | None,
+    error: str = "",
+) -> None:
+    """One visit of the page model; *ended* is ``None`` when it failed."""
+    logger.event(
+        "page_operated",
+        f"{subquestion} round {round_number}: "
+        + (
+            f"operated {url} in {len(ended.steps)} steps ({ended.stop})"
+            if ended is not None
+            else f"could not operate {url}: {error}"
+        ),
+        step="Read",
+        subquestion=subquestion,
+        round=round_number,
+        url=url,
+        reason=reason,
+        final_url=ended.page.href if ended is not None else "",
+        stop=ended.stop if ended is not None else "failed",
+        steps=list(ended.steps) if ended is not None else [],
+        model_answer=ended.answer if ended is not None else "",
+        error=error,
     )
 
 
