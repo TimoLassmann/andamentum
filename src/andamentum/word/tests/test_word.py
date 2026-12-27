@@ -15,6 +15,7 @@ from andamentum.compose.harness.tests._bindings_helpers import (
     make_results,
 )
 from andamentum.compose.harness.tests.test_bindings_bind import PICKS, StubModel
+from andamentum.compose.harness.tests.test_literature import SALT, Crossref
 from andamentum.word import cli
 
 WRITERS = ("check", "respond", "refresh", "bind-numbers", "draft", "insert-citation")
@@ -352,3 +353,39 @@ def test_draft_offline_refuses_a_web_source(tmp_path, monkeypatch, capsys):
         "--offline rules out fetching https://example.org/saltlog.html"
         in capsys.readouterr().err
     )
+
+
+@pytest.fixture
+def mock_crossref(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``find_citation`` as it runs for a user, with the fake Crossref answering."""
+    from andamentum.compose.harness.literature import verbs
+
+    opened = verbs.open_literature
+
+    def offline(**kwargs):
+        return opened(**{**kwargs, "transport": Crossref().transport()})
+
+    monkeypatch.setattr(verbs, "open_literature", offline)
+
+
+async def test_find_citation_returns_a_crossref_work_which_has_no_uri(mock_crossref):
+    from andamentum import word
+
+    found = await word.find_citation(SALT["title"])
+    work = next(w for w in found.verified if w.csl["DOI"] == SALT["DOI"])
+    assert (work.source, work.uri) == ("crossref", None)
+
+
+@pytest.mark.parametrize("source", ["crossref", "library"])
+def test_find_citation_prints_the_doi_of_a_work_without_a_uri(
+    tmp_path, capsys, mock_crossref, source
+):
+    argv = ["find-citation", SALT["title"]]
+    if source == "library":
+        library = tmp_path / "refs.json"
+        library.write_text(json.dumps([SALT]), encoding="utf-8")
+        argv += ["--library", str(library)]
+    assert cli.main(argv) == 0
+    out = capsys.readouterr().out
+    assert f"verified: {SALT['title']} [{SALT['DOI']}] ({source})" in out
+    assert "None" not in out

@@ -314,11 +314,14 @@ async def draft_document(
 
 
 class FoundWork(BaseModel):
-    """A work that exists, whose details agree, and that is not retracted."""
+    """A work that exists, whose details agree, and that is not retracted.
+
+    ``uri`` is the Zotero item URI; a work from a library file or Crossref has none.
+    """
 
     csl: dict[str, object]
     source: str
-    uri: str
+    uri: str | None = None
     notices: list[dict[str, object]] = Field(default_factory=list)
 
 

@@ -514,7 +514,8 @@ async def _dispatch(args: argparse.Namespace) -> int:
             for work in found.verified:
                 csl = work.csl
                 title = csl.get("title", "")
-                print(f"verified: {title} [{work.uri}] ({work.source})")
+                where = work.uri or csl.get("DOI", "")
+                print(f"verified: {title} [{where}] ({work.source})")
             for work in found.unverified:
                 print(f"not verified: {work.title or work.doi}: {work.reason}")
             if not found.verified and not found.unverified:
