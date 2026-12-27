@@ -21,6 +21,8 @@ from ..sources.browser_fetch import BrowserPage, browser_page_text, looks_like_b
 CDP = "http://127.0.0.1:9222"
 URL = "https://docs.example.net/apollo"
 BODY = "Apollo lattices are sampled sparsely in practice. " * 12
+LONG = BODY * 5  # over BOT_CHECK_MAX_CHARS: not a short page
+BANNER = "We have updated our privacy policy. Please read the post. " * 8
 
 
 class FakeChrome:
@@ -32,16 +34,21 @@ class FakeChrome:
         text: str = BODY,
         title: str = "Apollo",
         href: str = URL,
-        lengths: list[int] | None = None,
+        frames: list[tuple[str, str]] | None = None,
         reading: object = None,
         socket_error: Exception | None = None,
         never_loads: bool = False,
         fail_on: str | None = None,
     ) -> None:
         self.never_loads = never_loads
-        self.page = {"href": href, "title": title, "text": text}
-        self.reading = json.dumps(self.page) if reading is None else reading
-        self.lengths = list(lengths or [len(text), len(text)])
+        ready = "interactive" if never_loads else "complete"
+        # What each look at the page sees, (text, readyState); the last one stays.
+        self.readings: list[object] = [
+            json.dumps({"href": href, "title": title, "text": shown, "ready": state})
+            for shown, state in frames or [(text, ready)]
+        ]
+        if reading is not None:
+            self.readings = [reading]
         self.socket_error = socket_error
         self.fail_on = fail_on
         self.methods: list[str] = []  # the tab's own commands (they carry a session)
@@ -131,11 +138,8 @@ class FakeSocket:
         if method == "Page.navigate":
             self.chrome.navigated.append(params["url"])
         if method == "Runtime.evaluate":
-            if params["expression"] == browser_fetch._LENGTH_SCRIPT:
-                lengths = self.chrome.lengths
-                value = lengths.pop(0) if len(lengths) > 1 else lengths[0]
-            else:
-                value = self.chrome.reading
+            readings = self.chrome.readings
+            value = readings.pop(0) if len(readings) > 1 else readings[0]
         result = {"result": {"value": value}} if method == "Runtime.evaluate" else {}
         self.inbox.append(json.dumps({"id": message["id"], "result": result}))
         if method == "Page.navigate" and not self.chrome.never_loads:
@@ -153,6 +157,8 @@ def install(monkeypatch: pytest.MonkeyPatch, fake: FakeChrome) -> FakeChrome:
     monkeypatch.setattr(cdp.httpx, "AsyncClient", fake.http)
     monkeypatch.setattr(websockets, "connect", fake.connect)
     monkeypatch.setattr(browser_fetch, "POLL_INTERVAL_S", 0.0)
+    monkeypatch.setattr(browser_fetch, "SHORT_QUIET_S", 0.0)
+    monkeypatch.setattr(browser_fetch, "TEXT_WAIT_S", 0.2)
     monkeypatch.setattr(
         url_safety,
         "is_safe_url",
@@ -163,28 +169,90 @@ def install(monkeypatch: pytest.MonkeyPatch, fake: FakeChrome) -> FakeChrome:
     return fake
 
 
-async def test_the_page_text_is_read_after_the_load_event_and_the_tab_is_closed(
+async def test_the_page_text_is_read_when_it_stops_growing_and_the_tab_is_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = install(monkeypatch, FakeChrome(lengths=[40, 400, len(BODY), len(BODY)]))
+    growing = [(LONG[:n], "complete") for n in (2100, 2500, len(LONG))]
+    fake = install(monkeypatch, FakeChrome(frames=growing))
     page = await browser_page_text(CDP, URL)
-    assert page == BrowserPage(href=URL, title="Apollo", text=BODY)
+    assert page == BrowserPage(href=URL, title="Apollo", text=LONG)
     assert fake.navigated == [URL]
-    # enable, navigate, then the length polled until it stopped growing, then the read
+    # enable, navigate, then looks until two agree
     assert fake.methods[:2] == ["Page.enable", "Page.navigate"]
-    assert fake.methods[2:] == ["Runtime.evaluate"] * 5
+    assert fake.methods[2:] == ["Runtime.evaluate"] * 4
     assert fake.opened == ["tab1"] and fake.closed == ["tab1"]
 
 
 async def test_the_wait_for_the_text_to_stop_growing_is_bounded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    growing = list(range(1, 10_000))
-    fake = install(monkeypatch, FakeChrome(lengths=growing))
+    growing = [("x" * n, "complete") for n in range(3000, 6000)]
+    fake = install(monkeypatch, FakeChrome(frames=growing))
+    monkeypatch.setattr(browser_fetch, "LOAD_WAIT_S", 0.0)
     monkeypatch.setattr(browser_fetch, "SETTLE_MAX_S", 0.0)
     page = await browser_page_text(CDP, URL)
-    assert page.text == BODY
-    assert fake.methods.count("Runtime.evaluate") == 2  # one length, one read
+    assert len(page.text) == 3000
+    assert fake.methods.count("Runtime.evaluate") == 1
+
+
+@pytest.mark.parametrize("first", ["", "Loading", BANNER])
+async def test_a_page_whose_scripts_write_the_text_late_is_waited_for(
+    monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    """Two equal looks at an empty page, or at its cookie banner, are not the page."""
+    frames = [(first, "interactive")] * 5 + [(LONG, "complete")]
+    install(monkeypatch, FakeChrome(frames=frames))
+    monkeypatch.setattr(browser_fetch, "LOAD_WAIT_S", 0.0)
+    assert (await browser_page_text(CDP, URL)).text == LONG
+
+
+async def test_a_loaded_page_without_text_is_waited_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install(
+        monkeypatch, FakeChrome(frames=[("", "complete")] * 5 + [(BODY, "complete")])
+    )
+    assert (await browser_page_text(CDP, URL)).text == BODY
+
+
+async def test_a_short_text_must_stay_unchanged_for_the_quiet_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install(
+        monkeypatch,
+        FakeChrome(frames=[(BANNER, "complete")] * 5 + [(LONG, "complete")]),
+    )
+    monkeypatch.setattr(browser_fetch, "SHORT_QUIET_S", 0.1)
+    assert (await browser_page_text(CDP, URL)).text == LONG
+
+
+async def test_a_page_that_stays_empty_ends_the_wait_with_no_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = install(monkeypatch, FakeChrome(text=""))
+    assert (await browser_page_text(CDP, URL)).text == ""
+    assert fake.closed == ["tab1"]
+
+
+async def test_a_bot_check_that_clears_its_own_wording_is_still_a_bot_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wording = "Please enable JS and disable any ad blocker"
+    fake = install(
+        monkeypatch, FakeChrome(frames=[(wording, "loading"), ("", "interactive")])
+    )
+    monkeypatch.setattr(browser_fetch, "LOAD_WAIT_S", 0.02)
+    with pytest.raises(SourceError) as caught:
+        await browser_page_text(CDP, URL)
+    assert caught.value.reason == "bot check" and fake.closed == ["tab1"]
+
+
+async def test_a_check_that_lets_the_browser_through_gives_the_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frames = [("Just a moment...", "loading")] * 3 + [(LONG, "complete")]
+    install(monkeypatch, FakeChrome(frames=frames))
+    assert (await browser_page_text(CDP, URL)).text == LONG
 
 
 async def test_a_short_bot_check_page_is_a_403_not_text(

@@ -4,8 +4,8 @@ The fallback of ``WebSource.fetch_text``: when the plain fetch fails (HTTP 403
 from a site that blocks scripts, a page that needs JavaScript to show its
 text), the Chrome opens the page in a new tab of a new browser context
 (``browser.cdp.isolated_page``: no cookie or storage outlives the read,
-downloads are denied), waits for the load event, waits until the visible text
-stops growing, and returns it.
+downloads are denied), looks at the visible text until the page has finished
+showing it (``_wait_for_text``), and returns it.
 
 Two guards are part of the contract:
 
@@ -20,43 +20,52 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from andamentum.core import url_safety
 
 from ..browser.cdp import CdpError, IsolatedPage, isolated_page
-from .base import SourceError
+from .base import MIN_FULL_TEXT_CHARS, SourceError
 
 SOURCE = "web"
 # The content type of a text read through the Chrome: how the reader tells it
 # from a plainly fetched one (a cache hit on replay reports the default).
 CONTENT_TYPE = "text/markdown; via=chrome-cdp"
-# The whole read of one page, tab open to text. A page that has not fired its
-# load event after LOAD_WAIT_S (a bot-check page that keeps loading, a script that
-# never ends) is read as it stands: it may already show its text, or be the
-# interstitial that is told apart below.
-PAGE_LOAD_TIMEOUT_S = 15.0
+# The whole read of one page, tab open to text; more than TEXT_WAIT_S, which ends
+# the wait with the text that shows then.
+PAGE_LOAD_TIMEOUT_S = 35.0
+# A page that is not completely loaded after LOAD_WAIT_S (a script that never ends)
+# is judged by its text all the same.
 LOAD_WAIT_S = 5.0
-# The text is read again every POLL_INTERVAL_S until its length stops growing,
-# at most SETTLE_MAX_S after the load event.
+# The page is looked at every POLL_INTERVAL_S. A long text is taken when two looks
+# agree, or when it still grows SETTLE_MAX_S after LOAD_WAIT_S.
 POLL_INTERVAL_S = 0.25
 SETTLE_MAX_S = 3.0
+# A short text (under BOT_CHECK_MAX_CHARS) can be a cookie banner before the page's
+# own scripts have run: it is taken only from a completely loaded page, unchanged for
+# SHORT_QUIET_S. One under MIN_FULL_TEXT_CHARS would be refused, so it is waited on for
+# TEXT_WAIT_S from the navigation. Measured 2026-12-27: an ORCID record shows its text
+# after 6 to 13 s (503 characters of banner before that), a SciSpace author page
+# after 22 s, or its human check after 12 s.
+SHORT_QUIET_S = 3.0
+TEXT_WAIT_S = 25.0
 # A page whose text is shorter than this and says one of BOT_CHECK_MARKERS is
 # an interstitial, not the page.
 BOT_CHECK_MAX_CHARS = 2000
 BOT_CHECK_MARKERS = (
     "just a moment",
     "verify you are human",
+    "confirm you are human",
     "attention required",
     "access denied",
     "enable javascript and cookies",
     "captcha",
+    "enable js and disable any ad blocker",
 )
 
-_LENGTH_SCRIPT = "document.body ? document.body.innerText.length : 0"
 _READ_SCRIPT = (
     "JSON.stringify({href: location.href, title: document.title, "
+    "ready: document.readyState, "
     "text: document.body ? document.body.innerText : ''})"
 )
 
@@ -110,7 +119,8 @@ async def require_usable(page: BrowserPage, *, url: str) -> None:
 
 async def read_tab(tab: IsolatedPage, url: str) -> BrowserPage:
     """What *tab* (opened from *url*) shows now."""
-    return _page_of(await tab.evaluate(_READ_SCRIPT), url)
+    page, _complete = _reading_of(await tab.evaluate(_READ_SCRIPT), url)
+    return page
 
 
 async def _read_in_new_tab(cdp_url: str, url: str) -> BrowserPage:
@@ -120,9 +130,7 @@ async def _read_in_new_tab(cdp_url: str, url: str) -> BrowserPage:
         async with isolated_page(cdp_url) as page:
             async with asyncio.timeout(PAGE_LOAD_TIMEOUT_S):
                 await page.navigate(url)
-                await page.wait_loaded(timeout=LOAD_WAIT_S)  # else read what shows
-                await _settle(page.evaluate)
-                return await read_tab(page, url)
+                return await _wait_for_text(page, url)
     except CdpError as exc:
         raise SourceError(
             SOURCE,
@@ -139,21 +147,55 @@ async def _read_in_new_tab(cdp_url: str, url: str) -> BrowserPage:
         ) from exc
 
 
-async def _settle(evaluate: Callable[[str], Awaitable[object]]) -> None:
-    """Wait until the visible text's length has stopped growing (two equal
-    readings in a row), at most ``SETTLE_MAX_S``."""
-    deadline = time.monotonic() + SETTLE_MAX_S
-    previous = -1
+async def _wait_for_text(tab: IsolatedPage, url: str) -> BrowserPage:
+    """What *tab* shows once its text is there (the limits above), at the latest
+    ``TEXT_WAIT_S`` after the call.
+
+    A bot check may show its wording for a moment and then nothing: that reading
+    is remembered, and returned when the page stays without text.
+    """
+    start = changed = time.monotonic()
+    length = -1
+    wall: BrowserPage | None = None
     while True:
-        value = await evaluate(_LENGTH_SCRIPT)
-        length = value if isinstance(value, int) else 0
-        if length == previous or time.monotonic() >= deadline:
-            return
-        previous = length
+        try:
+            shown, complete = _reading_of(await tab.evaluate(_READ_SCRIPT), url)
+        except CdpError:  # the tab is between two pages; look again
+            if time.monotonic() - start >= TEXT_WAIT_S:
+                raise
+            await asyncio.sleep(POLL_INTERVAL_S)
+            continue
+        now = time.monotonic()
+        waited = now - start
+        previous, length = length, len(shown.text.strip())
+        steady = length == previous
+        if not steady:
+            changed = now
+        blocked = looks_like_bot_check(shown)
+        if blocked:
+            wall = shown
+        if length < MIN_FULL_TEXT_CHARS and wall is not None:
+            shown, blocked = wall, True
+        if waited >= TEXT_WAIT_S:
+            return shown
+        if complete or waited >= LOAD_WAIT_S:
+            if blocked:
+                done = steady
+            elif length >= BOT_CHECK_MAX_CHARS:
+                done = steady or waited >= LOAD_WAIT_S + SETTLE_MAX_S
+            else:
+                done = (
+                    complete
+                    and length >= MIN_FULL_TEXT_CHARS
+                    and now - changed >= SHORT_QUIET_S
+                )
+            if done:
+                return shown
         await asyncio.sleep(POLL_INTERVAL_S)
 
 
-def _page_of(raw: object, url: str) -> BrowserPage:
+def _reading_of(raw: object, url: str) -> tuple[BrowserPage, bool]:
+    """The page a ``_READ_SCRIPT`` answer describes, and whether it is completely loaded."""
     try:
         data = json.loads(raw) if isinstance(raw, str) else None
     except ValueError:
@@ -162,8 +204,9 @@ def _page_of(raw: object, url: str) -> BrowserPage:
         raise SourceError(
             SOURCE, f"the page {url} gave no reading", kind="parse", url=url
         )
-    return BrowserPage(
+    page = BrowserPage(
         href=str(data.get("href") or url),
         title=str(data.get("title") or ""),
         text=data["text"],
     )
+    return page, data.get("ready") == "complete"

@@ -122,6 +122,12 @@
 
 ### Fixed
 
+  - **web pages in the Chrome:** a page whose scripts write its text late
+    (an ORCID record) was read while it was still
+    empty and reported as "only 0 characters of text". An empty page is now
+    waited on for up to 25 s and a short text for 3 s without a change. A
+    block page that shows its message only for a moment (ResearchGate) and
+    a "confirm you are human" page are reported as a bot check, so the page model is not sent there.
   - **whetstone review:** a review call whose answer stops at the output
     limit is sent again, up to 3 more times, before its criterion is recorded
     in `failed_criteria`. A review answer is short, so a cut answer is a
